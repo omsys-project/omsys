@@ -64,3 +64,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0055](0055-solver-section.md) | The `solver` section of schema `omsys/v0.1` | Accepted |
 | [0056](0056-expression-parser-and-tree.md) | The expression parser and the tree backends receive | Accepted |
 | [0057](0057-fenicsx-backend.md) | The FEniCSx backend | Accepted |
+| [0058](0058-run-directory-and-record.md) | The run directory and its record, `run.json` | Accepted |

@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omsys-project.github.io/omsys/schemas/run-v1.schema.json",
+  "title": "OmsysRunRecord",
+  "description": "The record omsys writes as run.json in every run directory (ADR 0014, ADR 0058). Paths are relative to the run directory. Everything outside `volatile` is the same for the same case file and environments (ADR 0044).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["record", "omsys", "status", "case", "analysis", "character", "mesh", "backend", "environments", "results", "diagnostics", "issues", "steps", "volatile"],
+  "properties": {
+    "record": { "const": "omsys-run/v1" },
+    "omsys": { "description": "omsys version.", "type": "string" },
+    "status": {
+      "description": "invalid: the case file did not validate. refused: checks before the run stopped it. failed: meshing or the run failed. succeeded: results were written.",
+      "enum": ["invalid", "refused", "failed", "succeeded"]
+    },
+    "case": { "$ref": "#/$defs/case" },
+    "analysis": { "description": "Steady or transient; null when the case did not validate.", "enum": ["steady", "transient", null] },
+    "character": {
+      "description": "Mathematical character of each physics block for this analysis, from the physics catalog (ADR 0036).",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/character" }
+    },
+    "mesh": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/mesh" }] },
+    "backend": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/backend" }] },
+    "environments": { "type": "array", "items": { "$ref": "#/$defs/environment" } },
+    "results": { "type": "array", "items": { "$ref": "#/$defs/result_file" } },
+    "diagnostics": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/diagnostics" }] },
+    "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
+    "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+    "volatile": { "$ref": "#/$defs/volatile" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "path": { "description": "A path relative to the run directory.", "type": "string", "pattern": "^[^/]" },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256", "schema", "hash", "inputs", "values"],
+      "properties": {
+        "file": { "description": "The case file as given, copied into the run directory.", "$ref": "#/$defs/path" },
+        "sha256": { "description": "SHA-256 of the case file's bytes.", "$ref": "#/$defs/sha256" },
+        "schema": { "description": "The schema version the case declares.", "type": ["string", "null"] },
+        "hash": { "description": "`case_hash`: SHA-256 of the canonical case in SI with its expressions (ADR 0051); null when the case did not validate.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] },
+        "inputs": {
+          "description": "Files the case refers to, such as a geometry or mesh file.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pointer", "file", "sha256"],
+            "properties": {
+              "pointer": { "type": "string" },
+              "file": { "description": "The path as written in the case.", "type": "string" },
+              "sha256": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] }
+            }
+          }
+        },
+        "values": {
+          "description": "Every quantity and expression as written, with its conversion to SI (ADR 0049).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pointer", "dimension", "as_written", "si", "si_unit", "scale", "offset"],
+            "properties": {
+              "pointer": { "type": "string" },
+              "dimension": { "type": "string" },
+              "as_written": {},
+              "si": { "description": "The value in SI; null for an expression.", "type": ["number", "null"] },
+              "si_unit": { "type": "string" },
+              "scale": { "type": "number" },
+              "offset": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "character": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["physics", "type", "linearity", "symmetric", "definiteness"],
+      "properties": {
+        "physics": { "description": "Catalog entry name.", "type": "string" },
+        "type": { "type": "string" },
+        "linearity": { "type": "string" },
+        "symmetric": { "type": "boolean" },
+        "definiteness": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    },
+    "mesh": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mesher", "file", "format", "dimension", "nodes", "cells", "regions"],
+      "properties": {
+        "mesher": { "$ref": "#/$defs/component" },
+        "file": { "$ref": "#/$defs/path" },
+        "format": { "type": "string" },
+        "dimension": { "enum": [2, 3] },
+        "nodes": { "type": "integer", "minimum": 0 },
+        "cells": { "type": "integer", "minimum": 0 },
+        "regions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "tag"],
+            "properties": { "kind": { "enum": ["domain", "boundary"] }, "tag": { "type": "integer", "minimum": 1 } }
+          }
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "contract", "environment"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "description": "Adapter version.", "type": "string" },
+        "engine": { "description": "Engine name and version.", "type": "string" },
+        "contract": { "type": "string" },
+        "environment": { "description": "Name of the environment it ran in; see `environments`.", "type": "string" }
+      }
+    },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "engine", "contract", "environment", "methods", "settings", "native"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "description": "Adapter version.", "type": "string" },
+        "engine": { "description": "Engine name and version.", "type": "string" },
+        "contract": { "type": "string" },
+        "environment": { "description": "Name of the environment it ran in; see `environments`.", "type": "string" },
+        "methods": { "type": "array", "items": { "type": "string" } },
+        "settings": { "description": "The settings the backend applied, defaults it chose included, as the backend names them.", "type": "object", "additionalProperties": true },
+        "native": { "description": "The native case files, when translated.", "type": "array", "items": { "$ref": "#/$defs/path" } }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "python", "platform", "packages", "sha256", "file"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "description": "How the environment is identified: by its package list.", "enum": ["packages"] },
+        "python": { "type": "string" },
+        "platform": { "type": "string" },
+        "packages": { "type": "integer", "minimum": 0 },
+        "sha256": { "description": "SHA-256 of the package list file.", "$ref": "#/$defs/sha256" },
+        "file": { "$ref": "#/$defs/path" }
+      }
+    },
+    "result_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "format", "fields"],
+      "properties": {
+        "file": { "$ref": "#/$defs/path" },
+        "format": { "enum": ["vtkhdf", "xdmf"] },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "physics", "location", "dimension", "unit"],
+            "properties": {
+              "name": { "description": "A result field name from the physics catalog.", "type": "string" },
+              "physics": { "description": "Catalog entry the field belongs to.", "type": "string" },
+              "location": { "enum": ["point", "cell"] },
+              "dimension": { "type": "string" },
+              "unit": { "description": "SI unit of the values.", "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["converged", "convergence", "messages"],
+      "properties": {
+        "converged": { "type": ["boolean", "null"] },
+        "convergence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["iteration", "residual"],
+            "properties": {
+              "iteration": { "type": "integer", "minimum": 0 },
+              "residual": { "type": "number" },
+              "time": { "type": ["number", "null"] }
+            }
+          }
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["severity", "text"],
+            "properties": { "severity": { "enum": ["info", "warning", "error"] }, "text": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "severity", "pointer", "message"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-z]+(_[a-z]+)*\\.[a-z]+(_[a-z]+)*$" },
+        "severity": { "enum": ["error", "warning"] },
+        "pointer": { "type": "string" },
+        "message": { "type": "string" },
+        "expected": { "type": "string" },
+        "found": { "type": "string" },
+        "alternatives": { "type": "array", "items": { "type": "string" } },
+        "fix": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environment", "step", "exit_code", "log"],
+      "properties": {
+        "environment": { "type": "string" },
+        "step": { "type": "string" },
+        "exit_code": { "description": "Null when the step was stopped for running too long.", "type": ["integer", "null"] },
+        "log": { "$ref": "#/$defs/path" }
+      }
+    },
+    "volatile": {
+      "description": "What differs between runs of the same case: times, timings and result-file digests (HDF5 files carry write times).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["started", "finished", "seconds", "timings", "results"],
+      "properties": {
+        "started": { "type": "string", "format": "date-time" },
+        "finished": { "type": "string", "format": "date-time" },
+        "seconds": { "type": "number", "minimum": 0 },
+        "timings": { "description": "Seconds in each phase, by the engine's phase names.", "type": "object", "additionalProperties": { "type": "number" } },
+        "steps": { "type": "array", "items": { "type": "number", "minimum": 0 }, "description": "Seconds of each step, in the order of `steps`." },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "bytes", "sha256"],
+            "properties": { "file": { "$ref": "#/$defs/path" }, "bytes": { "type": "integer", "minimum": 0 }, "sha256": { "$ref": "#/$defs/sha256" } }
+          }
+        }
+      }
+    }
+  }
+}

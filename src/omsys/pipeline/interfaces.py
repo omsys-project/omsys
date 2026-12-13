@@ -283,6 +283,9 @@ class NativeCase(Message):
     """The files written, relative to ``directory``."""
     data: dict[str, JsonValue] = Field(default_factory=dict)
     """Anything else the adapter's later steps need. Data only, never a command (ADR 0028)."""
+    settings: dict[str, JsonValue] = Field(default_factory=dict)
+    """The settings the backend applies, defaults it chose included, as it names them;
+    recorded in ``run.json`` (ADR 0058)."""
 
 
 class RunOutcome(Message):

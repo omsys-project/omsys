@@ -43,6 +43,7 @@ from .problem import (
     LinearSolverSettings,
     TimeSettings,
     Value,
+    petsc_options_for,
 )
 
 FENICSX_BACKEND = "omsys.adapters.fenicsx:FenicsxBackend"
@@ -110,6 +111,7 @@ class FenicsxBackend:
             backend="fenicsx",
             directory=directory,
             files=[Path("problem.json"), Path("mesh.msh")],
+            settings=settings_of(problem, case.case.resources.ranks if case.case.resources else 1),
         )
 
     def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
@@ -392,6 +394,35 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
         petsc_options=dict(_backend_options(case).get("petsc_options") or {}),
         pointers=pointers,
     )
+
+
+def settings_of(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
+    """Return the settings the solver applies on ``ranks`` ranks, for the run record."""
+    linear = problem.linear
+    settings: dict[str, Any] = {
+        "element": "Lagrange",
+        "degree": problem.degree if problem.degree is not None else "mesh order",
+        "linear_solver": {
+            "method": linear.method,
+            "preconditioner": linear.preconditioner,
+            "relative_tolerance": linear.relative_tolerance,
+            "max_iterations": linear.max_iterations,
+            "chosen_by": linear.chosen_by,
+        },
+        "petsc_options": petsc_options_for(problem, ranks),
+    }
+    if problem.time is not None:
+        t = problem.time
+        steps = round((t.end - t.start) / t.step)
+        settings["time"] = {
+            "scheme": t.scheme,
+            "start": t.start,
+            "end": t.end,
+            "step": t.step,
+            "steps": steps,
+            "first_step": "implicit_euler" if t.scheme == "bdf2" else t.scheme,
+        }
+    return settings
 
 
 def _linear(case: SICase) -> LinearSolverSettings:
