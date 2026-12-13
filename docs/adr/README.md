@@ -58,3 +58,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0049](0049-unit-conversion-rules.md) | Unit conversion rules | Accepted |
 | [0050](0050-validation-errors.md) | Validation errors and the JSON output envelope | Accepted |
 | [0051](0051-backend-contract-v1.md) | Backend contract v1: stateless steps, typed messages, the case in SI | Accepted |
+| [0052](0052-isolated-runner.md) | The isolated runner: one worker process per step, files in and out | Accepted |
