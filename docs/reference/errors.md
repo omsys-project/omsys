@@ -37,8 +37,13 @@ returns this list.
 | `mesh.file_not_found` | error | A geometry or mesh file named in the case does not exist. | Give the path relative to the case file. |
 | `mesh.no_domain` | error | The geometry has no surface or volume to mesh. | Check that the geometry file holds a 2D or 3D body. |
 | `mesh.unknown_tag` | error | A region names entity tags the geometry does not have. | Use tags from `alternatives`; the Gmsh GUI shows them. |
+| `model.conflicting_solver_settings` | error | Solver settings contradict each other, e.g. a preconditioner for a direct solver. | Remove one of the two settings. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
 | `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |
+| `model.invalid_time_range` | error | The end time is not after the start time. | Make `solver.time.end` greater than `solver.time.start`. |
+| `model.invalid_time_step` | error | The time step is not positive or is longer than the whole run. | Give a step between 0 and `end - start`. |
+| `model.missing_parameter` | error | A physics block lacks a parameter the run needs, e.g. an initial value for a transient run. | Add the parameter named in `expected`. |
+| `model.not_portable` | warning | The case uses backend options, which other backends ignore or read differently. | Keep them if the case is meant for that backend only; otherwise use the common `solver` settings. |
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |
 | `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |

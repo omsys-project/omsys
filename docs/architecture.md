@@ -41,7 +41,7 @@ post-solve checks ──► run.json (schema version, model hash, backend versio
 - **Named regions** carry boundary conditions, materials and coupling interfaces; never node or element IDs ([0014](adr/0014-neutral-formats-and-run-record.md)).
 - **Materials** inline or by `$ref`; constants, tables or expressions ([0023](adr/0023-materials.md)).
 - **Geometry** from files or a few built-in shapes through Gmsh/OpenCASCADE ([0024](adr/0024-geometry.md)).
-- **Solver settings**: a common portable set plus `backend_options.<name>` passed through unchanged and flagged as not portable ([0022](adr/0022-solver-settings.md)).
+- **Solver settings**: a common portable set plus `backend_options.<name>` passed through unchanged and flagged as not portable; a case with `solver.time` is transient ([0022](adr/0022-solver-settings.md), [0055](adr/0055-solver-section.md)).
 - **Coupling** described independently of strategy; resource hints for MPI ([0006](adr/0006-partitioned-coupling-precice.md), [0009](adr/0009-mpi-from-first-release.md)).
 - **Parameters** with `${name}` placeholders, so sweeps and optimisation can be built on top later ([0025](adr/0025-deferred-features.md)).
 
@@ -63,6 +63,7 @@ physics:
     type: heat_transfer
     region: plate
     material: steel
+    initial_temperature: 20 degC
     boundary_conditions:
       - { boundary: left,  type: temperature, value: 100 degC }
       - { boundary: right, type: heat_flux,   value: 0 W/m^2 }

@@ -80,9 +80,15 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
         "## Parameters",
         "",
         *_table(
-            ["Key", "Symbol", "SI unit", "Description"],
+            ["Key", "Symbol", "SI unit", "Needed for", "Description"],
             [
-                [f"`{p['name']}`", p["symbol"], _unit(p["dimension"]), p["description"]]
+                [
+                    f"`{p['name']}`",
+                    p["symbol"],
+                    _unit(p["dimension"]),
+                    ", ".join(p["required_for"]) or "optional",
+                    p["description"],
+                ]
                 for p in entry["parameters"]
             ],
         ),

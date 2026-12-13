@@ -183,6 +183,34 @@ register(
     ),
     # Rules relating parts of the file.
     _e(
+        "model.missing_parameter",
+        "A physics block lacks a parameter the run needs, e.g. an initial value for a "
+        "transient run.",
+        "Add the parameter named in `expected`.",
+    ),
+    _e(
+        "model.invalid_time_range",
+        "The end time is not after the start time.",
+        "Make `solver.time.end` greater than `solver.time.start`.",
+    ),
+    _e(
+        "model.invalid_time_step",
+        "The time step is not positive or is longer than the whole run.",
+        "Give a step between 0 and `end - start`.",
+    ),
+    _e(
+        "model.conflicting_solver_settings",
+        "Solver settings contradict each other, e.g. a preconditioner for a direct solver.",
+        "Remove one of the two settings.",
+    ),
+    _e(
+        "model.not_portable",
+        "The case uses backend options, which other backends ignore or read differently.",
+        "Keep them if the case is meant for that backend only; otherwise use the common "
+        "`solver` settings.",
+        "warning",
+    ),
+    _e(
         "model.geometry_required",
         "A generated mesh needs a `geometry` to mesh.",
         "Add `geometry`, or give an existing mesh with `mesh: {file: ...}`.",

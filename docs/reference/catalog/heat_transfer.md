@@ -42,10 +42,10 @@ physics:
 
 ## Parameters
 
-| Key | Symbol | SI unit | Description |
-|---|---|---|---|
-| `source` | Q | `W/m^3` | Volumetric heat source; default 0. |
-| `initial_temperature` | T₀ | `K` | Initial temperature; transient runs only. |
+| Key | Symbol | SI unit | Needed for | Description |
+|---|---|---|---|---|
+| `source` | Q | `W/m^3` | optional | Volumetric heat source; default 0. |
+| `initial_temperature` | T₀ | `K` | transient | Initial temperature; transient runs only. |
 
 ## Boundary conditions
 

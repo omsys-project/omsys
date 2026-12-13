@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0055](0055-solver-section.md) (the `solver` section of `omsys/v0.1`)
 
 ## Decision
 

@@ -1,0 +1,27 @@
+# expect: enum "/solver/time/scheme"
+# issue: schema.invalid_value "/solver/time/scheme"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [10 cm, 10 cm]
+mesh:
+  generator: gmsh
+  size: 5 mm
+materials:
+  steel:
+    conductivity: 45 W/(m*K)
+    density: 7850 kg/m^3
+    specific_heat: 460 J/(kg*K)
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    initial_temperature: 20 degC
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 100 degC }
+solver:
+  time: { end: 1 h, step: 1 min, scheme: leapfrog }
