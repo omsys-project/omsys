@@ -45,7 +45,7 @@ post-solve checks ──► run.json (schema version, model hash, backend versio
 - **Coupling** described independently of strategy; resource hints for MPI ([0006](adr/0006-partitioned-coupling-precice.md), [0009](adr/0009-mpi-from-first-release.md)).
 - **Parameters** with `${name}` placeholders, so sweeps and optimisation can be built on top later ([0025](adr/0025-deferred-features.md)).
 
-A sketch of what a case file might look like (illustrative only; the schema is not written yet):
+A sketch of what a case file might look like (illustrative; the schema is being written section by section, starting with [0046](adr/0046-schema-v0-1-part-1.md)):
 
 ```yaml
 schema: omsys/v0.1

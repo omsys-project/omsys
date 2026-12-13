@@ -5,6 +5,7 @@ platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 
 [dependencies]
 python = ">=3.11"
+pyyaml = ">=6.0"
 
 [pypi-dependencies]
 omsys = { path = ".", editable = true }
@@ -14,6 +15,8 @@ ruff = "*"
 mypy = "*"
 pytest = "*"
 import-linter = ">=2.17"
+jsonschema = ">=4.23"
+types-pyyaml = "*"
 pre-commit = "*"
 
 [feature.docs.dependencies]

@@ -1,0 +1,17 @@
+# Existing mesh file: no geometry; regions from physical groups and entity tags.
+schema: omsys/v0.1
+problem:
+  kind: field
+mesh:
+  file: meshes/bracket.msh
+regions:
+  hot_wall:
+    dim: boundary
+    select: { physical_group: wall_a }
+  insert:
+    dim: domain
+    select: { tags: [3, 4] }
+materials:
+  aluminium:
+    conductivity: 237
+    reference_temperature: 20 degC

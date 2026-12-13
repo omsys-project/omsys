@@ -1,0 +1,12 @@
+# expect: oneOf "/mesh"
+# reason: 'sizee' was unexpected
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  sizee: 0.1

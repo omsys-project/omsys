@@ -1,0 +1,14 @@
+# Numbers in exponent notation are numbers (YAML 1.2 rules), not strings.
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  file: PLATE.STEP
+mesh:
+  generator: gmsh
+  size: 2e-3
+materials:
+  steel:
+    youngs_modulus: {value: 210e9, unit: Pa}
+    conductivity: 45e0
+    density: 7.85e3 kg/m^3

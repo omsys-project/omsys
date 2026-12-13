@@ -1,0 +1,15 @@
+# expect: oneOf "/materials/steel/density"
+# reason: 'unit' is a required property
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    density: {value: 7850}
