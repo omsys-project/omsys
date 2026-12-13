@@ -1,0 +1,440 @@
+# Generated from src/omsys/model/schemas/omsys-v0.1.schema.json by datamodel-code-generator.
+# Do not edit by hand: change the schema and run `pixi run codegen` (ADR 0005).
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    StringConstraints,
+)
+
+
+class Name(RootModel[StrictStr]):
+    root: Annotated[StrictStr, Field(pattern="^[A-Za-z_][A-Za-z0-9_]*$")]
+    """
+    A name for a region or material.
+    """
+
+
+class Problem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["field"]
+    """
+    Kind of problem. Only `field` is supported in v0.1; `dynamic_system`, `algebraic` and `optimisation` are reserved for later versions (ADR 0035).
+    """
+
+
+class QuantityString(RootModel[StrictStr]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: Annotated[
+        StrictStr,
+        Field(
+            pattern="^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*$",
+            title="QuantityString",
+        ),
+    ]
+    """
+    A number followed by a unit, e.g. "2 mm".
+    """
+
+
+class QuantityObject(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: StrictFloat
+    unit: Annotated[StrictStr, Field(min_length=1)]
+
+
+class GeometryFile(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: Annotated[StrictStr, Field(pattern="\\.([Ss][Tt][Ee][Pp]|[Ss][Tt][Pp]|[Gg][Ee][Oo])$")]
+    """
+    Path to a STEP (.step, .stp) or Gmsh .geo file, relative to the case file.
+    """
+
+
+class MeshFile(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: Annotated[StrictStr, Field(min_length=1)]
+    """
+    Path to an existing mesh (Gmsh .msh, or any format meshio reads), relative to the case file. Its physical groups become named regions.
+    """
+
+
+class SelectPhysicalGroup(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    physical_group: Annotated[StrictStr, Field(min_length=1)]
+    """
+    Name of a physical group in the geometry or mesh file.
+    """
+
+
+class Tag(RootModel[StrictInt]):
+    root: Annotated[StrictInt, Field(ge=1)]
+
+
+class SelectTags(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    tags: Annotated[list[Tag], Field(min_length=1)]
+    """
+    Gmsh entity tags of the geometry (faces for boundaries, volumes or surfaces for domains).
+    """
+
+
+class Expression(BaseModel):
+    """A formula in x, y, z (metres) and t (seconds), parsed by omsys and never evaluated as code (ADR 0047). Grammar: numbers, x, y, z, t, pi, the operators + - * / ^, parentheses, and the functions sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    expression: Annotated[StrictStr, Field(min_length=1, pattern="^[0-9A-Za-z_+\\-*/^().\\s]+$")]
+    unit: Annotated[StrictStr | None, Field(min_length=1)] = None
+    """
+    Unit of the result. Without it, the result is in SI units.
+    """
+
+
+class Resources(BaseModel):
+    """Resource hints for the run (ADR 0009). User-level limits are enforced separately (ADR 0028)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    ranks: Annotated[StrictInt, Field(ge=1)] = 1
+    """
+    Number of MPI ranks.
+    """
+    gpu: StrictBool = False
+    """
+    Whether to use a GPU.
+    """
+
+
+class Quantity(RootModel[StrictFloat | QuantityString | QuantityObject]):
+    root: Annotated[StrictFloat | QuantityString | QuantityObject, Field(title="Quantity")]
+    """
+    A physical quantity: a number in SI units, a string of a number followed by a unit (e.g. "2 mm", "20 degC"; the unit must not start with a digit, sign or point), or an object with a value and a unit.
+    """
+
+
+class Point2d(RootModel[list[Quantity]]):
+    """A point in 2D; each coordinate is a length."""
+
+    root: Annotated[list[Quantity], Field(max_length=2, min_length=2)]
+    """
+    A point in 2D; each coordinate is a length.
+    """
+
+
+class Point3d(RootModel[list[Quantity]]):
+    """A point in 3D; each coordinate is a length."""
+
+    root: Annotated[list[Quantity], Field(max_length=3, min_length=3)]
+    """
+    A point in 3D; each coordinate is a length.
+    """
+
+
+class Point(RootModel[Point2d | Point3d]):
+    root: Point2d | Point3d
+
+
+class Rectangle(BaseModel):
+    """An axis-aligned rectangle. Names its domain `domain` and its boundaries `xmin`, `xmax`, `ymin`, `ymax`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    shape: Literal["rectangle"]
+    min: Point2d
+    max: Point2d
+
+
+class Box(BaseModel):
+    """An axis-aligned box. Names its domain `domain` and its boundaries `xmin`, `xmax`, `ymin`, `ymax`, `zmin`, `zmax`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    shape: Literal["box"]
+    min: Point3d
+    max: Point3d
+
+
+class GeneratedMesh(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    generator: Literal["gmsh"]
+    """
+    Mesh generator. Only gmsh in v0.1.
+    """
+    size: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Target element size.
+    """
+    order: Literal[1, 2] = 1
+    """
+    Element order.
+    """
+
+
+class SelectionBox(BaseModel):
+    """Entities lying entirely inside this axis-aligned box."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    min: Point
+    max: Point
+
+
+class SelectBox(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    box: Annotated[SelectionBox, Field(title="SelectionBox")]
+    """
+    Entities lying entirely inside this axis-aligned box.
+    """
+
+
+class SelectionPlane(BaseModel):
+    """Entities lying in the plane (a line in 2D) through `point` with normal `normal`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    point: Point
+    normal: Annotated[list[StrictFloat], Field(max_length=3, min_length=2)]
+    """
+    Normal direction; dimensionless, need not be unit length.
+    """
+
+
+class SelectPlane(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    plane: Annotated[SelectionPlane, Field(title="SelectionPlane")]
+    """
+    Entities lying in the plane (a line in 2D) through `point` with normal `normal`.
+    """
+
+
+class Material(
+    RootModel[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Quantity,
+        ]
+    ]
+):
+    root: Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Quantity,
+        ],
+        Field(min_length=1, title="Material"),
+    ]
+    """
+    Material properties as constant quantities, by property name. Required properties and their dimensions come from the physics catalog.
+    """
+
+
+class ScalarField(RootModel[Quantity | Expression]):
+    root: Annotated[Quantity | Expression, Field(title="ScalarField")]
+    """
+    A constant quantity, or an expression in space and time.
+    """
+
+
+class TemperatureCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["temperature"]
+    value: Annotated[ScalarField, Field(json_schema_extra={"x-omsys-dimension": "temperature"})]
+    """
+    Prescribed temperature.
+    """
+
+
+class HeatFluxCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["heat_flux"]
+    value: Annotated[ScalarField, Field(json_schema_extra={"x-omsys-dimension": "heat_flux"})]
+    """
+    Heat flowing into the domain per unit area.
+    """
+
+
+class ConvectionCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["convection"]
+    coefficient: Annotated[
+        Quantity, Field(json_schema_extra={"x-omsys-dimension": "heat_transfer_coefficient"})
+    ]
+    """
+    Heat transfer coefficient h; a constant.
+    """
+    ambient: Annotated[ScalarField, Field(json_schema_extra={"x-omsys-dimension": "temperature"})]
+    """
+    Ambient temperature T∞.
+    """
+
+
+class Geometry(RootModel[GeometryFile | Rectangle | Box]):
+    root: Annotated[GeometryFile | Rectangle | Box, Field(title="Geometry")]
+    """
+    What Gmsh meshes: a CAD or .geo file, or a built-in shape (ADR 0024). Required when the mesh is generated.
+    """
+
+
+class Mesh(RootModel[GeneratedMesh | MeshFile]):
+    root: Annotated[GeneratedMesh | MeshFile, Field(title="Mesh")]
+    """
+    A mesh generated from `geometry`, or an existing mesh file.
+    """
+
+
+class Selector(RootModel[SelectPhysicalGroup | SelectTags | SelectBox | SelectPlane]):
+    root: Annotated[
+        SelectPhysicalGroup | SelectTags | SelectBox | SelectPlane, Field(title="Selector")
+    ]
+    """
+    How the region's entities are picked (ADR 0024).
+    """
+
+
+class HeatTransferBc(RootModel[TemperatureCondition | HeatFluxCondition | ConvectionCondition]):
+    root: Annotated[
+        TemperatureCondition | HeatFluxCondition | ConvectionCondition,
+        Field(title="HeatTransferBoundaryCondition"),
+    ]
+
+
+class Region(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    dim: Literal["boundary", "domain"]
+    """
+    Whether the region is a boundary or part of the domain.
+    """
+    select: Selector
+
+
+class HeatTransfer(BaseModel):
+    """Heat conduction in a solid (catalog entry `heat_transfer`)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["heat_transfer"]
+    region: Name
+    """
+    The domain region the physics applies to.
+    """
+    material: Name
+    """
+    Name of a material in `materials`.
+    """
+    source: Annotated[
+        ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "power_density"})
+    ] = None
+    """
+    Volumetric heat source Q. Default 0.
+    """
+    initial_temperature: Annotated[
+        ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})
+    ] = None
+    """
+    Initial temperature T0, used by transient runs.
+    """
+    boundary_conditions: list[HeatTransferBc] | None = None
+    """
+    Conditions on boundary regions. Boundaries without a condition are insulated.
+    """
+
+
+class PhysicsBlock(RootModel[HeatTransfer]):
+    root: Annotated[HeatTransfer, Field(title="PhysicsBlock")]
+    """
+    One physics from the catalog, selected by `type`.
+    """
+
+
+class CaseFile(BaseModel):
+    """An omsys case file, schema omsys/v0.1: a solver-neutral description of a simulation problem. See ADR 0046 and ADR 0047 for the decisions behind this schema; physics catalog entries carry their catalog data in `x-omsys-catalog`. Quantities may carry units; properties holding a quantity name their expected dimension in `x-omsys-dimension`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    schema_: Annotated[Literal["omsys/v0.1"], Field(alias="schema")]
+    """
+    Schema version this file is written against.
+    """
+    problem: Problem
+    geometry: Geometry | None = None
+    mesh: Mesh
+    regions: (
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Region,
+        ]
+        | None
+    ) = None
+    """
+    Named regions defined in addition to those from built-in shapes and physical groups.
+    """
+    materials: (
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Material,
+        ]
+        | None
+    ) = None
+    """
+    Materials by name. Assigned to regions by the physics section.
+    """
+    physics: Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            PhysicsBlock,
+        ],
+        Field(max_length=1, min_length=1),
+    ]
+    """
+    Physics from the catalog, by a name of your choice. Exactly one in omsys/v0.1; several come with coupling.
+    """
+    resources: Resources | None = None

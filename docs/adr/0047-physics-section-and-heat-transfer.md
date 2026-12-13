@@ -1,6 +1,6 @@
 # 0047. Physics section and the `heat_transfer` catalog entry
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 
 ## Context

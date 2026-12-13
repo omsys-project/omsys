@@ -24,7 +24,7 @@ pixi install
 pixi run check
 ```
 
-`pixi run check` runs linting, type checks, the import-layer rules and the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow: branches, pull requests, sign-off and the changelog.
+`pixi run check` runs linting, type checks, the import-layer rules, a check that the classes generated from the schema are up to date, and the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow: branches, pull requests, sign-off and the changelog.
 
 ## Documentation
 
