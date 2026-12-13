@@ -24,6 +24,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Limits configuration: `[limits]` in the user's `config.toml` bounds MPI ranks, wall time, disk use and concurrent runs; over-limit runs are rejected before they start, or stopped, with `limits.*` codes (ADR 0053).
 - Gmsh mesher in its own `gmsh` environment, run through the isolated runner: rectangles, boxes, STEP and `.geo` geometry or an existing mesh; named regions from built-in names, physical groups and `regions` selectors become physical groups in a `.msh` 4.1 file; unknown or wrong-kind region names and mesh problems are reported with codes (ADR 0054).
 - `solver` section in schema `omsys/v0.1`: time stepping (a case with `solver.time` is transient), nonlinear and linear solver settings, and `backend_options` passed through as data with a not-portable warning; transient runs require their initial values and material properties (ADR 0055).
+- Expression parser: formulas are parsed into a typed tree that backends receive with their unit conversion, never evaluated as code; syntax errors, unknown names and functions, overlong formulas and `t` in steady runs are reported with codes and columns (ADR 0056).
 
 ### Changed
 

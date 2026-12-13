@@ -1,0 +1,20 @@
+# issue: expression.time_in_steady_run "/physics/body/source/expression"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    source: { expression: "exp(-t)", unit: W/m^3 }

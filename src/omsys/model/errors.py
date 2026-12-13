@@ -183,6 +183,31 @@ register(
     ),
     # Rules relating parts of the file.
     _e(
+        "expression.syntax_error",
+        "An expression is not a valid formula.",
+        "Fix the formula at the column given; see the expression grammar in the schema.",
+    ),
+    _e(
+        "expression.unknown_name",
+        "An expression uses a name that is not x, y, z, t or pi.",
+        "Use one of the names in `alternatives`; quantities cannot be referenced by name.",
+    ),
+    _e(
+        "expression.unknown_function",
+        "An expression calls a function omsys does not provide.",
+        "Use one of the functions in `alternatives`.",
+    ),
+    _e(
+        "expression.too_complex",
+        "An expression is too long or nested too deeply.",
+        "Simplify the formula.",
+    ),
+    _e(
+        "expression.time_in_steady_run",
+        "An expression uses the time t in a steady run.",
+        "Add `solver.time` for a transient run, or remove t from the formula.",
+    ),
+    _e(
         "model.missing_parameter",
         "A physics block lacks a parameter the run needs, e.g. an initial value for a "
         "transient run.",
