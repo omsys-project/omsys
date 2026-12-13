@@ -1,0 +1,107 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omsys"
+version = "0.0.0"
+description = "Orchestrator for engineering simulation built on existing engines."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "The omsys authors" }]
+requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Source = "https://github.com/omsys-project/omsys"
+
+[project.scripts]
+omsys = "omsys.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omsys"]
+
+# --- ruff (ADR 0034) ---------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # isort
+    "B",       # bugbear
+    "UP",      # pyupgrade
+    "SIM",     # simplify
+    "RUF",     # ruff-specific
+    "D",       # docstrings
+]
+ignore = ["D203", "D213"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+# --- mypy (ADR 0034: strict on the inner layers) ------------------------------
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "src"
+packages = ["omsys"]
+warn_unused_configs = true
+
+# `strict` is a global-only option (setting it in an override enables it
+# everywhere), so the strict flags are listed per module instead.
+[[tool.mypy.overrides]]
+module = ["omsys.model", "omsys.model.*", "omsys.pipeline", "omsys.pipeline.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+disallow_any_generics = true
+disallow_subclassing_any = true
+check_untyped_defs = true
+warn_return_any = true
+warn_unused_ignores = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+
+# --- pytest -------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+
+# --- import-linter (ADR 0021) -------------------------------------------------
+
+[tool.importlinter]
+root_package = "omsys"
+
+[[tool.importlinter.contracts]]
+name = "Four layers: each layer imports only the layers inside it"
+type = "layers"
+layers = [
+    "omsys.cli",
+    "omsys.adapters",
+    "omsys.pipeline",
+    "omsys.model",
+]
+
+[[tool.importlinter.contracts]]
+name = "Adapters use only the public pipeline interfaces"
+type = "forbidden"
+source_modules = ["omsys.adapters"]
+forbidden_modules = ["omsys.pipeline.internal"]

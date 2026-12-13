@@ -1,0 +1,11 @@
+# omsys
+
+**Status: design stage.** The repository holds the architecture, the decisions behind it, and the project skeleton. No simulation features are implemented yet.
+
+omsys is an open-source orchestrator for engineering simulation. You describe a problem once in a YAML file validated by a published JSON Schema; omsys checks it against what each engine can do, translates it into that engine's own inputs, runs it in an isolated environment, and returns results in neutral formats with a report of what was done. It builds on established engines such as FEniCSx, MFEM, OpenFOAM, PETSc, preCICE and Gmsh rather than writing its own numerical kernels.
+
+## Read next
+
+- [Architecture overview](architecture.md): how a run works, the problem model, the code layers and the backends.
+- [Architecture decision records](adr/README.md): every design decision, with its alternatives and consequences.
+- [Roadmap](roadmap.md): the proposed milestones to the first release.

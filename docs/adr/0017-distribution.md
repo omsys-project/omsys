@@ -18,4 +18,4 @@ Most engines (dolfinx, PETSc, MPI, OpenFOAM) cannot be installed reliably with p
 
 - Backend environments are defined declaratively and reproducibly.
 - Exception: the MFEM runner environment installs PyMFEM from PyPI, since it is not on conda-forge ([0026](0026-mfem-serial-via-pymfem.md)).
-- Platform coverage per backend follows what conda-forge and the engine support (see Open questions in [architecture.md](../architecture.md)).
+- Platform coverage per backend follows what conda-forge and the engine support (see [0030](0030-supported-platforms.md)).

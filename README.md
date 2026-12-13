@@ -1,6 +1,6 @@
 # omsys
 
-**Status: design stage.** There is no code to install yet. This repository currently holds the architecture and the decisions behind it.
+**Status: design stage.** This repository holds the architecture, the decisions behind it, and the project skeleton (tooling, CI, docs). No simulation features are implemented yet, and nothing is published to PyPI or conda-forge.
 
 omsys is an open-source orchestrator for engineering simulation: one problem description, one CLI and Python API, and many existing engines behind them.
 
@@ -15,11 +15,24 @@ omsys check case.yaml            # validate, and list the backends that can run 
 omsys run case.yaml --backend fenicsx
 ```
 
+## Development
+
+omsys uses [pixi](https://pixi.sh) for environments. With pixi installed:
+
+```bash
+pixi install
+pixi run check
+```
+
+`pixi run check` runs linting, type checks, the import-layer rules and the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow: branches, pull requests, sign-off and the changelog.
+
 ## Documentation
 
 - [Architecture overview](docs/architecture.md)
 - [Architecture decision records](docs/adr/)
 - [Roadmap](docs/roadmap.md)
+- [Contributing](CONTRIBUTING.md): development setup, branches, pull requests, DCO sign-off
+- [Changelog](CHANGELOG.md) and [how releases work](docs/adr/0042-versioning-and-releases.md)
 - [Rules for AI agents](AGENTS.md)
 
 ## License

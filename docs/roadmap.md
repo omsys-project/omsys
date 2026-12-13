@@ -6,7 +6,8 @@ Principle: get one thin slice working end to end first, then widen.
 
 ## M0 — Repository foundations
 
-- GitHub repository, LICENSE, NOTICE, DCO check, AGENTS.md.
+- GitHub repository, LICENSE, NOTICE, DCO check, AGENTS.md, CHANGELOG.
+- Ruleset protecting `main`, squash-only merging, release workflow ([ADR 0041](adr/0041-access-branches-and-protection.md), [ADR 0042](adr/0042-versioning-and-releases.md)).
 - pixi environment, ruff, mypy, pytest, pre-commit, import-linter with the layer contract ([ADR 0034](adr/0034-development-tooling.md)).
 - GitHub Actions skeleton for the per-pull-request tier ([ADR 0031](adr/0031-ci.md)).
 - MkDocs Material site rendering the ADRs.
@@ -49,7 +50,7 @@ Principle: get one thin slice working end to end first, then widen.
 
 ## M5 — First release
 
-- conda-forge packages, PyPI core, backend container images.
+- Release 0.1.0 through the tag-driven workflow ([ADR 0042](adr/0042-versioning-and-releases.md)): PyPI core via Trusted Publishing, conda-forge recipe, backend container images.
 - MCP server (`omsys mcp`) over the now-stable JSON interface.
 - Documentation and examples (the benchmarks double as examples).
 

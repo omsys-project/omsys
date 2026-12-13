@@ -1,6 +1,6 @@
 # omsys architecture
 
-**Status:** design stage. Decisions are recorded in [docs/adr](adr/); this page is the overview and links to them.
+**Status:** design stage. Decisions are recorded in [docs/adr](adr/README.md); this page is the overview and links to them.
 
 ## What omsys is
 
@@ -113,7 +113,7 @@ CI runs on GitHub Actions: fast Linux checks and small benchmarks on every pull 
 - Founder as final decision-maker until there are other regular maintainers; schema, catalog and contract changes through written proposals and new ADRs ([0015](adr/0015-name-hosting-governance.md)).
 - Platforms: Linux main; macOS (Apple Silicon) supported, OpenFOAM via container; Windows only through WSL2 or containers ([0030](adr/0030-supported-platforms.md)).
 - Tooling: Python ≥ 3.11, ruff, mypy --strict on the inner layers, pytest, datamodel-code-generator, pre-commit, MkDocs Material ([0034](adr/0034-development-tooling.md)).
-- AI agents follow [AGENTS.md](../AGENTS.md), starting with no agent attribution anywhere ([0020](adr/0020-agent-rules.md)).
+- AI agents follow [AGENTS.md](https://github.com/omsys-project/omsys/blob/main/AGENTS.md), starting with no agent attribution anywhere ([0020](adr/0020-agent-rules.md)).
 
 ## Out of scope
 
