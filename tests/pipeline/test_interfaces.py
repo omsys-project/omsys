@@ -253,8 +253,17 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "runner.timeout",
         "runner.no_response",
         "runner.step_raised",
+        "limits.ranks_exceeded",
+        "limits.wall_time_exceeded",
+        "limits.disk_exceeded",
+        "limits.too_many_jobs",
+        "config.invalid_toml",
+        "config.invalid_value",
+        "config.unknown_key",
     }
-    pipeline_areas = ("backend.", "runner.")
+    import omsys.pipeline.internal.limits  # noqa: F401  (registers its codes)
+
+    pipeline_areas = ("backend.", "runner.", "limits.", "config.")
     assert {c.code for c in registered_codes() if c.code.startswith(pipeline_areas)} == tested
 
 

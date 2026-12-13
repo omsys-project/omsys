@@ -22,6 +22,13 @@ from omsys.pipeline.interfaces import (
     RunOutcome,
     SICase,
 )
+from omsys.pipeline.internal.limits import (
+    Limits,
+    TooManyJobs,
+    check_disk,
+    check_resources,
+    job_slot,
+)
 
 
 def analysis_of(case: SICase) -> Analysis:
@@ -149,19 +156,65 @@ class BackendRun:
         )
 
 
-def run_backend(backend: Backend, case: SICase, mesh: Mesh, directory: Path) -> BackendRun:
-    """Run the six backend steps in order, stopping at the first that fails."""
+def run_backend(
+    backend: Backend,
+    case: SICase,
+    mesh: Mesh,
+    directory: Path,
+    *,
+    limits: Limits | None = None,
+    requested_wall_time: float | None = None,
+    jobs_directory: Path | None = None,
+) -> BackendRun:
+    """Run the six backend steps in order, stopping at the first that fails.
+
+    With ``limits``, the run is refused before anything runs if it asks for more
+    than the limits allow, holds a job slot while it runs, and is stopped when it
+    writes more than the disk limit (ADR 0028, ADR 0053).
+    """
     run = BackendRun()
+    resources = resources_of(case)
+    if limits is not None:
+        resources, run.issues = check_resources(
+            resources, limits, requested_wall_time=requested_wall_time
+        )
     manifest = backend.capabilities()
-    run.issues = check_capabilities(manifest, case) + check_mesh(manifest, mesh)
+    run.issues += check_capabilities(manifest, case) + check_mesh(manifest, mesh)
     if run.issues:
         return run
     report = backend.validate(case)
     run.issues = list(report.issues)
     if not report.ok:
         return run
+    if limits is None:
+        return _execute(backend, manifest, case, mesh, directory, resources, None, run)
+    try:
+        with job_slot(limits, jobs_directory):
+            return _execute(backend, manifest, case, mesh, directory, resources, limits, run)
+    except TooManyJobs as err:
+        run.issues.append(err.issue)
+        return run
+
+
+def _execute(
+    backend: Backend,
+    manifest: Manifest,
+    case: SICase,
+    mesh: Mesh,
+    directory: Path,
+    resources: Resources,
+    limits: Limits | None,
+    run: BackendRun,
+) -> BackendRun:
+    def over_disk() -> bool:
+        if limits is not None:
+            run.issues += check_disk(directory, limits)
+        return any(issue.severity == "error" for issue in run.issues)
+
     run.native = backend.translate(case, mesh, directory)
-    run.outcome = backend.run(run.native, resources_of(case))
+    if over_disk():
+        return run
+    run.outcome = backend.run(run.native, resources)
     run.diagnostics = backend.diagnostics(run.native, run.outcome)
     if not run.outcome.succeeded:
         run.issues.append(
@@ -174,5 +227,8 @@ def run_backend(backend: Backend, case: SICase, mesh: Mesh, directory: Path) -> 
             )
         )
         return run
+    if over_disk():
+        return run
     run.results = backend.collect(run.native, run.outcome)
+    over_disk()
     return run
