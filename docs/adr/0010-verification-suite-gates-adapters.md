@@ -19,4 +19,4 @@ An orchestrator's credibility rests on whether its answers are right. Showing th
 ## Consequences
 
 - Benchmarks are written as ordinary omsys case files plus expected results and tolerances, so they double as examples.
-- Benchmark tolerances need agreed rules (see Open questions in [architecture.md](../architecture.md)).
+- Benchmark tolerances need agreed rules (set in [0032](0032-benchmark-tolerances.md)).

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0041](0041-access-branches-and-protection.md)
 
 ## Decision
 

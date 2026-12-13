@@ -47,3 +47,5 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0038](0038-natural-language-outside-core.md) | Natural-language input stays outside the core | Accepted |
 | [0039](0039-run-report-and-diagnostics.md) | A generated report for every run; diagnostics as a sixth adapter step | Accepted |
 | [0040](0040-out-of-scope-platform-services.md) | No web app, database or cluster platform in the core | Accepted |
+| [0041](0041-access-branches-and-protection.md) | Access, branches and protection of `main` | Accepted |
+| [0042](0042-versioning-and-releases.md) | Versioning and releases | Accepted |

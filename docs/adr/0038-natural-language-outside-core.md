@@ -7,7 +7,7 @@
 
 - **omsys itself never calls an LLM.** AI agents turn natural language (and drawings, PDFs, data) into case YAML and drive omsys through the MCP server and JSON interface ([0027](0027-ai-agents-first-class.md)).
 - Schema validation and `omsys check` are what keep agent-written models honest.
-- Principle, written into [AGENTS.md](../../AGENTS.md): **AI formulates; numerical solvers calculate; omsys never reports a number it did not compute.**
+- Principle, written into [AGENTS.md](https://github.com/omsys-project/omsys/blob/main/AGENTS.md): **AI formulates; numerical solvers calculate; omsys never reports a number it did not compute.**
 
 ## Alternatives rejected
 

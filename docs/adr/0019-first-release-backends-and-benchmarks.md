@@ -25,7 +25,7 @@
 
 1. **PyMFEM packaging.** PyMFEM is not on conda-forge, and its PyPI wheels are serial only. **Resolved by [0026](0026-mfem-serial-via-pymfem.md):** MFEM runs single-process from the PyPI wheels in the first release.
 2. **FEniCSx adapter version lag.** The preCICE FEniCSx adapter (v1.0.2, 2026-10) targets dolfinx 0.10. conda-forge has dolfinx 0.11, and dolfinx 0.12 was released 2026-12-11. The FEniCSx backend must pin a dolfinx version the adapter supports, and the coupled benchmark depends on it. Fallback: pin dolfinx 0.10 in the coupled runner's environment, which isolated runners make possible.
-3. **Windows.** OpenFOAM has no native Windows build, and conda-forge's dolfinx for Windows ships without PETSc. See Open questions in [architecture.md](../architecture.md).
+3. **Windows.** OpenFOAM has no native Windows build, and conda-forge's dolfinx for Windows ships without PETSc. Resolved by [0030](0030-supported-platforms.md).
 
 ## Consequences
 
