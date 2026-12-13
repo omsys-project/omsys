@@ -51,3 +51,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0042](0042-versioning-and-releases.md) | Versioning and releases | Accepted |
 | [0043](0043-agents-md-only.md) | AGENTS.md is the only agent instructions file | Accepted |
 | [0044](0044-simulator-for-agents.md) | omsys is the simulation tool for AI agents | Accepted |
+| [0045](0045-docs-theme-and-hosting.md) | Docs theme for now, and publishing on GitHub Pages | Accepted |
