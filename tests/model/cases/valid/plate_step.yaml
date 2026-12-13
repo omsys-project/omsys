@@ -1,0 +1,16 @@
+# The architecture overview's sketch, trimmed to the sections of schema part 1.
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  file: plate.step
+mesh:
+  generator: gmsh
+  size: 2 mm
+materials:
+  steel:
+    conductivity: 45 W/(m*K)
+    density: 7850 kg/m^3
+    specific_heat: {value: 460, unit: J/(kg*K)}
+resources:
+  ranks: 4

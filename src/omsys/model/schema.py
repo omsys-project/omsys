@@ -1,0 +1,29 @@
+"""The published JSON Schema for case files (ADR 0005, ADR 0046).
+
+The schema files are package data under ``omsys/model/schemas``. They are the
+single source of truth for the problem model; nothing here changes them.
+"""
+
+import json
+from importlib.resources import files
+from typing import Any
+
+SCHEMA_VERSIONS: tuple[str, ...] = ("omsys/v0.1",)
+"""Schema versions this release reads, oldest first."""
+
+CURRENT_SCHEMA_VERSION = SCHEMA_VERSIONS[-1]
+
+
+def schema_filename(version: str) -> str:
+    """Return the package-data file name of a schema version, e.g. ``omsys-v0.1.schema.json``."""
+    if version not in SCHEMA_VERSIONS:
+        known = ", ".join(SCHEMA_VERSIONS)
+        raise ValueError(f"unknown schema version {version!r}; known versions: {known}")
+    return version.replace("/", "-") + ".schema.json"
+
+
+def load_schema(version: str = CURRENT_SCHEMA_VERSION) -> dict[str, Any]:
+    """Return the JSON Schema of a case-file schema version as a dictionary."""
+    text = files("omsys.model").joinpath("schemas", schema_filename(version)).read_text("utf-8")
+    schema: dict[str, Any] = json.loads(text)
+    return schema

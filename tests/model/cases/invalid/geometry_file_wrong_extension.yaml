@@ -1,0 +1,10 @@
+# expect: oneOf "/geometry"
+# reason: does not match
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  file: plate.iges
+mesh:
+  generator: gmsh
+  size: 0.1

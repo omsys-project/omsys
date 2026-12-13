@@ -1,0 +1,16 @@
+# expect: oneOf "/regions/wall/select"
+# reason: 0 is less than the minimum of 1
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+regions:
+  wall:
+    dim: boundary
+    select: { tags: [0] }

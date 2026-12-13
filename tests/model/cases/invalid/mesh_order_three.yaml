@@ -1,0 +1,13 @@
+# expect: oneOf "/mesh"
+# reason: 3 is not one of [1, 2]
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+  order: 3

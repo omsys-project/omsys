@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omsys-project.github.io/omsys/schemas/omsys-v0.1.schema.json",
+  "title": "omsys case file, schema omsys/v0.1",
+  "description": "A solver-neutral description of a simulation problem. See ADR 0046 for the decisions behind this schema. Quantities may carry units; properties holding a quantity name their expected dimension in `x-omsys-dimension`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "problem", "mesh"],
+  "properties": {
+    "schema": {
+      "description": "Schema version this file is written against.",
+      "const": "omsys/v0.1"
+    },
+    "problem": { "$ref": "#/$defs/problem" },
+    "geometry": { "$ref": "#/$defs/geometry" },
+    "mesh": { "$ref": "#/$defs/mesh" },
+    "regions": {
+      "description": "Named regions defined in addition to those from built-in shapes and physical groups.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/region" }
+    },
+    "materials": {
+      "description": "Materials by name. Assigned to regions by the physics section.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/material" }
+    },
+    "resources": { "$ref": "#/$defs/resources" }
+  },
+  "$defs": {
+    "name": {
+      "description": "A name for a region or material.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "problem": {
+      "title": "Problem",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "description": "Kind of problem. Only `field` is supported in v0.1; `dynamic_system`, `algebraic` and `optimisation` are reserved for later versions (ADR 0035).",
+          "type": "string",
+          "enum": ["field"]
+        }
+      }
+    },
+    "quantity": {
+      "title": "Quantity",
+      "description": "A physical quantity: a number in SI units, a string of a number followed by a unit (e.g. \"2 mm\", \"20 degC\"; the unit must not start with a digit, sign or point), or an object with a value and a unit.",
+      "oneOf": [
+        { "type": "number" },
+        {
+          "type": "string",
+          "pattern": "^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*$"
+        },
+        { "$ref": "#/$defs/quantity_object" }
+      ]
+    },
+    "quantity_object": {
+      "title": "QuantityObject",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "unit"],
+      "properties": {
+        "value": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1 }
+      }
+    },
+    "point_2d": {
+      "description": "A point in 2D; each coordinate is a length.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/quantity", "x-omsys-dimension": "length" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "point_3d": {
+      "description": "A point in 3D; each coordinate is a length.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/quantity", "x-omsys-dimension": "length" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "point": {
+      "oneOf": [{ "$ref": "#/$defs/point_2d" }, { "$ref": "#/$defs/point_3d" }]
+    },
+    "geometry": {
+      "title": "Geometry",
+      "description": "What Gmsh meshes: a CAD or .geo file, or a built-in shape (ADR 0024). Required when the mesh is generated.",
+      "oneOf": [
+        { "$ref": "#/$defs/geometry_file" },
+        { "$ref": "#/$defs/rectangle" },
+        { "$ref": "#/$defs/box" }
+      ]
+    },
+    "geometry_file": {
+      "title": "GeometryFile",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "properties": {
+        "file": {
+          "description": "Path to a STEP (.step, .stp) or Gmsh .geo file, relative to the case file.",
+          "type": "string",
+          "pattern": "\\.([Ss][Tt][Ee][Pp]|[Ss][Tt][Pp]|[Gg][Ee][Oo])$"
+        }
+      }
+    },
+    "rectangle": {
+      "title": "Rectangle",
+      "description": "An axis-aligned rectangle. Names its domain `domain` and its boundaries `xmin`, `xmax`, `ymin`, `ymax`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "min", "max"],
+      "properties": {
+        "shape": { "const": "rectangle" },
+        "min": { "$ref": "#/$defs/point_2d" },
+        "max": { "$ref": "#/$defs/point_2d" }
+      }
+    },
+    "box": {
+      "title": "Box",
+      "description": "An axis-aligned box. Names its domain `domain` and its boundaries `xmin`, `xmax`, `ymin`, `ymax`, `zmin`, `zmax`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "min", "max"],
+      "properties": {
+        "shape": { "const": "box" },
+        "min": { "$ref": "#/$defs/point_3d" },
+        "max": { "$ref": "#/$defs/point_3d" }
+      }
+    },
+    "mesh": {
+      "title": "Mesh",
+      "description": "A mesh generated from `geometry`, or an existing mesh file.",
+      "oneOf": [{ "$ref": "#/$defs/generated_mesh" }, { "$ref": "#/$defs/mesh_file" }]
+    },
+    "generated_mesh": {
+      "title": "GeneratedMesh",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generator", "size"],
+      "properties": {
+        "generator": {
+          "description": "Mesh generator. Only gmsh in v0.1.",
+          "const": "gmsh"
+        },
+        "size": {
+          "description": "Target element size.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "order": {
+          "description": "Element order.",
+          "type": "integer",
+          "enum": [1, 2],
+          "default": 1
+        }
+      }
+    },
+    "mesh_file": {
+      "title": "MeshFile",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "properties": {
+        "file": {
+          "description": "Path to an existing mesh (Gmsh .msh, or any format meshio reads), relative to the case file. Its physical groups become named regions.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "region": {
+      "title": "Region",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dim", "select"],
+      "properties": {
+        "dim": {
+          "description": "Whether the region is a boundary or part of the domain.",
+          "type": "string",
+          "enum": ["boundary", "domain"]
+        },
+        "select": { "$ref": "#/$defs/selector" }
+      }
+    },
+    "selector": {
+      "title": "Selector",
+      "description": "How the region's entities are picked (ADR 0024).",
+      "oneOf": [
+        { "$ref": "#/$defs/select_physical_group" },
+        { "$ref": "#/$defs/select_tags" },
+        { "$ref": "#/$defs/select_box" },
+        { "$ref": "#/$defs/select_plane" }
+      ]
+    },
+    "select_physical_group": {
+      "title": "SelectPhysicalGroup",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["physical_group"],
+      "properties": {
+        "physical_group": {
+          "description": "Name of a physical group in the geometry or mesh file.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "select_tags": {
+      "title": "SelectTags",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tags"],
+      "properties": {
+        "tags": {
+          "description": "Gmsh entity tags of the geometry (faces for boundaries, volumes or surfaces for domains).",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "select_box": {
+      "title": "SelectBox",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["box"],
+      "properties": {
+        "box": {
+          "description": "Entities lying entirely inside this axis-aligned box.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": { "$ref": "#/$defs/point" },
+            "max": { "$ref": "#/$defs/point" }
+          }
+        }
+      }
+    },
+    "select_plane": {
+      "title": "SelectPlane",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plane"],
+      "properties": {
+        "plane": {
+          "description": "Entities lying in the plane (a line in 2D) through `point` with normal `normal`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["point", "normal"],
+          "properties": {
+            "point": { "$ref": "#/$defs/point" },
+            "normal": {
+              "description": "Normal direction; dimensionless, need not be unit length.",
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 2,
+              "maxItems": 3
+            }
+          }
+        }
+      }
+    },
+    "material": {
+      "title": "Material",
+      "description": "Material properties as constant quantities, by property name. Required properties and their dimensions come from the physics catalog.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/quantity" }
+    },
+    "resources": {
+      "title": "Resources",
+      "description": "Resource hints for the run (ADR 0009). User-level limits are enforced separately (ADR 0028).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ranks": {
+          "description": "Number of MPI ranks.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "gpu": {
+          "description": "Whether to use a GPU.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  }
+}

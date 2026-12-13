@@ -1,0 +1,13 @@
+# expect: type "/resources/gpu"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+resources:
+  gpu: "yes"
