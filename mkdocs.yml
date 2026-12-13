@@ -1,4 +1,5 @@
 site_name: omsys
+site_url: https://omsys-project.github.io/omsys/
 site_description: Orchestrator for engineering simulation built on existing engines.
 repo_url: https://github.com/omsys-project/omsys
 repo_name: omsys-project/omsys

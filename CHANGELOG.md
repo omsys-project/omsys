@@ -12,3 +12,4 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Tag-driven release workflow publishing to PyPI through Trusted Publishing.
 - Code of conduct, security policy, issue and pull request templates, Dependabot for GitHub Actions.
 - ADR 0043 (AGENTS.md only) and ADR 0044 (omsys is the simulation tool for AI agents); milestone plan M0–M6.
+- Documentation site published on GitHub Pages (ADR 0045).
