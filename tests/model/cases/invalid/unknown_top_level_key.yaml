@@ -1,5 +1,5 @@
 # expect: additionalProperties ""
-# reason: 'physics' was unexpected
+# reason: 'not_a_section' was unexpected
 schema: omsys/v0.1
 problem:
   kind: field
@@ -10,4 +10,12 @@ geometry:
 mesh:
   generator: gmsh
   size: 0.1
-physics: {}
+not_a_section: {}
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

@@ -13,3 +13,8 @@ mesh:
 materials:
   steel:
     conductivity: W/(m*K)
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

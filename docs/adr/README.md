@@ -52,4 +52,5 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0043](0043-agents-md-only.md) | AGENTS.md is the only agent instructions file | Accepted |
 | [0044](0044-simulator-for-agents.md) | omsys is the simulation tool for AI agents | Accepted |
 | [0045](0045-docs-theme-and-hosting.md) | Docs theme for now, and publishing on GitHub Pages | Accepted |
-| [0046](0046-schema-v0-1-part-1.md) | Schema `omsys/v0.1`, part 1: top level, geometry, mesh, regions, materials, resources | Proposed |
+| [0046](0046-schema-v0-1-part-1.md) | Schema `omsys/v0.1`, part 1: top level, geometry, mesh, regions, materials, resources | Accepted |
+| [0047](0047-physics-section-and-heat-transfer.md) | Physics section and the `heat_transfer` catalog entry | Proposed |

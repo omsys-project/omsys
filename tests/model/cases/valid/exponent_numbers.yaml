@@ -7,8 +7,18 @@ geometry:
 mesh:
   generator: gmsh
   size: 2e-3
+regions:
+  domain:
+    dim: domain
+    select: { tags: [1] }
 materials:
   steel:
-    youngs_modulus: {value: 210e9, unit: Pa}
+    specific_heat: {value: 4.6e2, unit: J/(kg*K)}
     conductivity: 45e0
     density: 7.85e3 kg/m^3
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    source: 1.5e4

@@ -1,0 +1,155 @@
+"""The physics catalog, read from the schema (ADR 0011, ADR 0047).
+
+Each catalog entry is a schema definition carrying an ``x-omsys-catalog``
+annotation. This module reads those entries and renders their documentation, so
+the schema stays the single source of both.
+"""
+
+from typing import Any
+
+import yaml
+
+from omsys.model.dimensions import DIMENSIONS
+from omsys.model.schema import load_schema
+
+CATALOG_KEY = "x-omsys-catalog"
+
+
+def catalog_entries(schema: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """Return the catalog entries by name, each the schema definition of its physics block."""
+    schema = load_schema() if schema is None else schema
+    entries: dict[str, dict[str, Any]] = {}
+    for definition in schema["$defs"].values():
+        if CATALOG_KEY in definition:
+            entries[definition[CATALOG_KEY]["name"]] = definition
+    return dict(sorted(entries.items()))
+
+
+def _unit(dimension: str) -> str:
+    return f"`{DIMENSIONS[dimension].si_unit}`"
+
+
+def _table(header: list[str], rows: list[list[str]]) -> list[str]:
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += ["| " + " | ".join(row) + " |" for row in rows]
+    return lines
+
+
+def render_entry_markdown(definition: dict[str, Any]) -> str:
+    """Render the documentation page of one catalog entry as Markdown."""
+    entry: dict[str, Any] = definition[CATALOG_KEY]
+    name = entry["name"]
+    out = [
+        f"# `{name}`",
+        "",
+        "<!-- Generated from the omsys/v0.1 schema; do not edit. See ADR 0047. -->",
+        "",
+        entry["summary"],
+        "",
+        "## Equation",
+        "",
+        "```text",
+        entry["equation"],
+        "```",
+        "",
+        "## Assumptions",
+        "",
+        *[f"- {a}" for a in entry["assumptions"]],
+        "",
+        "## Example",
+        "",
+        "```yaml",
+        yaml.safe_dump(
+            {"physics": {"body": definition["examples"][0]}},
+            sort_keys=False,
+            allow_unicode=True,
+            default_flow_style=None,
+        ).rstrip(),
+        "```",
+        "",
+        "## Material properties",
+        "",
+        *_table(
+            ["Property", "Symbol", "SI unit", "Needed for"],
+            [
+                [f"`{p['name']}`", p["symbol"], _unit(p["dimension"]), ", ".join(p["required_for"])]
+                for p in entry["material_properties"]
+            ],
+        ),
+        "",
+        "## Parameters",
+        "",
+        *_table(
+            ["Key", "Symbol", "SI unit", "Description"],
+            [
+                [f"`{p['name']}`", p["symbol"], _unit(p["dimension"]), p["description"]]
+                for p in entry["parameters"]
+            ],
+        ),
+        "",
+        "## Boundary conditions",
+        "",
+        *_table(
+            ["`type`", "Condition", "Description"],
+            [
+                [f"`{bc['type']}`", f"`{bc['condition']}`", bc["description"]]
+                for bc in entry["boundary_conditions"]
+            ],
+        ),
+        "",
+        "## Result fields",
+        "",
+        *_table(
+            ["Field", "Symbol", "Rank", "SI unit", "Description"],
+            [
+                [f"`{f['name']}`", f["symbol"], f["rank"], _unit(f["dimension"]), f["description"]]
+                for f in entry["fields"]
+            ],
+        ),
+        "",
+        "## Coupling fields",
+        "",
+        ", ".join(f"`{f}`" for f in entry["coupling_fields"]),
+        "",
+        "## Mathematical character",
+        "",
+    ]
+    character: dict[str, dict[str, Any]] = entry["character"]
+    rows = []
+    for run, props in character.items():
+        cells = [run, props["type"], props["linearity"]]
+        cells.append("yes" if props["symmetric"] else "no")
+        cells.append(props["definiteness"].replace("_", " "))
+        cells.append(props.get("notes", ""))
+        rows.append(cells)
+    out += _table(["Run", "Type", "Linearity", "Symmetric", "Definiteness", "Notes"], rows)
+    return "\n".join(out) + "\n"
+
+
+def render_catalog_index(entries: dict[str, dict[str, Any]]) -> str:
+    """Render the index page listing every catalog entry."""
+    out = [
+        "# Physics catalog",
+        "",
+        "<!-- Generated from the omsys/v0.1 schema; do not edit. See ADR 0047. -->",
+        "",
+        "Physics available in case files under `physics.<name>.type` (ADR 0011).",
+        "",
+        *_table(
+            ["Entry", "Summary"],
+            [
+                [f"[`{name}`]({name}.md)", definition[CATALOG_KEY]["summary"]]
+                for name, definition in entries.items()
+            ],
+        ),
+    ]
+    return "\n".join(out) + "\n"
+
+
+def render_catalog_docs(schema: dict[str, Any] | None = None) -> dict[str, str]:
+    """Return the catalog documentation pages by file name, index first."""
+    entries = catalog_entries(schema)
+    pages = {"index.md": render_catalog_index(entries)}
+    for name, definition in entries.items():
+        pages[f"{name}.md"] = render_entry_markdown(definition)
+    return pages

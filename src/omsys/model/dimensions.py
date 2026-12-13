@@ -1,0 +1,35 @@
+"""The closed list of dimension names used in the schema (ADR 0046, ADR 0047).
+
+Properties holding a quantity name their expected dimension in the schema
+annotation ``x-omsys-dimension``, and the physics catalog names the dimensions of
+its fields and parameters. Every such name must be listed here. The units module
+checks quantities against the pint dimensionality given for each name.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Dimension:
+    """A physical dimension known to the schema."""
+
+    pint: str
+    """Dimensionality in pint's notation, e.g. ``[mass] / [length] ** 3``."""
+    si_unit: str
+    """The SI unit values are converted to, as shown in documentation."""
+
+
+DIMENSIONS: dict[str, Dimension] = {
+    "length": Dimension("[length]", "m"),
+    "time": Dimension("[time]", "s"),
+    "temperature": Dimension("[temperature]", "K"),
+    "temperature_difference": Dimension("[temperature]", "K"),
+    "density": Dimension("[mass] / [length] ** 3", "kg/m^3"),
+    "thermal_conductivity": Dimension("[mass] * [length] / [time] ** 3 / [temperature]", "W/(m*K)"),
+    "specific_heat_capacity": Dimension("[length] ** 2 / [time] ** 2 / [temperature]", "J/(kg*K)"),
+    "heat_flux": Dimension("[mass] / [time] ** 3", "W/m^2"),
+    "heat_transfer_coefficient": Dimension("[mass] / [time] ** 3 / [temperature]", "W/(m^2*K)"),
+    "power_density": Dimension("[mass] / [length] / [time] ** 3", "W/m^3"),
+}
+"""Dimension names and their meaning. ``temperature`` is an absolute temperature;
+``temperature_difference`` has the same dimensionality but no offset (ADR 0013)."""

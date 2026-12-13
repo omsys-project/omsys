@@ -9,3 +9,13 @@ geometry:
 mesh:
   generator: gmsh
   size: 0.05
+materials:
+  steel:
+    conductivity: 45 W/(m*K)
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 0 }

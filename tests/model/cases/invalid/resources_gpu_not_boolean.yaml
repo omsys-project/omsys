@@ -11,3 +11,11 @@ mesh:
   size: 0.1
 resources:
   gpu: "yes"
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

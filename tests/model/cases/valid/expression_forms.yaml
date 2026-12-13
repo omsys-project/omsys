@@ -1,0 +1,28 @@
+# Syntax example (not a manufactured solution): expressions in every place that takes
+# them, with and without units, including time t and an offset unit (degC).
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+    density: 7850
+    specific_heat: 460
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    source: { expression: "1e3 * exp(-t / 60)", unit: W/m^3 }
+    initial_temperature: { expression: "20 + 5*x", unit: degC }
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: { expression: "300 + 10*sin(2*pi*t/3600)" } }
+      - { boundary: ymin, type: heat_flux, value: { expression: "-500*sqrt(abs(x))", unit: W/m^2 } }
+      - { boundary: ymax, type: convection, coefficient: 10 W/(m^2*K), ambient: { expression: "20 - y", unit: degC } }

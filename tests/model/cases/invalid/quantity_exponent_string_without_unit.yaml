@@ -13,3 +13,8 @@ mesh:
 materials:
   steel:
     conductivity: "1e5"
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

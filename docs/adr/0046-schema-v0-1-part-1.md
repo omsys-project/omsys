@@ -1,6 +1,6 @@
 # 0046. Schema `omsys/v0.1`, part 1: top level, geometry, mesh, regions, materials, resources
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 - Amends: [0024](0024-geometry.md) (an existing mesh is given under `mesh`, not `geometry`)
 

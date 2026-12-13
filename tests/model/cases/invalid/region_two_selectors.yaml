@@ -16,3 +16,11 @@ regions:
     select:
       tags: [1]
       physical_group: wall
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

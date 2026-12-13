@@ -14,3 +14,11 @@ regions:
   wall:
     dim: boundary
     select: { tags: [0] }
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
