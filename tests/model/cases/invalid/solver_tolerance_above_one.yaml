@@ -1,0 +1,27 @@
+# expect: exclusiveMaximum "/solver/linear/relative_tolerance"
+# issue: schema.out_of_range "/solver/linear/relative_tolerance"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [10 cm, 10 cm]
+mesh:
+  generator: gmsh
+  size: 5 mm
+materials:
+  steel:
+    conductivity: 45 W/(m*K)
+    density: 7850 kg/m^3
+    specific_heat: 460 J/(kg*K)
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    initial_temperature: 20 degC
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 100 degC }
+solver:
+  linear: { method: iterative, relative_tolerance: 2 }

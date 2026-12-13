@@ -61,3 +61,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0052](0052-isolated-runner.md) | The isolated runner: one worker process per step, files in and out | Accepted |
 | [0053](0053-limits-configuration.md) | The limits configuration | Accepted |
 | [0054](0054-gmsh-mesher.md) | The Gmsh mesher: its own environment, named regions as physical groups | Accepted |
+| [0055](0055-solver-section.md) | The `solver` section of schema `omsys/v0.1` | Accepted |
