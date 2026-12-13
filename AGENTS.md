@@ -29,6 +29,15 @@ omsys never reports a number it did not compute. Agents may write and fix case f
 - Backends receive SI values only; units are converted in the core ([ADR 0013](docs/adr/0013-units.md)).
 - Do not link GPL code into the Apache-2.0 core ([ADR 0003](docs/adr/0003-license-apache-2-and-dco.md)).
 
-## 4. Contributions
+## 4. Keep the documentation current
+
+Before you open or update a pull request, read `README.md`, `docs/index.md` and `docs/architecture.md`, and fix anything your change makes wrong or incomplete: the status, what exists and what does not yet, commands, examples and links. In the same pull request:
+
+- add a line under **Unreleased** in `CHANGELOG.md` for any user-visible change;
+- regenerate generated pages (`pixi run catalog-docs` after a catalog change) and never edit them by hand;
+- add new pages to the `nav` in `mkdocs.yml`, and new ADRs to `docs/adr/README.md`;
+- run `pixi run docs`, which fails on broken links.
+
+## 5. Contributions
 
 Commits are signed off under the DCO (`git commit -s`) by the human contributor making them.
