@@ -250,6 +250,11 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_analysis",
         "backend.unsupported_resources",
         "backend.run_failed",
+        # Produced by a backend; asserted in tests/adapters/fenicsx.
+        "backend.not_well_posed",
+        "backend.setting_not_used",
+        "backend.solver_failed",
+        "backend.timed_out",
         "runner.timeout",
         "runner.no_response",
         "runner.step_raised",

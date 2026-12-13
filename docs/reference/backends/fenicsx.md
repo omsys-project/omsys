@@ -37,11 +37,15 @@ pixi install -e fenicsx
 
 `solver.backend_options.fenicsx.petsc_options` sets PETSc options directly, after the ones above, for example `{ksp_type: gmres}`. A case that uses it gets the `model.not_portable` warning, and any other key is an error (`fenicsx.unknown_option`).
 
+Only solver and preconditioner options pass, each with a single word or number as its value: names starting `ksp_` (type, tolerances, iteration limit, restart, norm), `pc_` (type, factorisation, Hypre and GAMG settings, Jacobi, SOR, ASM overlap), `sub_` (block solver) and `mat_mumps_icntl_`/`mat_mumps_cntl_`. Options that write files (`ksp_view`, `log_view`, monitors with a file), read files (`options_file`) or load code (`pc_type: python`) are refused with `fenicsx.option_not_allowed`.
+
 ## Errors
 
-- `fenicsx.temperature_not_determined`: a steady case with only heat flux conditions.
-- `fenicsx.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
-- `fenicsx.linear_solver_failed`: the linear solver did not converge.
-- `units.below_absolute_zero`: an expression gives a temperature below 0 K at a mesh node.
+- `backend.not_well_posed`: a steady case with only heat flux conditions.
+- `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
+- `backend.solver_failed`: the linear solver did not converge.
+- `backend.timed_out`: the run passed its wall time and was stopped.
+- `fenicsx.unknown_option`, `fenicsx.option_not_allowed`: a backend option this backend does not pass through.
+- `units.below_absolute_zero`: an expression gives a temperature below 0 K at a mesh node where it applies: anywhere for the initial temperature, on its boundary for a boundary value or ambient.
 
 See [error codes](../errors.md).

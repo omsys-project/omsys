@@ -10,7 +10,11 @@ returns this list.
 | Code | Severity | Meaning | Fix |
 |---|---|---|---|
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
+| `backend.not_well_posed` | error | The problem as written has no unique solution, so it cannot be solved. | Add the condition the issue names. |
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
+| `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
+| `backend.solver_failed` | error | The engine's solver stopped without converging. | Use the direct linear solver, or raise the solver's iteration limit. |
+| `backend.timed_out` | error | The run passed its wall-time limit and was stopped. | Coarsen the mesh, lengthen the time step, or ask for a longer wall time. |
 | `backend.unsupported_analysis` | error | The backend cannot run this physics steady or transient, as the case asks. | Choose another backend. |
 | `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
@@ -24,9 +28,7 @@ returns this list.
 | `expression.too_complex` | error | An expression is too long or nested too deeply. | Simplify the formula. |
 | `expression.unknown_function` | error | An expression calls a function omsys does not provide. | Use one of the functions in `alternatives`. |
 | `expression.unknown_name` | error | An expression uses a name that is not x, y, z, t or pi. | Use one of the names in `alternatives`; quantities cannot be referenced by name. |
-| `fenicsx.linear_solver_failed` | error | The linear solver stopped without converging. | Use the direct solver, or raise `solver.linear.max_iterations`. |
-| `fenicsx.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
-| `fenicsx.temperature_not_determined` | error | A steady heat conduction run has no temperature or convection condition, so its temperature is not determined. | Add a temperature or convection condition on a boundary. |
+| `fenicsx.option_not_allowed` | error | A PETSc option is not one the FEniCSx backend passes through, or its value is not a plain word or number. | Use an option from the allowed list; options that write files or load code are never passed (ADR 0028). |
 | `fenicsx.unknown_option` | error | `solver.backend_options.fenicsx` holds an option the FEniCSx backend does not have. | Use `petsc_options`, a mapping of PETSc option names to values. |
 | `file.alias_not_allowed` | error | The file uses a YAML alias (`*name`); case files may not, since aliases can expand without bound. | Write the value out in full. |
 | `file.duplicate_key` | error | A key appears twice in the same mapping; YAML would silently keep only the last. | Remove or rename one of the two keys. |
