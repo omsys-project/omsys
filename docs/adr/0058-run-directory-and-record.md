@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Refines: [0014](0014-neutral-formats-and-run-record.md), [0012](0012-isolated-backend-runners.md)
-- Amends: [0051](0051-backend-contract-v1.md) (`NativeCase.settings`)
+- Amends: [0051](0051-backend-contract-v1.md) (`NativeCase.settings`; a non-finite residual is null)
 
 ## Context
 
@@ -18,7 +18,12 @@
 
 ## Decision
 
-- **One function runs a case:** `run_case` in `omsys.pipeline.internal.run`. It validates the case file, meshes it, runs the backend through the isolated runner, and places everything in a new run directory: the case file as given, the environments' package lists, each step's request, response and log, the mesh, the native case and the results. It refuses a directory that already holds files (`run.directory_not_empty`): a run never overwrites another.
+- **One function runs a case:** `run_case` in `omsys.pipeline.internal.run`. It places everything in a new run directory: the case file as given, the environments' package lists, each step's request, response and log, the mesh, the native case and the results. It refuses a directory that already holds files (`run.directory_not_empty`): a run never overwrites another. In order, it:
+  1. validates the case file;
+  2. checks the case against the limits, the backend's manifest and its `validate`, which need no mesh, so a refused run is never meshed ([0008](0008-capability-manifests-fail-fast.md), [0053](0053-limits-configuration.md));
+  3. takes a job slot, which covers meshing as well as the solve;
+  4. meshes the case and checks the mesh against the manifest;
+  5. runs the backend through the isolated runner.
 - **`run.json` is written for every outcome.** The status is one of:
   - `invalid`: the case file did not validate;
   - `refused`: checks before the run stopped it;
@@ -26,7 +31,10 @@
   - `succeeded`: results were written.
 
   It is written atomically, and validated before it is written.
-- **Its schema** is hand-written, `run-v1.schema.json`, versioned `omsys-run/v1`. It is the single source: the code builds the record as data and validates it against the schema. Every object closes `additionalProperties`.
+  - **Errors decide the status:** a run with any error, such as passing the disk limit while results are collected, is `failed`. Warnings do not change the status.
+  - **Unexpected exceptions:** any other exception is recorded as `run.unexpected_error` with status `failed`.
+  - **Interrupts:** an interrupt is recorded as `run.interrupted`, then re-raised. Either way a run directory always holds its `run.json`.
+- **Its schema** is hand-written, `run-v1.schema.json`, versioned `omsys-run/v1`, and ships in the package. It is the single source: the code builds the record as data and validates it against the schema. Every object sets `additionalProperties`: closed everywhere except the backend's `settings`, whose keys are the backend's own.
 - **What it holds:**
   - **Versions:** omsys, the case schema, and the contract and adapter versions of the mesher and backend.
   - **The case:** the digest of the case file's bytes, `case_hash` ([0051](0051-backend-contract-v1.md)), and the digests of the geometry or mesh files it names. `case_hash` covers the case, not those files.
@@ -36,6 +44,7 @@
   - **The settings the backend applied**, defaults included.
   - **Environments**, issues, diagnostics and steps.
   - **The result files with their fields:** catalog name, physics, location, dimension and SI unit.
+- **The inputs are hashed when the run starts**, before any step could change them.
 - **Settings come from the backend as data.** `NativeCase` gains `settings`, the settings the backend applies as it names them, which the core records without interpreting. The FEniCSx backend records:
   - the element and degree;
   - the linear solver and whether the case or omsys chose it;
@@ -45,12 +54,15 @@
 - **Results go in `results/`** (hard-linked from the native case when possible), at paths relative to the run directory.
   - **Field names are checked:** after `collect`, the core checks that every field is a result field of the case's physics in the catalog (`run.unknown_field`) and that every listed file exists (`run.missing_result`).
   - **Opening in ParaView:** the tests open the FEniCSx results with VTK's own VTKHDF reader, which ParaView uses, for a steady, a transient and a 2-rank run. They check the point and cell counts against the mesh, the field name and the time steps. VTK lives in a test-only `vtk` environment.
-- **Determinism:** everything outside `volatile` is the same for the same case file and environments. Paths inside the run directory are written relative to it, including in issue messages. `volatile` holds:
-  - the start and end times;
-  - the step and engine timings;
-  - the result files' sizes and digests, since HDF5 files carry their write times.
-
-  The tests compare two runs of the same case, with the fake backend and with FEniCSx.
+- **Determinism:** everything outside `volatile` is the same for the same case file and environments. The tests compare two runs of the same case with the fake backend, and with FEniCSx using a direct solve on one rank and an iterative solve on two.
+  - **Paths in issue messages:** paths in the run directory are written relative to it, paths beside the case file relative to the case's folder, and other paths under the home folder start with `~`.
+  - **Steps** are listed grouped by role, backend then mesher, each group in the order run.
+  - **Non-finite residuals** after a diverged solve are recorded as null, so the file stays valid JSON.
+  - **Environment names** identify environments, so they must be unique within a run.
+  - **`volatile` holds:**
+    - the start and end times;
+    - the step and engine timings;
+    - the result files' sizes and digests, since HDF5 files carry their write times.
 - **Failures of the run itself:**
   - `run.environment_unavailable`: an environment could not be started.
   - Runner failures, such as a timeout or a step that ends without a response, are recorded with their `runner.*` codes and status `failed`.

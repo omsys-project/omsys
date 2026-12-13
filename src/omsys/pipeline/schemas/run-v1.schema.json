@@ -26,7 +26,7 @@
     "results": { "type": "array", "items": { "$ref": "#/$defs/result_file" } },
     "diagnostics": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/diagnostics" }] },
     "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
-    "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+    "steps": { "description": "Every step run, grouped by role (backend, then mesher), each group in the order run.", "type": "array", "items": { "$ref": "#/$defs/step" } },
     "volatile": { "$ref": "#/$defs/volatile" }
   },
   "$defs": {
@@ -189,7 +189,7 @@
             "required": ["iteration", "residual"],
             "properties": {
               "iteration": { "type": "integer", "minimum": 0 },
-              "residual": { "type": "number" },
+              "residual": { "description": "Null when not a finite number.", "type": ["number", "null"] },
               "time": { "type": ["number", "null"] }
             }
           }

@@ -15,7 +15,7 @@ RUN/
   results/             result files, with catalog field names
 ```
 
-A run never writes into a directory that already holds files (`run.directory_not_empty`).
+A run never writes into a directory that already holds files (`run.directory_not_empty`). A run that the limits or the backend's checks refuse is never meshed.
 
 ## Results
 
@@ -27,7 +27,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 
 | Key | Holds |
 |---|---|
-| `status` | `invalid`, `refused`, `failed` or `succeeded` |
+| `status` | `invalid` (the case file did not validate), `refused` (checks before the run stopped it), `failed` (any error during the run, an interrupt included) or `succeeded` |
 | `omsys` | omsys version |
 | `case` | the case file and its SHA-256, the schema version, `hash` (the case in SI with its expressions), digests of the geometry or mesh files it names, and every value as written with its SI value or conversion |
 | `analysis`, `character` | steady or transient, and each physics block's mathematical character from the catalog |

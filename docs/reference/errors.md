@@ -60,7 +60,9 @@ returns this list.
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |
 | `run.directory_not_empty` | error | The run directory already holds files. | Choose a new or empty directory; a run never overwrites another. |
 | `run.environment_unavailable` | error | An environment a run needs could not be started. | Install it, for example with `pixi install -e <name>`. |
+| `run.interrupted` | error | The run was interrupted before it finished. | Run the case again in a new directory. |
 | `run.missing_result` | error | The backend listed a result file it did not write. | Read the engine log; this is a fault in the backend. |
+| `run.unexpected_error` | error | The run stopped on an error omsys did not expect. | Report it as a fault in omsys or the backend, with the run directory. |
 | `run.unknown_field` | error | The backend wrote a result field that is not a field of the case's physics. | Fields must use the catalog's names; this is a fault in the backend. |
 | `runner.no_response` | error | A backend step's process ended without returning a result. | Read the step's log; the backend's environment may be missing or broken. |
 | `runner.step_raised` | error | A backend step raised an exception. | Read the traceback; report it to the backend's maintainers if the case is valid. |

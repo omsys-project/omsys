@@ -83,4 +83,4 @@ The tests run every case through the Gmsh mesher and this backend in their own e
 ## Consequences
 
 - The `fenicsx` environment is large, about 2.6 GB. CI installs it alongside `default` and `gmsh`.
-- Results are at mesh nodes only. Cell data and derived fields such as heat flux come with the run report and results work (issues #19, #20).
+- Results are at mesh nodes only. Cell data and derived fields such as heat flux come with post-processing, after the first milestone ([0058](0058-run-directory-and-record.md)).
