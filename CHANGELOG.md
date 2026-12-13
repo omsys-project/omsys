@@ -17,3 +17,5 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Physics section and the `heat_transfer` catalog entry in schema `omsys/v0.1`, with expressions in space and time for sources and boundary values; catalog reference pages generated from the schema (ADR 0047).
 - Pydantic v2 classes generated from the schema (`omsys.model.generated.omsys_v0_1.CaseFile`), with a CI check that fails when they are out of date (ADR 0048).
 - Units: every quantity in a case is checked against its expected dimension and converted to SI with pint, with temperature offsets handled, errors reported with JSON pointers, and warnings for plain numbers in strict mode (ADR 0049).
+- Validation with stable, dotted error codes: every problem in a case file is reported with a JSON pointer, expected and found values, alternatives and a suggested fix; duplicate YAML keys and non-finite numbers are errors; cross-field rules for regions, materials and geometry (ADR 0050).
+- `omsys errors` lists every error code; with `--json` it writes the `omsys-output/v1` envelope shared by all commands. Error codes are also listed in the reference docs.

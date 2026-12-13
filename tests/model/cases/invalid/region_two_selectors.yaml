@@ -1,5 +1,6 @@
 # expect: oneOf "/regions/wall/select"
 # reason: was unexpected
+# issue: schema.conflicting_keys "/regions/wall/select"
 schema: omsys/v0.1
 problem:
   kind: field

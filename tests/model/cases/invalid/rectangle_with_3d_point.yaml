@@ -1,5 +1,6 @@
 # expect: oneOf "/geometry"
 # reason: is too long
+# issue: schema.out_of_range "/geometry/min"
 schema: omsys/v0.1
 problem:
   kind: field

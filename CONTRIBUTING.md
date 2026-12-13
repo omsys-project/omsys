@@ -35,7 +35,7 @@ Common tasks:
 | `pixi run test` | pytest |
 | `pixi run codegen` | regenerate the Python classes from the schema after a schema change |
 | `pixi run codegen-check` | fail if the committed generated classes are out of date (part of `check` and CI) |
-| `pixi run catalog-docs` | regenerate the physics catalog pages after a catalog change |
+| `pixi run reference-docs` | regenerate the reference pages (physics catalog, error codes) after changing the catalog or the error codes |
 | `pixi run docs` | build the documentation site with strict link checks |
 | `pixi run docs-serve` | preview the documentation locally |
 

@@ -1,0 +1,21 @@
+# issue: reference.wrong_region_kind "/physics/body/boundary_conditions/0/boundary"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: domain, type: temperature, value: 300 K }

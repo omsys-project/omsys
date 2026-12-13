@@ -1,5 +1,6 @@
 # expect: pattern "/regions"
 # reason: '1st_wall' does not match
+# issue: schema.invalid_name "/regions/1st_wall"
 schema: omsys/v0.1
 problem:
   kind: field

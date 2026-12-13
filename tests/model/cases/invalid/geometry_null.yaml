@@ -1,5 +1,6 @@
 # expect: oneOf "/geometry"
 # reason: None is not of type
+# issue: schema.wrong_type "/geometry"
 schema: omsys/v0.1
 problem:
   kind: field

@@ -1,4 +1,5 @@
 # expect: enum "/problem/kind"
+# issue: schema.invalid_value "/problem/kind"
 schema: omsys/v0.1
 problem:
   kind: dynamic_system

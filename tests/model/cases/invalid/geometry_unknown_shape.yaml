@@ -1,5 +1,6 @@
 # expect: oneOf "/geometry"
 # reason: 'sphere'
+# issue: schema.invalid_value "/geometry/shape"
 schema: omsys/v0.1
 problem:
   kind: field

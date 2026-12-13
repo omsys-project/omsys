@@ -1,5 +1,6 @@
 # expect: oneOf "/physics/body"
 # reason: 'conductivity' was unexpected
+# issue: schema.unknown_key "/physics/body/conductivity"
 schema: omsys/v0.1
 problem:
   kind: field

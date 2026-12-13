@@ -1,5 +1,6 @@
 # expect: oneOf "/regions/wall/select"
 # reason: 0 is less than the minimum of 1
+# issue: schema.out_of_range "/regions/wall/select/tags/0"
 schema: omsys/v0.1
 problem:
   kind: field

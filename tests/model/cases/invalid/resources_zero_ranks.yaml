@@ -1,4 +1,5 @@
 # expect: minimum "/resources/ranks"
+# issue: schema.out_of_range "/resources/ranks"
 schema: omsys/v0.1
 problem:
   kind: field

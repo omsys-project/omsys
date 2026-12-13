@@ -32,4 +32,5 @@ nav:
       - Physics catalog:
           - reference/catalog/index.md
           - heat_transfer: reference/catalog/heat_transfer.md
+      - Error codes: reference/errors.md
   - Decisions: adr/README.md

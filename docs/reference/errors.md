@@ -1,0 +1,41 @@
+# Error codes
+
+<!-- Generated from the error-code registry; do not edit. See ADR 0050. -->
+
+Every problem omsys reports has one of these stable codes, a JSON pointer to the
+offending value and, where it can, the accepted alternatives and a fix. Programs
+act on the code and those fields, never on the message text. `omsys errors --json`
+returns this list.
+
+| Code | Severity | Meaning | Fix |
+|---|---|---|---|
+| `file.alias_not_allowed` | error | The file uses a YAML alias (`*name`); case files may not, since aliases can expand without bound. | Write the value out in full. |
+| `file.duplicate_key` | error | A key appears twice in the same mapping; YAML would silently keep only the last. | Remove or rename one of the two keys. |
+| `file.invalid_yaml` | error | The file is not valid YAML or JSON. | Fix the syntax at the line given. |
+| `file.non_finite_number` | error | A number is NaN or infinite. | Give a finite number. |
+| `file.non_string_key` | error | A key is not text: YAML reads `on`, `yes`, `no` and numbers as booleans or numbers. | Quote the key, e.g. `'on':`, or rename it. |
+| `file.not_a_mapping` | error | The file does not hold a mapping of keys to values at the top level. | Start the file with `schema: omsys/v0.1`. |
+| `material.missing_property` | error | A material lacks a property its physics needs. | Add the property named in `expected` to the material. |
+| `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
+| `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
+| `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
+| `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |
+| `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |
+| `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
+| `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |
+| `schema.conflicting_keys` | error | Keys that belong to different alternatives are used together. | Keep only one of the keys listed in `alternatives`. |
+| `schema.duplicate_items` | error | A list holds the same item twice. | Remove the repeated items. |
+| `schema.invalid_format` | error | A string does not have the required form (a quantity, a file name, a formula). | Rewrite the value in the form given in `expected`. |
+| `schema.invalid_name` | error | A name is not valid: names start with a letter or `_`, then letters, digits or `_`. | Rename it, e.g. `hot_wall`. |
+| `schema.invalid_value` | error | A value is not one of those allowed here. | Use one of the values listed in `alternatives`. |
+| `schema.missing_key` | error | A required key is missing. | Add the key named in `expected`. |
+| `schema.no_matching_form` | error | A value matches none of the forms allowed here. | Use one of the forms described in the schema (`omsys schema`). |
+| `schema.out_of_range` | error | A number, a list or a mapping is too small or too large. | Bring it within the bound given in `expected`. |
+| `schema.unknown_key` | error | A key is not part of the schema here; unknown keys are never ignored. | Remove the key, or correct its spelling (see `alternatives`). |
+| `schema.unsupported_version` | error | The `schema` key names a schema version this omsys cannot read. | Use one of the versions listed in `alternatives`. |
+| `schema.wrong_type` | error | A value has the wrong type. | Give a value of the type in `expected`. |
+| `units.bare_number` | warning | A plain number, read as SI (reported in strict mode only). | Give the value with a unit to make it explicit. |
+| `units.below_absolute_zero` | error | An absolute temperature is below 0 K. | Give a temperature of at least 0 K. |
+| `units.delta_for_absolute` | error | A temperature-difference unit is used for an absolute temperature. | Use K, degC or degF. |
+| `units.unknown_unit` | error | A unit is not known, or the value is not a number with a unit. | Write a number followed by a unit, e.g. `2 mm`, `20 degC`, `45 W/(m*K)`. |
+| `units.wrong_dimension` | error | A unit has the wrong dimension for this quantity. | Use a unit of the dimension in `expected`. |

@@ -1,5 +1,7 @@
 # expect: oneOf "/mesh"
 # reason: 'sizee' was unexpected
+# issue: schema.missing_key "/mesh"
+# issue: schema.unknown_key "/mesh/sizee"
 schema: omsys/v0.1
 problem:
   kind: field

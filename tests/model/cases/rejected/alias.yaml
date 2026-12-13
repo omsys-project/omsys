@@ -1,0 +1,18 @@
+# issue: file.alias_not_allowed ""
+# line: 16
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: &k 45
+    density: *k
+physics:
+  body: { type: heat_transfer, region: domain, material: steel }

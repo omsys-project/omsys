@@ -1,4 +1,5 @@
 # expect: enum "/regions/wall/dim"
+# issue: schema.invalid_value "/regions/wall/dim"
 schema: omsys/v0.1
 problem:
   kind: field

@@ -1,0 +1,17 @@
+# issue: model.geometry_required ""
+schema: omsys/v0.1
+problem:
+  kind: field
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 300 K }

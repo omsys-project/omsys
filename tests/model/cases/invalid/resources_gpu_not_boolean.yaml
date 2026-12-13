@@ -1,4 +1,5 @@
 # expect: type "/resources/gpu"
+# issue: schema.wrong_type "/resources/gpu"
 schema: omsys/v0.1
 problem:
   kind: field

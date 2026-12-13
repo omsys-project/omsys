@@ -1,5 +1,6 @@
 # expect: oneOf "/materials/steel/density"
 # reason: 'unit' is a required property
+# issue: schema.missing_key "/materials/steel/density"
 schema: omsys/v0.1
 problem:
   kind: field

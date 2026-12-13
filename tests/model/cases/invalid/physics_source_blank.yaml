@@ -1,5 +1,6 @@
 # expect: oneOf "/physics/body"
 # reason: None is not
+# issue: schema.wrong_type "/physics/body/source"
 schema: omsys/v0.1
 problem:
   kind: field

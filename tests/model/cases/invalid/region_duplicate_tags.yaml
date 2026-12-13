@@ -1,5 +1,6 @@
 # expect: oneOf "/regions/wall/select"
 # reason: has non-unique elements
+# issue: schema.duplicate_items "/regions/wall/select/tags"
 schema: omsys/v0.1
 problem:
   kind: field

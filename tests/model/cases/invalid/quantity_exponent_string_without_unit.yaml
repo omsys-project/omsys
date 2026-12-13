@@ -1,5 +1,6 @@
 # expect: oneOf "/materials/steel/conductivity"
 # reason: does not match
+# issue: schema.invalid_format "/materials/steel/conductivity"
 schema: omsys/v0.1
 problem:
   kind: field

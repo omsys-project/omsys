@@ -33,7 +33,7 @@ format = "ruff format . && ruff check --fix ."
 typecheck = "mypy"
 test = "pytest"
 imports = "lint-imports"
-catalog-docs = "python tools/render_catalog_docs.py"
+reference-docs = "python tools/render_reference_docs.py"
 codegen = "datamodel-codegen"
 # Regenerate, then fail if the committed classes differ (ADR 0005: never edited by hand).
 codegen-check = { cmd = "datamodel-codegen --check", description = "Fail if the generated classes are out of date" }
