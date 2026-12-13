@@ -23,6 +23,10 @@ types-pyyaml = "*"
 types-jsonschema = "*"
 pre-commit = "*"
 
+# Gmsh runs only in its own environment, out of process (ADR 0033, ADR 0054).
+[feature.gmsh.dependencies]
+python-gmsh = "*"
+
 [feature.docs.dependencies]
 mkdocs = "*"
 mkdocs-material = "*"
@@ -45,3 +49,4 @@ docs-serve = "mkdocs serve"
 
 [environments]
 default = { features = ["dev", "docs"], solve-group = "default" }
+gmsh = { features = ["gmsh"], no-default-feature = false }

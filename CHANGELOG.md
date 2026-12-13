@@ -22,6 +22,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Backend contract `omsys-backend/v1` in `omsys.pipeline.interfaces`: the six stateless steps, mesher and result-writer interfaces, and JSON-serializable messages; backends receive the case in SI as the generated `CaseFile`, and the core checks a case against a backend's capability manifest before anything runs (ADR 0051).
 - Isolated runner: each backend step runs in a worker process in the backend's environment, with request, response and log files per step, exit status and duration recorded, a time limit on `run`, and coded errors for steps that raise, crash or time out (ADR 0052).
 - Limits configuration: `[limits]` in the user's `config.toml` bounds MPI ranks, wall time, disk use and concurrent runs; over-limit runs are rejected before they start, or stopped, with `limits.*` codes (ADR 0053).
+- Gmsh mesher in its own `gmsh` environment, run through the isolated runner: rectangles, boxes, STEP and `.geo` geometry or an existing mesh; named regions from built-in names, physical groups and `regions` selectors become physical groups in a `.msh` 4.1 file; unknown or wrong-kind region names and mesh problems are reported with codes (ADR 0054).
 
 ### Changed
 
