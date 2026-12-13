@@ -55,3 +55,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0046](0046-schema-v0-1-part-1.md) | Schema `omsys/v0.1`, part 1: top level, geometry, mesh, regions, materials, resources | Accepted |
 | [0047](0047-physics-section-and-heat-transfer.md) | Physics section and the `heat_transfer` catalog entry | Accepted |
 | [0048](0048-generated-python-classes.md) | Python classes generated from the schema | Accepted |
+| [0049](0049-unit-conversion-rules.md) | Unit conversion rules | Accepted |

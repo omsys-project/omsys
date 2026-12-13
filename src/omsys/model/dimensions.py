@@ -17,12 +17,16 @@ class Dimension:
     """Dimensionality in pint's notation, e.g. ``[mass] / [length] ** 3``."""
     si_unit: str
     """The SI unit values are converted to, as shown in documentation."""
+    absolute: bool = False
+    """True for absolute temperature, where units with an offset (degC, degF) are
+    converted with their offset. Everywhere else an offset unit means a difference:
+    5 degC of temperature difference is 5 K (ADR 0013)."""
 
 
 DIMENSIONS: dict[str, Dimension] = {
     "length": Dimension("[length]", "m"),
     "time": Dimension("[time]", "s"),
-    "temperature": Dimension("[temperature]", "K"),
+    "temperature": Dimension("[temperature]", "K", absolute=True),
     "temperature_difference": Dimension("[temperature]", "K"),
     "density": Dimension("[mass] / [length] ** 3", "kg/m^3"),
     "thermal_conductivity": Dimension("[mass] * [length] / [time] ** 3 / [temperature]", "W/(m*K)"),
