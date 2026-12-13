@@ -1,4 +1,5 @@
 # expect: const "/schema"
+# issue: schema.unsupported_version "/schema"
 schema: omsys/v0.2
 problem:
   kind: field

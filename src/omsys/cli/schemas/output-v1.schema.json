@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omsys-project.github.io/omsys/schemas/output-v1.schema.json",
+  "title": "OmsysOutput",
+  "description": "The JSON written by every `omsys` command run with `--json` (ADR 0050). `result` depends on the command; `issues` lists problems found, each with a stable code.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["output", "omsys", "command", "ok", "result", "issues"],
+  "properties": {
+    "output": { "const": "omsys-output/v1" },
+    "omsys": { "description": "omsys version.", "type": "string" },
+    "command": { "type": "string" },
+    "ok": { "description": "False when any issue is an error.", "type": "boolean" },
+    "result": {},
+    "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "command": { "const": "errors" } } },
+      "then": { "properties": { "result": { "$ref": "#/$defs/errors_result" } } }
+    }
+  ],
+  "$defs": {
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "severity", "pointer", "message"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-z]+(_[a-z]+)*\\.[a-z]+(_[a-z]+)*$" },
+        "severity": { "enum": ["error", "warning"] },
+        "pointer": { "description": "JSON pointer into the case file.", "type": "string" },
+        "message": { "description": "For people; not stable.", "type": "string" },
+        "expected": { "type": "string" },
+        "found": { "type": "string" },
+        "alternatives": { "type": "array", "items": { "type": "string" } },
+        "fix": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "errors_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codes"],
+      "properties": {
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "severity", "summary", "fix"],
+            "properties": {
+              "code": { "type": "string" },
+              "severity": { "enum": ["error", "warning"] },
+              "summary": { "type": "string" },
+              "fix": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

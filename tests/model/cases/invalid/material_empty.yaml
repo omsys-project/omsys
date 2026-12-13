@@ -1,4 +1,5 @@
 # expect: minProperties "/materials/steel"
+# issue: schema.out_of_range "/materials/steel"
 schema: omsys/v0.1
 problem:
   kind: field

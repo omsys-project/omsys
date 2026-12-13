@@ -1,4 +1,5 @@
 # expect: maxProperties "/physics"
+# issue: schema.out_of_range "/physics"
 schema: omsys/v0.1
 problem:
   kind: field

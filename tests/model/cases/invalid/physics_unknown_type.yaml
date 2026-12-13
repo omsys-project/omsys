@@ -1,5 +1,6 @@
 # expect: oneOf "/physics/body"
 # reason: 'heat_transfer' was expected
+# issue: schema.invalid_value "/physics/body/type"
 schema: omsys/v0.1
 problem:
   kind: field

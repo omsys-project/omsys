@@ -1,0 +1,19 @@
+# issue: file.non_string_key ""
+# line: 17
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+regions:
+  on: { dim: boundary, select: { tags: [1] } }
+physics:
+  body: { type: heat_transfer, region: domain, material: steel }

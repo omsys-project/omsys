@@ -1,5 +1,6 @@
 # expect: oneOf "/physics/body"
 # reason: 'temperature' was expected
+# issue: schema.invalid_value "/physics/body/boundary_conditions/0/type"
 schema: omsys/v0.1
 problem:
   kind: field

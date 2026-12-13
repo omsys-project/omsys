@@ -1,5 +1,6 @@
 # expect: additionalProperties ""
 # reason: 'not_a_section' was unexpected
+# issue: schema.unknown_key "/not_a_section"
 schema: omsys/v0.1
 problem:
   kind: field

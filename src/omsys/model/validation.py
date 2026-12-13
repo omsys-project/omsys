@@ -1,0 +1,578 @@
+"""Validate a case file and report every problem with a stable code (ADR 0050).
+
+Checks run in order, each only when the earlier ones pass: reading the file,
+the schema version, the JSON Schema, then the rules that relate parts of the
+file and the units. Every problem is an :class:`~omsys.model.errors.Issue` with
+a registered code and a JSON pointer.
+"""
+
+import difflib
+import math
+from dataclasses import dataclass, field
+from functools import cache
+from typing import Any
+
+import yaml
+from jsonschema import Draft202012Validator, ValidationError
+
+from omsys.model.case_text import CaseTextError, parse_case_text
+from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.errors import Issue
+from omsys.model.schema import SCHEMA_VERSIONS, load_schema
+from omsys.model.units import ConvertedValue, case_to_si
+
+_UNIT_CODES = {
+    "unknown_unit": "units.unknown_unit",
+    "wrong_dimension": "units.wrong_dimension",
+    "delta_for_absolute": "units.delta_for_absolute",
+    "below_absolute_zero": "units.below_absolute_zero",
+    "bare_number": "units.bare_number",
+    "unknown_property": "material.unknown_property",
+    "unused_material": "material.unused",
+}
+
+_FORMATS = {
+    "quantity_string": 'a number followed by a unit, e.g. "2 mm" or "20 degC"',
+    "geometry_file": "a file name ending in .step, .stp or .geo",
+    "expression": "a formula of numbers, x, y, z, t, pi, + - * / ^, parentheses and functions",
+}
+
+_BOX_BOUNDARIES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
+
+
+@dataclass
+class ValidationResult:
+    """The outcome of validating a case file."""
+
+    issues: list[Issue] = field(default_factory=list)
+    data: Any = None
+    """The parsed case, when the file could be read."""
+    si: Any = None
+    """The case converted to SI, when it has no errors."""
+    conversions: list[ConvertedValue] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """True when no issue is an error; warnings are allowed."""
+        return not any(issue.severity == "error" for issue in self.issues)
+
+
+def validate_case_text(text: str, *, strict: bool = False) -> ValidationResult:
+    """Read and validate the text of a case file (YAML or JSON)."""
+    try:
+        data = parse_case_text(text)
+    except CaseTextError as err:
+        line = err.problem_mark.line + 1 if err.problem_mark else None
+        return ValidationResult(
+            [Issue(err.code, "", err.problem, found=err.found or None, line=line)]
+        )
+    except yaml.YAMLError as err:
+        mark = getattr(err, "problem_mark", None)
+        line = mark.line + 1 if mark else None
+        problem = getattr(err, "problem", None) or str(err)
+        return ValidationResult(
+            [Issue("file.invalid_yaml", "", f"invalid YAML: {problem}", line=line)]
+        )
+    return validate_case(data, strict=strict)
+
+
+def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
+    """Validate parsed case data and, when it is valid, convert it to SI."""
+    result = ValidationResult(data=data)
+    if not isinstance(data, dict):
+        result.issues.append(
+            Issue("file.not_a_mapping", "", "the file must hold a mapping at the top level")
+        )
+        return result
+    issues = _check_version(data)
+    if not issues:
+        issues = schema_issues(data)
+    if not issues:
+        issues = _non_finite(data, "") + _cross_field(data)
+    if not issues:
+        units = case_to_si(data, strict=strict)
+        for unit_issue in units.issues:
+            issues.append(
+                Issue(
+                    _UNIT_CODES[unit_issue.kind],
+                    unit_issue.pointer,
+                    unit_issue.message,
+                    severity=unit_issue.severity,
+                    expected=unit_issue.expected,
+                    found=unit_issue.found,
+                    alternatives=unit_issue.alternatives,
+                )
+            )
+        result.conversions = units.conversions
+        if units.ok:
+            result.si = units.data
+    result.issues = sorted(issues, key=lambda i: (i.severity != "error", i.pointer, i.code))
+    return result
+
+
+# --- Version ----------------------------------------------------------------------
+
+
+def _check_version(data: dict[str, Any]) -> list[Issue]:
+    version = data.get("schema")
+    if version is None or version in SCHEMA_VERSIONS:
+        return []  # a missing key is reported by the schema
+    return [
+        Issue(
+            "schema.unsupported_version",
+            "/schema",
+            f"schema version {version!r} is not supported",
+            found=str(version),
+            alternatives=SCHEMA_VERSIONS,
+        )
+    ]
+
+
+# --- JSON Schema ------------------------------------------------------------------
+
+
+@cache
+def _validator() -> Draft202012Validator:
+    return Draft202012Validator(load_schema())
+
+
+def _escape(key: str) -> str:
+    return key.replace("~", "~0").replace("/", "~1")
+
+
+def _pointer(base: str, path: Any) -> str:
+    return base + "".join(f"/{_escape(str(part))}" for part in path)
+
+
+def _resolve(node: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
+    ref = node.get("$ref")
+    if ref is None:
+        return None, node
+    name = ref.removeprefix("#/$defs/")
+    resolved: dict[str, Any] = load_schema()["$defs"][name]
+    return name, resolved
+
+
+def schema_issues(data: Any) -> list[Issue]:
+    """Return coded issues for every JSON Schema violation in ``data``."""
+    issues: list[Issue] = []
+    for error in _validator().iter_errors(data):
+        issues.extend(_from_error(error, ""))
+    return issues
+
+
+def _from_error(error: ValidationError, base: str) -> list[Issue]:
+    """Translate one jsonschema error, found under ``base``, into coded issues."""
+    pointer = _pointer(base, error.absolute_path)
+    keyword = error.validator
+    schema: dict[str, Any] = error.schema if isinstance(error.schema, dict) else {}
+    value: Any = error.validator_value  # set on every error jsonschema yields
+    instance: Any = error.instance
+
+    if keyword == "oneOf":
+        return _from_one_of(instance, value, pointer)
+    if keyword == "required":
+        # jsonschema reports each missing key as its own error; name only that key.
+        missing = [key for key in value if key not in instance and repr(key) in error.message]
+        return [
+            Issue(
+                "schema.missing_key",
+                pointer,
+                f"missing key {key!r}",
+                expected=key,
+                fix=f"add `{key}`",
+            )
+            for key in missing
+        ]
+    if keyword == "additionalProperties":
+        known = sorted(schema.get("properties", {}))
+        extra = [key for key in instance if key not in schema.get("properties", {})]
+        issues = []
+        for key in extra:
+            close = tuple(difflib.get_close_matches(key, known, n=3))
+            fix = f"did you mean `{close[0]}`?" if close else None
+            issues.append(
+                Issue(
+                    "schema.unknown_key",
+                    f"{pointer}/{_escape(key)}",
+                    f"unknown key {key!r}",
+                    found=key,
+                    alternatives=close or tuple(known),
+                    fix=fix,
+                )
+            )
+        return issues
+    if keyword in ("const", "enum"):
+        allowed = [value] if keyword == "const" else list(value)
+        return [
+            Issue(
+                "schema.invalid_value",
+                pointer,
+                f"{instance!r} is not allowed here",
+                found=repr(instance),
+                alternatives=tuple(str(a) for a in allowed),
+            )
+        ]
+    if keyword == "type":
+        return [
+            Issue(
+                "schema.wrong_type",
+                pointer,
+                f"expected {value}, found {type(instance).__name__}",
+                expected=str(value),
+                found=repr(instance),
+            )
+        ]
+    if keyword == "pattern" and "propertyNames" in error.absolute_schema_path:
+        return [
+            Issue(
+                "schema.invalid_name",
+                f"{pointer}/{_escape(str(instance))}",
+                f"{instance!r} is not a valid name",
+                found=str(instance),
+            )
+        ]
+    if keyword == "pattern":
+        expected = _FORMATS.get(_format_name(error), f"text matching {value}")
+        return [
+            Issue(
+                "schema.invalid_format",
+                pointer,
+                f"{instance!r} is not {expected}",
+                expected=expected,
+                found=str(instance),
+            )
+        ]
+    if keyword in (
+        "minimum",
+        "maximum",
+        "minItems",
+        "maxItems",
+        "minLength",
+        "minProperties",
+        "maxProperties",
+    ):
+        bound = {
+            "minimum": f"at least {value}",
+            "maximum": f"at most {value}",
+            "minItems": f"at least {value} items",
+            "maxItems": f"at most {value} items",
+            "minLength": f"at least {value} characters",
+            "minProperties": f"at least {value} entries",
+            "maxProperties": f"at most {value} entries",
+        }[keyword]
+        return [
+            Issue(
+                "schema.out_of_range",
+                pointer,
+                f"must have {bound}",
+                expected=bound,
+                found=_short(instance),
+            )
+        ]
+    if keyword == "uniqueItems":
+        return [
+            Issue(
+                "schema.duplicate_items",
+                pointer,
+                "items must not repeat",
+                found=_short(instance),
+            )
+        ]
+    return [Issue("schema.no_matching_form", pointer, error.message)]
+
+
+@cache
+def _pattern_owners() -> dict[str, str]:
+    """Map each pattern in the schema to the definition that holds it."""
+    owners: dict[str, str] = {}
+    for definition, node in load_schema()["$defs"].items():
+        for candidate in (node, *node.get("properties", {}).values()):
+            if isinstance(candidate, dict) and "pattern" in candidate:
+                owners.setdefault(candidate["pattern"], definition)
+    return owners
+
+
+def _format_name(error: ValidationError) -> str:
+    """Name the schema definition whose pattern failed."""
+    return _pattern_owners().get(str(error.validator_value), "")
+
+
+def _short(value: Any) -> str:
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def _from_one_of(instance: Any, branches: list[dict[str, Any]], pointer: str) -> list[Issue]:
+    """Report a value that matches no alternative, against the alternative it was meant to be."""
+    resolved = [(_resolve(branch), branch) for branch in _flatten(branches)]
+
+    # 1. A discriminator: a key whose value selects the alternative (`type`, `shape`, ...).
+    if isinstance(instance, dict):
+        discriminators: dict[str, list[Any]] = {}
+        for (_, node), _ in resolved:
+            for key, prop in node.get("properties", {}).items():
+                if "const" in prop:
+                    discriminators.setdefault(key, []).append(prop["const"])
+        for key, values in discriminators.items():
+            if key not in instance:
+                continue
+            for (_, node), branch in resolved:
+                if node.get("properties", {}).get(key, {}).get("const") == instance[key]:
+                    return _against(instance, branch, pointer)
+            # A value for the discriminator that no alternative has.
+            if not any(
+                key in node.get("properties", {}) and "const" not in node["properties"][key]
+                for (_, node), _ in resolved
+            ):
+                return [
+                    Issue(
+                        "schema.invalid_value",
+                        f"{pointer}/{_escape(key)}",
+                        f"{instance[key]!r} is not allowed here",
+                        found=repr(instance[key]),
+                        alternatives=tuple(str(v) for v in values),
+                    )
+                ]
+
+    # 2. The JSON type: only one alternative accepts it.
+    def accepts_type(node: dict[str, Any]) -> bool:
+        kind = node.get("type")
+        if kind is None:
+            return True
+        names = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}
+        if kind == "number":
+            return isinstance(instance, int | float) and not isinstance(instance, bool)
+        return isinstance(instance, names[kind])
+
+    typed = [(n, b) for (n, b) in resolved if accepts_type(n[1])]
+    if len(typed) == 1:
+        return _against(instance, typed[0][1], pointer)
+    if not typed:
+        kinds = sorted({str(n[1].get("type")) for n, _ in resolved if n[1].get("type")})
+        return [
+            Issue(
+                "schema.wrong_type",
+                pointer,
+                f"expected one of {', '.join(kinds)}, found {type(instance).__name__}",
+                expected=" or ".join(kinds),
+                found=_short(instance),
+            )
+        ]
+
+    # 3. Keys: the alternative whose keys the value uses.
+    if isinstance(instance, dict):
+        overlaps = []
+        for (_, node), branch in typed:
+            own = set(node.get("properties", {}))
+            overlaps.append((len(own & set(instance)), own, branch))
+        best = max(score for score, _, _ in overlaps)
+        winners = [o for o in overlaps if o[0] == best]
+        if best > 0 and len(winners) == 1:
+            return _against(instance, winners[0][2], pointer)
+        # Tied alternatives told apart by a key the value lacks (`type`, `shape`).
+        tied = [_resolve(branch)[1] for _, _, branch in winners]
+        candidates = [_resolve(branch)[1] for _, branch in typed]
+        for key in sorted(
+            {k for node in tied for k, p in node.get("properties", {}).items() if "const" in p}
+        ):
+            values = [
+                n["properties"][key]["const"] for n in candidates if key in n.get("properties", {})
+            ]
+            if key not in instance and len(values) > 1:
+                return [
+                    Issue(
+                        "schema.missing_key",
+                        pointer,
+                        f"missing key {key!r}, which says which form this is",
+                        expected=key,
+                        alternatives=tuple(str(v) for v in values),
+                        fix=f"add `{key}: {values[0]}` (or another value in `alternatives`)",
+                    )
+                ]
+        shared = set.intersection(*(own & set(instance) for _, own, _ in winners))
+        if best > 0 and all(own & set(instance) == shared for _, own, _ in winners):
+            # The keys used are shared by the tied alternatives: a deciding key is missing.
+            missing = sorted({k for n in tied for k in n.get("required", []) if k not in instance})
+            return [
+                Issue(
+                    "schema.missing_key",
+                    pointer,
+                    f"missing one of the keys {', '.join(missing)}",
+                    expected=" or ".join(missing),
+                    alternatives=tuple(missing),
+                )
+            ]
+        if best > 0:
+            used = sorted({key for _, own, _ in winners for key in own & set(instance)})
+            return [
+                Issue(
+                    "schema.conflicting_keys",
+                    pointer,
+                    f"use only one of {', '.join(used)}",
+                    found=", ".join(used),
+                    alternatives=tuple(used),
+                )
+            ]
+        options = sorted({next(iter(n[1].get("required", [])), "") for n, _ in typed} - {""})
+        return [
+            Issue(
+                "schema.missing_key",
+                pointer,
+                f"expected one of the keys {', '.join(options)}",
+                expected=" or ".join(options),
+                alternatives=tuple(options),
+            )
+        ]
+
+    # 4. Arrays and anything else: the first alternative, for its specific errors.
+    return _against(instance, typed[0][1], pointer)
+
+
+def _flatten(branches: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace an alternative that is itself a choice of alternatives by those alternatives."""
+    flat: list[dict[str, Any]] = []
+    for branch in branches:
+        _, node = _resolve(branch)
+        if "oneOf" in node and "type" not in node and "properties" not in node:
+            flat.extend(_flatten(node["oneOf"]))
+        else:
+            flat.append(branch)
+    return flat
+
+
+def _against(instance: Any, branch: dict[str, Any], pointer: str) -> list[Issue]:
+    issues: list[Issue] = []
+    for error in _validator().evolve(schema=branch).iter_errors(instance):
+        issues.extend(_from_error(error, pointer))
+    return issues or [Issue("schema.no_matching_form", pointer, "value matches no allowed form")]
+
+
+# --- Finite numbers ---------------------------------------------------------------
+
+
+def _non_finite(node: Any, pointer: str) -> list[Issue]:
+    if isinstance(node, float) and not math.isfinite(node):
+        return [
+            Issue(
+                "file.non_finite_number",
+                pointer,
+                f"{node!r} is not a finite number",
+                found=repr(node),
+            )
+        ]
+    if isinstance(node, dict):
+        return [i for k, v in node.items() for i in _non_finite(v, f"{pointer}/{_escape(str(k))}")]
+    if isinstance(node, list):
+        return [i for n, v in enumerate(node) for i in _non_finite(v, f"{pointer}/{n}")]
+    return []
+
+
+# --- Rules relating parts of the file -----------------------------------------------
+
+
+def _known_regions(data: dict[str, Any]) -> tuple[dict[str, str], bool]:
+    """Return region names with their kind, and whether that list is complete.
+
+    Built-in shapes name their parts (ADR 0046) and the `regions` section adds
+    names. Physical groups in a `.geo` or mesh file are only known once Gmsh has
+    read it, so with those files the list is incomplete.
+    """
+    regions: dict[str, str] = {}
+    complete = True
+    geometry = data.get("geometry")
+    if isinstance(geometry, dict) and geometry.get("shape") in ("rectangle", "box"):
+        regions["domain"] = "domain"
+        count = 4 if geometry["shape"] == "rectangle" else 6
+        regions.update(dict.fromkeys(_BOX_BOUNDARIES[:count], "boundary"))
+    elif geometry is None or str(geometry.get("file", "")).lower().endswith(".geo"):
+        complete = False
+    if "file" in data.get("mesh", {}):
+        complete = False
+    for name, region in data.get("regions", {}).items():
+        regions[name] = region["dim"]
+    return regions, complete
+
+
+def _cross_field(data: dict[str, Any]) -> list[Issue]:
+    issues: list[Issue] = []
+    generated = "generator" in data["mesh"]
+    if generated and "geometry" not in data:
+        issues.append(
+            Issue(
+                "model.geometry_required",
+                "",
+                "a generated mesh needs a geometry",
+                expected="geometry",
+            )
+        )
+    if not generated and "geometry" in data:
+        issues.append(
+            Issue("model.geometry_not_allowed", "/geometry", "geometry is given with a mesh file")
+        )
+
+    regions, complete = _known_regions(data)
+    materials = data.get("materials", {})
+    entries = catalog_entries()
+
+    def region(name: str, kind: str, pointer: str) -> None:
+        if name in regions:
+            if regions[name] != kind:
+                issues.append(
+                    Issue(
+                        "reference.wrong_region_kind",
+                        pointer,
+                        f"region {name!r} is a {regions[name]}, but a {kind} is needed here",
+                        expected=kind,
+                        found=regions[name],
+                    )
+                )
+        elif complete:
+            same_kind = sorted(n for n, k in regions.items() if k == kind)
+            close = tuple(difflib.get_close_matches(name, same_kind, n=3))
+            issues.append(
+                Issue(
+                    "reference.unknown_region",
+                    pointer,
+                    f"no region named {name!r}",
+                    found=name,
+                    alternatives=close or tuple(same_kind),
+                    fix=f"did you mean `{close[0]}`?" if close else None,
+                )
+            )
+
+    for name, block in data["physics"].items():
+        base = f"/physics/{_escape(name)}"
+        region(block["region"], "domain", f"{base}/region")
+        for n, bc in enumerate(block.get("boundary_conditions", [])):
+            region(bc["boundary"], "boundary", f"{base}/boundary_conditions/{n}/boundary")
+        material = block["material"]
+        if material not in materials:
+            close = tuple(difflib.get_close_matches(material, sorted(materials), n=3))
+            issues.append(
+                Issue(
+                    "reference.unknown_material",
+                    f"{base}/material",
+                    f"no material named {material!r}",
+                    found=material,
+                    alternatives=close or tuple(sorted(materials)),
+                    fix=f"did you mean `{close[0]}`?" if close else None,
+                )
+            )
+            continue
+        # Without solver time settings (issue #63) every run is steady, so only the
+        # properties needed by steady runs can be required.
+        for prop in entries[block["type"]][CATALOG_KEY]["material_properties"]:
+            if "steady" in prop["required_for"] and prop["name"] not in materials[material]:
+                near = difflib.get_close_matches(prop["name"], sorted(materials[material]), n=1)
+                issues.append(
+                    Issue(
+                        "material.missing_property",
+                        f"/materials/{_escape(material)}",
+                        f"material {material!r} needs {prop['name']!r} for {block['type']}",
+                        expected=prop["name"],
+                        found=near[0] if near else None,
+                        fix=f"rename `{near[0]}` to `{prop['name']}`" if near else None,
+                    )
+                )
+    return issues

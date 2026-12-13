@@ -1,0 +1,23 @@
+# issue: file.non_finite_number "/mesh/size"
+# issue: reference.unknown_region "/physics/body/boundary_conditions/0/boundary"
+# issue: reference.unknown_material "/physics/body/material"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: .inf
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: iron
+    boundary_conditions:
+      - { boundary: top, type: temperature, value: 300 K }

@@ -1,0 +1,272 @@
+"""Stable error codes and the issue type every check reports (ADR 0044, ADR 0050).
+
+An error code is a dotted name, ``area.name``, and is part of the public,
+versioned interface: agents act on the code and the structured fields of an
+issue, never on its message text. Every code an omsys check can report is
+registered here, with what it means and how to fix it, so ``omsys errors`` can
+list them all. Outer layers register their own codes with :func:`register`.
+"""
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+Severity = Literal["error", "warning"]
+
+_CODE = re.compile(r"^[a-z]+(?:_[a-z]+)*\.[a-z]+(?:_[a-z]+)*$")
+
+
+@dataclass(frozen=True)
+class ErrorCode:
+    """A registered error code."""
+
+    code: str
+    severity: Severity
+    summary: str
+    """One line saying what is wrong."""
+    fix: str
+    """How to fix it, in general terms; issues may carry a specific fix."""
+
+
+_REGISTRY: dict[str, ErrorCode] = {}
+
+
+def register(*codes: ErrorCode) -> None:
+    """Register error codes. A code may be registered once only."""
+    for code in codes:
+        if not _CODE.match(code.code):
+            raise ValueError(f"error code {code.code!r} is not of the form area.name")
+        if code.code in _REGISTRY and _REGISTRY[code.code] != code:
+            raise ValueError(f"error code {code.code!r} is already registered")
+        _REGISTRY[code.code] = code
+
+
+def registered_codes() -> list[ErrorCode]:
+    """Return every registered error code, sorted by code."""
+    return [_REGISTRY[code] for code in sorted(_REGISTRY)]
+
+
+def error_code(code: str) -> ErrorCode:
+    """Return a registered error code; KeyError if it is not registered."""
+    return _REGISTRY[code]
+
+
+@dataclass(frozen=True)
+class Issue:
+    """One problem found in a case file, with everything a program needs to act on it."""
+
+    code: str
+    pointer: str
+    """JSON pointer (RFC 6901) to the offending value; ``""`` is the whole file."""
+    message: str
+    """For people. Not part of the stable interface."""
+    severity: Severity | None = None
+    """Defaults to the severity registered for the code."""
+    expected: str | None = None
+    found: str | None = None
+    alternatives: tuple[str, ...] = field(default=())
+    """Values that would be accepted here, or likely intended names."""
+    fix: str | None = None
+    """A specific suggested fix, when one can be given."""
+    line: int | None = None
+    """1-based line in the case file, when known (parse errors)."""
+
+    def __post_init__(self) -> None:
+        """Check the code is registered and fill in the default severity."""
+        registered = error_code(self.code)  # raises KeyError for unknown codes
+        if self.severity is None:
+            object.__setattr__(self, "severity", registered.severity)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the issue as JSON-ready data, leaving out empty fields."""
+        data: dict[str, Any] = {
+            "code": self.code,
+            "severity": self.severity,
+            "pointer": self.pointer,
+            "message": self.message,
+        }
+        optional = {
+            "expected": self.expected,
+            "found": self.found,
+            "alternatives": list(self.alternatives) or None,
+            "fix": self.fix,
+            "line": self.line,
+        }
+        data.update({key: value for key, value in optional.items() if value is not None})
+        return data
+
+
+def _e(code: str, summary: str, fix: str, severity: Severity = "error") -> ErrorCode:
+    return ErrorCode(code, severity, summary, fix)
+
+
+register(
+    # Reading the file.
+    _e(
+        "file.invalid_yaml",
+        "The file is not valid YAML or JSON.",
+        "Fix the syntax at the line given.",
+    ),
+    _e(
+        "file.duplicate_key",
+        "A key appears twice in the same mapping; YAML would silently keep only the last.",
+        "Remove or rename one of the two keys.",
+    ),
+    _e(
+        "file.non_string_key",
+        "A key is not text: YAML reads `on`, `yes`, `no` and numbers as booleans or numbers.",
+        "Quote the key, e.g. `'on':`, or rename it.",
+    ),
+    _e(
+        "file.alias_not_allowed",
+        "The file uses a YAML alias (`*name`); case files may not, since aliases can expand "
+        "without bound.",
+        "Write the value out in full.",
+    ),
+    _e(
+        "file.not_a_mapping",
+        "The file does not hold a mapping of keys to values at the top level.",
+        "Start the file with `schema: omsys/v0.1`.",
+    ),
+    _e(
+        "file.non_finite_number",
+        "A number is NaN or infinite.",
+        "Give a finite number.",
+    ),
+    # The schema.
+    _e(
+        "schema.unsupported_version",
+        "The `schema` key names a schema version this omsys cannot read.",
+        "Use one of the versions listed in `alternatives`.",
+    ),
+    _e("schema.missing_key", "A required key is missing.", "Add the key named in `expected`."),
+    _e(
+        "schema.unknown_key",
+        "A key is not part of the schema here; unknown keys are never ignored.",
+        "Remove the key, or correct its spelling (see `alternatives`).",
+    ),
+    _e(
+        "schema.wrong_type",
+        "A value has the wrong type.",
+        "Give a value of the type in `expected`.",
+    ),
+    _e(
+        "schema.invalid_value",
+        "A value is not one of those allowed here.",
+        "Use one of the values listed in `alternatives`.",
+    ),
+    _e(
+        "schema.invalid_format",
+        "A string does not have the required form (a quantity, a file name, a formula).",
+        "Rewrite the value in the form given in `expected`.",
+    ),
+    _e(
+        "schema.invalid_name",
+        "A name is not valid: names start with a letter or `_`, then letters, digits or `_`.",
+        "Rename it, e.g. `hot_wall`.",
+    ),
+    _e(
+        "schema.out_of_range",
+        "A number, a list or a mapping is too small or too large.",
+        "Bring it within the bound given in `expected`.",
+    ),
+    _e("schema.duplicate_items", "A list holds the same item twice.", "Remove the repeated items."),
+    _e(
+        "schema.conflicting_keys",
+        "Keys that belong to different alternatives are used together.",
+        "Keep only one of the keys listed in `alternatives`.",
+    ),
+    _e(
+        "schema.no_matching_form",
+        "A value matches none of the forms allowed here.",
+        "Use one of the forms described in the schema (`omsys schema`).",
+    ),
+    # Rules relating parts of the file.
+    _e(
+        "model.geometry_required",
+        "A generated mesh needs a `geometry` to mesh.",
+        "Add `geometry`, or give an existing mesh with `mesh: {file: ...}`.",
+    ),
+    _e(
+        "model.geometry_not_allowed",
+        "`geometry` is given together with an existing mesh file.",
+        "Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`.",
+    ),
+    _e(
+        "reference.unknown_region",
+        "A region name is not defined.",
+        "Use a defined region (see `alternatives`) or define it under `regions`.",
+    ),
+    _e(
+        "reference.wrong_region_kind",
+        "A boundary is used where a domain region is needed, or the reverse.",
+        "Use a region of the kind given in `expected`.",
+    ),
+    _e(
+        "reference.unknown_material",
+        "A material name is not defined under `materials`.",
+        "Use a defined material (see `alternatives`) or define it.",
+    ),
+    _e(
+        "material.missing_property",
+        "A material lacks a property its physics needs.",
+        "Add the property named in `expected` to the material.",
+    ),
+    _e(
+        "material.unknown_property",
+        "No physics using the material knows this property; often a typo.",
+        "Remove the property or correct its spelling (see `alternatives`).",
+    ),
+    _e(
+        "material.unused",
+        "A material is not used by any physics, so its properties cannot be checked.",
+        "Use it in a physics block or remove it.",
+    ),
+    # Units (ADR 0049).
+    _e(
+        "units.unknown_unit",
+        "A unit is not known, or the value is not a number with a unit.",
+        "Write a number followed by a unit, e.g. `2 mm`, `20 degC`, `45 W/(m*K)`.",
+    ),
+    _e(
+        "units.wrong_dimension",
+        "A unit has the wrong dimension for this quantity.",
+        "Use a unit of the dimension in `expected`.",
+    ),
+    _e(
+        "units.delta_for_absolute",
+        "A temperature-difference unit is used for an absolute temperature.",
+        "Use K, degC or degF.",
+    ),
+    _e(
+        "units.below_absolute_zero",
+        "An absolute temperature is below 0 K.",
+        "Give a temperature of at least 0 K.",
+    ),
+    _e(
+        "units.bare_number",
+        "A plain number, read as SI (reported in strict mode only).",
+        "Give the value with a unit to make it explicit.",
+        "warning",
+    ),
+)
+
+
+def render_errors_markdown() -> str:
+    """Render the reference page listing every registered error code."""
+    out = [
+        "# Error codes",
+        "",
+        "<!-- Generated from the error-code registry; do not edit. See ADR 0050. -->",
+        "",
+        "Every problem omsys reports has one of these stable codes, a JSON pointer to the",
+        "offending value and, where it can, the accepted alternatives and a fix. Programs",
+        "act on the code and those fields, never on the message text. `omsys errors --json`",
+        "returns this list.",
+        "",
+        "| Code | Severity | Meaning | Fix |",
+        "|---|---|---|---|",
+    ]
+    for code in registered_codes():
+        out.append(f"| `{code.code}` | {code.severity} | {code.summary} | {code.fix} |")
+    return "\n".join(out) + "\n"

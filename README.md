@@ -15,6 +15,8 @@ omsys check case.yaml            # validate, and list the backends that can run 
 omsys run case.yaml --backend fenicsx
 ```
 
+What works today is `omsys errors`, which lists every error code omsys reports, with how to fix it (`--json` for programs).
+
 ## Development
 
 omsys uses [pixi](https://pixi.sh) for environments. With pixi installed:
@@ -30,7 +32,7 @@ pixi run check
 
 - [Architecture overview](docs/architecture.md)
 - [Architecture decision records](docs/adr/)
-- [Physics catalog](docs/reference/catalog/index.md), generated from the schema
+- [Physics catalog](docs/reference/catalog/index.md) and [error codes](docs/reference/errors.md), generated from their sources
 - [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md): development setup, branches, pull requests, DCO sign-off
 - [Changelog](CHANGELOG.md) and [how releases work](docs/adr/0042-versioning-and-releases.md)

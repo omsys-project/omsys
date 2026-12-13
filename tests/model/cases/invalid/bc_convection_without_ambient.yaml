@@ -1,5 +1,6 @@
 # expect: oneOf "/physics/body"
 # reason: 'ambient' is a required property
+# issue: schema.missing_key "/physics/body/boundary_conditions/0"
 schema: omsys/v0.1
 problem:
   kind: field

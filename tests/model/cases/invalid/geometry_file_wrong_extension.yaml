@@ -1,5 +1,6 @@
 # expect: oneOf "/geometry"
 # reason: does not match
+# issue: schema.invalid_format "/geometry/file"
 schema: omsys/v0.1
 problem:
   kind: field

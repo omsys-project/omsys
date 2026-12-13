@@ -1,5 +1,6 @@
 # expect: oneOf "/mesh"
 # reason: 3 is not one of [1, 2]
+# issue: schema.invalid_value "/mesh/order"
 schema: omsys/v0.1
 problem:
   kind: field

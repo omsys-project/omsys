@@ -56,3 +56,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0047](0047-physics-section-and-heat-transfer.md) | Physics section and the `heat_transfer` catalog entry | Accepted |
 | [0048](0048-generated-python-classes.md) | Python classes generated from the schema | Accepted |
 | [0049](0049-unit-conversion-rules.md) | Unit conversion rules | Accepted |
+| [0050](0050-validation-errors.md) | Validation errors and the JSON output envelope | Accepted |

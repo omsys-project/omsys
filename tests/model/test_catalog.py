@@ -97,6 +97,6 @@ def test_catalog_examples_are_valid_physics_blocks(name: str) -> None:
 def test_catalog_docs_are_up_to_date() -> None:
     pages = render_catalog_docs()
     committed = {p.name: p.read_text("utf-8") for p in DOCS.glob("*.md")}
-    assert committed.keys() == pages.keys(), "run `pixi run catalog-docs`"
+    assert committed.keys() == pages.keys(), "run `pixi run reference-docs`"
     for name, text in pages.items():
-        assert committed[name] == text, f"{name} is stale; run `pixi run catalog-docs`"
+        assert committed[name] == text, f"{name} is stale; run `pixi run reference-docs`"

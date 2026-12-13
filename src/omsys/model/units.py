@@ -10,6 +10,7 @@ conversion ``SI = si_scale * result + si_offset`` applied when they are evaluate
 """
 
 import copy
+import difflib
 import re
 from dataclasses import dataclass, field
 from functools import cache
@@ -81,6 +82,7 @@ class UnitIssue:
     message: str
     expected: str | None = None
     found: str | None = None
+    alternatives: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -341,15 +343,19 @@ class _Converter:
             for prop, value in properties.items():
                 path = f"{pointer}/{_escape(prop)}"
                 if prop not in dimensions[name]:
-                    known = ", ".join(sorted(dimensions[name]))
-                    self.error(
-                        path,
-                        UnitError(
+                    known = sorted(dimensions[name])
+                    close = tuple(difflib.get_close_matches(prop, known, n=3))
+                    self.issues.append(
+                        UnitIssue(
                             "unknown_property",
-                            f"no physics using {name!r} has a property {prop!r}; known: {known}",
-                            known,
+                            "error",
+                            path,
+                            f"no physics using {name!r} has a property {prop!r}; "
+                            f"known: {', '.join(known)}",
+                            None,
                             prop,
-                        ),
+                            close or tuple(known),
+                        )
                     )
                     converted[prop] = value
                 else:

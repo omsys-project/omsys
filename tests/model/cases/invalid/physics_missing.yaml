@@ -1,5 +1,6 @@
 # expect: required ""
 # reason: 'physics' is a required property
+# issue: schema.missing_key ""
 schema: omsys/v0.1
 problem:
   kind: field

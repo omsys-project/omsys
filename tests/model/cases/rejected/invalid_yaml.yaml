@@ -1,0 +1,6 @@
+# issue: file.invalid_yaml ""
+# line: 6
+schema: omsys/v0.1
+problem:
+  kind: [field
+mesh: {}

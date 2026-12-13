@@ -1,5 +1,6 @@
 # expect: oneOf "/physics/body"
 # reason: does not match
+# issue: schema.invalid_format "/physics/body/source/expression"
 schema: omsys/v0.1
 problem:
   kind: field

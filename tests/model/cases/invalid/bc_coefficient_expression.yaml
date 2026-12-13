@@ -1,5 +1,8 @@
 # expect: oneOf "/physics/body"
 # reason: 'expression' was unexpected
+# issue: schema.missing_key "/physics/body/boundary_conditions/0/coefficient"
+# issue: schema.missing_key "/physics/body/boundary_conditions/0/coefficient"
+# issue: schema.unknown_key "/physics/body/boundary_conditions/0/coefficient/expression"
 schema: omsys/v0.1
 problem:
   kind: field

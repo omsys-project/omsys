@@ -8,6 +8,7 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
         args: [--unsafe]  # mkdocs.yml uses Python tags
+        exclude: ^tests/model/cases/rejected/invalid_yaml\.yaml$  # invalid on purpose
       - id: check-toml
       - id: check-added-large-files
       - id: check-merge-conflict

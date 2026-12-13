@@ -1,5 +1,6 @@
 # expect: oneOf "/physics/body"
 # reason: 'material' is a required property
+# issue: schema.missing_key "/physics/body"
 schema: omsys/v0.1
 problem:
   kind: field
