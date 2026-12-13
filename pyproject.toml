@@ -21,6 +21,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    "pydantic>=2.11",
     "pyyaml>=6.0",
 ]
 
@@ -55,6 +56,8 @@ ignore = ["D203", "D213"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D"]
+# Generated from the schema (ADR 0005): docstrings and line lengths follow the schema text.
+"src/omsys/model/generated/omsys_*.py" = ["D", "E501"]
 
 # --- mypy (ADR 0034: strict on the inner layers) ------------------------------
 
@@ -107,3 +110,31 @@ name = "Adapters use only the public pipeline interfaces"
 type = "forbidden"
 source_modules = ["omsys.adapters"]
 forbidden_modules = ["omsys.pipeline.internal"]
+
+# --- datamodel-code-generator (ADR 0005, ADR 0048) --------------------------
+# Generates src/omsys/model/generated/omsys_v0_1.py from the schema with
+# `pixi run codegen`. The output is committed and never edited by hand;
+# `pixi run codegen-check` (in CI) fails when it is out of date.
+
+[tool.datamodel-codegen]
+input = "src/omsys/model/schemas/omsys-v0.1.schema.json"
+input-file-type = "jsonschema"
+output = "src/omsys/model/generated/omsys_v0_1.py"
+output-model-type = "pydantic_v2.BaseModel"
+target-python-version = "3.11"
+use-title-as-name = true
+use-annotated = true
+field-constraints = true
+use-union-operator = true
+use-standard-collections = true
+use-schema-description = true
+use-field-description = true
+use-double-quotes = true
+disable-timestamp = true
+enum-field-as-literal = "all"
+extra-fields = "forbid"
+strict-types = ["str", "int", "float", "bool"]
+strict-nullable = true
+field-extra-keys = ["x-omsys-dimension"]
+formatters = ["ruff-check", "ruff-format"]
+custom-file-header = "# Generated from src/omsys/model/schemas/omsys-v0.1.schema.json by datamodel-code-generator.\n# Do not edit by hand: change the schema and run `pixi run codegen` (ADR 0005)."

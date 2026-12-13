@@ -1,0 +1,17 @@
+# expect: oneOf "/geometry"
+# reason: None is not of type
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry: null
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

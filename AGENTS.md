@@ -34,7 +34,7 @@ omsys never reports a number it did not compute. Agents may write and fix case f
 Before you open or update a pull request, read `README.md`, `docs/index.md` and `docs/architecture.md`, and fix anything your change makes wrong or incomplete: the status, what exists and what does not yet, commands, examples and links. In the same pull request:
 
 - add a line under **Unreleased** in `CHANGELOG.md` for any user-visible change;
-- regenerate generated pages (`pixi run catalog-docs` after a catalog change) and never edit them by hand;
+- regenerate generated code and pages after a schema or catalog change (`pixi run codegen`, `pixi run catalog-docs`) and never edit them by hand;
 - add new pages to the `nav` in `mkdocs.yml`, and new ADRs to `docs/adr/README.md`;
 - run `pixi run docs`, which fails on broken links.
 

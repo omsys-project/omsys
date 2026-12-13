@@ -5,6 +5,7 @@ platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 
 [dependencies]
 python = ">=3.11"
+pydantic = ">=2.11"
 pyyaml = ">=6.0"
 
 [pypi-dependencies]
@@ -16,6 +17,7 @@ mypy = "*"
 pytest = "*"
 import-linter = ">=2.17"
 jsonschema = ">=4.23"
+datamodel-code-generator = "==0.111.0"
 types-pyyaml = "*"
 pre-commit = "*"
 
@@ -30,7 +32,10 @@ typecheck = "mypy"
 test = "pytest"
 imports = "lint-imports"
 catalog-docs = "python tools/render_catalog_docs.py"
-check = { depends-on = ["lint", "typecheck", "imports", "test"] }
+codegen = "datamodel-codegen"
+# Regenerate, then fail if the committed classes differ (ADR 0005: never edited by hand).
+codegen-check = { cmd = "datamodel-codegen --check", description = "Fail if the generated classes are out of date" }
+check = { depends-on = ["lint", "typecheck", "imports", "codegen-check", "test"] }
 
 [feature.docs.tasks]
 docs = "mkdocs build --strict"

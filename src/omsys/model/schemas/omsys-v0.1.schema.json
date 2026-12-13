@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omsys-project.github.io/omsys/schemas/omsys-v0.1.schema.json",
-  "title": "omsys case file, schema omsys/v0.1",
-  "description": "A solver-neutral description of a simulation problem. See ADR 0046 and ADR 0047 for the decisions behind this schema; physics catalog entries carry their catalog data in `x-omsys-catalog`. Quantities may carry units; properties holding a quantity name their expected dimension in `x-omsys-dimension`.",
+  "title": "CaseFile",
+  "description": "An omsys case file, schema omsys/v0.1: a solver-neutral description of a simulation problem. See ADR 0046 and ADR 0047 for the decisions behind this schema; physics catalog entries carry their catalog data in `x-omsys-catalog`. Quantities may carry units; properties holding a quantity name their expected dimension in `x-omsys-dimension`.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "problem", "mesh", "physics"],
@@ -60,12 +60,15 @@
       "description": "A physical quantity: a number in SI units, a string of a number followed by a unit (e.g. \"2 mm\", \"20 degC\"; the unit must not start with a digit, sign or point), or an object with a value and a unit.",
       "oneOf": [
         { "type": "number" },
-        {
-          "type": "string",
-          "pattern": "^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*$"
-        },
+        { "$ref": "#/$defs/quantity_string" },
         { "$ref": "#/$defs/quantity_object" }
       ]
+    },
+    "quantity_string": {
+      "title": "QuantityString",
+      "description": "A number followed by a unit, e.g. \"2 mm\".",
+      "type": "string",
+      "pattern": "^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*$"
     },
     "quantity_object": {
       "title": "QuantityObject",
@@ -240,6 +243,7 @@
       "required": ["box"],
       "properties": {
         "box": {
+          "title": "SelectionBox",
           "description": "Entities lying entirely inside this axis-aligned box.",
           "type": "object",
           "additionalProperties": false,
@@ -258,6 +262,7 @@
       "required": ["plane"],
       "properties": {
         "plane": {
+          "title": "SelectionPlane",
           "description": "Entities lying in the plane (a line in 2D) through `point` with normal `normal`.",
           "type": "object",
           "additionalProperties": false,

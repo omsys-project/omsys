@@ -29,6 +29,8 @@ jobs:
         run: pixi run typecheck
       - name: Import-layer contracts
         run: pixi run imports
+      - name: Generated classes up to date
+        run: pixi run codegen-check
       - name: Tests
         run: pixi run test
       - name: Documentation build

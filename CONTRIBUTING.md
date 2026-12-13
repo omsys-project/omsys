@@ -27,12 +27,15 @@ Common tasks:
 
 | Command | What it does |
 |---|---|
-| `pixi run check` | lint, type checks, import-layer checks and tests |
+| `pixi run check` | lint, type checks, import-layer checks, generated-code check and tests |
 | `pixi run lint` | ruff lint and format check |
 | `pixi run format` | apply ruff formatting and fixes |
 | `pixi run typecheck` | mypy (strict on `omsys.model` and `omsys.pipeline`) |
 | `pixi run imports` | import-linter layer contracts |
 | `pixi run test` | pytest |
+| `pixi run codegen` | regenerate the Python classes from the schema after a schema change |
+| `pixi run codegen-check` | fail if the committed generated classes are out of date (part of `check` and CI) |
+| `pixi run catalog-docs` | regenerate the physics catalog pages after a catalog change |
 | `pixi run docs` | build the documentation site with strict link checks |
 | `pixi run docs-serve` | preview the documentation locally |
 
