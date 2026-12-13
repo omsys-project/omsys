@@ -345,6 +345,9 @@ class Diagnostics(Message):
     timings: dict[str, float] = Field(default_factory=dict)
     """Seconds spent in each phase, by the engine's own phase names."""
     messages: list[EngineMessage] = Field(default_factory=list)
+    issues: list[IssueMessage] = Field(default_factory=list)
+    """Coded issues found while running, such as a temperature below absolute zero
+    where an expression was evaluated (ADR 0057)."""
 
 
 # --- the interfaces ----------------------------------------------------------------

@@ -695,4 +695,17 @@ def _time_issues(si: dict[str, Any]) -> list[Issue]:
                 found=f"{step:g} s",
             )
         ]
+    steps = (end - start) / step
+    if abs(steps - round(steps)) > 1e-9 * max(1.0, steps):
+        return [
+            Issue(
+                "model.invalid_time_step",
+                "/solver/time/step",
+                f"the time step ({step:g} s) does not divide the run ({end - start:g} s) "
+                "into whole steps",
+                expected=f"(end - start) / step a whole number; {round(steps) or 1} steps "
+                f"would be {(end - start) / (round(steps) or 1):g} s",
+                found=f"{steps:g} steps",
+            )
+        ]
     return []
