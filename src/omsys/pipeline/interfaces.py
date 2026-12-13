@@ -1,6 +1,439 @@
-"""Public interfaces implemented by adapters.
+"""Public interfaces implemented by adapters: the backend contract ``omsys-backend/v1``.
 
 Together with ``omsys.model``, this module is the only part of omsys that
-adapters, including third-party ones, may import (ADR 0021). The backend
-contract (ADR 0016, ADR 0039) will be defined here.
+adapters, including third-party ones, may import (ADR 0021). It defines:
+
+- the six steps every backend implements (ADR 0016, ADR 0039, ADR 0051):
+  ``capabilities``, ``validate``, ``translate``, ``run``, ``collect`` and ``diagnostics``;
+- the interfaces of meshers and result writers;
+- the messages those steps take and return.
+
+Every step is stateless: it receives everything it needs as arguments, so the
+isolated runner can run each step in a separate process (ADR 0012). Every message
+is a frozen Pydantic model that round-trips through JSON (``to_json``/``from_json``).
 """
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, Self, runtime_checkable
+
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PlainSerializer,
+    field_serializer,
+)
+
+from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.generated.omsys_v0_1 import CaseFile
+
+if TYPE_CHECKING:
+    from omsys.model.validation import ValidationResult
+
+CONTRACT_VERSION = "omsys-backend/v1"
+"""The version of this contract. Adapters declare it in their manifest."""
+
+BACKENDS_ENTRY_POINT_GROUP = "omsys.backends"
+"""Entry point group through which installed backends are found (ADR 0016)."""
+
+ContractStep = Literal["capabilities", "validate", "translate", "run", "collect", "diagnostics"]
+CONTRACT_STEPS: tuple[ContractStep, ...] = (
+    "capabilities",
+    "validate",
+    "translate",
+    "run",
+    "collect",
+    "diagnostics",
+)
+
+Analysis = Literal["steady", "transient"]
+NeutralResultFormat = Literal["vtkhdf", "xdmf"]
+"""Result formats every run produces (ADR 0014)."""
+MeshFormat = Literal["msh4", "xdmf"]
+"""The neutral mesh formats (ADR 0014)."""
+
+
+class Message(BaseModel):
+    """Base of every contract message: immutable, strict, no unknown keys."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    def to_json(self) -> str:
+        """Serialize to JSON, the form that crosses process boundaries."""
+        return self.model_dump_json(exclude_unset=False)
+
+    @classmethod
+    def from_json(cls, text: str | bytes) -> Self:
+        """Read a message written by ``to_json``, validating it."""
+        return cls.model_validate_json(text)
+
+
+def _issue_from_json(value: Any) -> Any:
+    if isinstance(value, dict):
+        fields = dict(value)
+        if "alternatives" in fields:
+            fields["alternatives"] = tuple(fields["alternatives"])
+        return Issue(**fields)
+    return value
+
+
+IssueMessage = Annotated[
+    Issue,
+    BeforeValidator(_issue_from_json),
+    PlainSerializer(lambda issue: issue.to_dict(), return_type=dict[str, Any]),
+]
+"""An issue in a message, written as in the ``omsys-output/v1`` JSON (ADR 0050)."""
+
+
+class CheckReport(Message):
+    """The issues a check found, returned by ``validate``."""
+
+    issues: list[IssueMessage] = Field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """True when no issue is an error."""
+        return not any(issue.severity == "error" for issue in self.issues)
+
+
+# --- the case in SI ------------------------------------------------------------
+
+
+class ExpressionConversion(Message):
+    """How to bring an expression's result to SI: ``si = scale * result + offset``."""
+
+    dimension: str
+    scale: float
+    offset: float = 0.0
+
+
+class SICase(Message):
+    """The case as backends receive it: every number in SI (ADR 0013, ADR 0051).
+
+    ``case`` is a valid case file whose quantities are plain SI numbers. Expressions
+    keep the formula the user wrote; their result is in the user's unit and must be
+    converted with the entry for their JSON pointer in ``expressions``.
+    """
+
+    case: CaseFile
+    expressions: dict[str, ExpressionConversion] = Field(default_factory=dict)
+    """Conversion for each expression, by the JSON pointer of the expression."""
+    case_hash: str
+    """SHA-256 of the canonical JSON of the SI case and conversions, for the run record."""
+
+    @field_serializer("case")
+    def _dump_case(self, case: CaseFile) -> dict[str, Any]:
+        # Written as a case file: schema key names, and no keys the user left out.
+        dumped: dict[str, Any] = case.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return dumped
+
+    @classmethod
+    def from_validation(cls, result: ValidationResult) -> SICase:
+        """Build the SI case from a successful validation of a case file."""
+        if not result.ok or result.si is None:
+            raise ValueError("the case has errors; only a valid case can be given to a backend")
+        expressions = {
+            c.pointer: ExpressionConversion(
+                dimension=c.dimension, scale=c.conversion.scale, offset=c.conversion.offset
+            )
+            for c in result.conversions
+            if c.si_value is None
+        }
+        canonical = json.dumps(
+            {
+                "case": result.si,
+                "expressions": {p: e.model_dump() for p, e in sorted(expressions.items())},
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return cls(
+            case=CaseFile.model_validate(result.si),
+            expressions=expressions,
+            case_hash=hashlib.sha256(canonical.encode()).hexdigest(),
+        )
+
+
+# --- capabilities ----------------------------------------------------------------
+
+
+class PhysicsSupport(Message):
+    """What a backend supports of one physics catalog entry."""
+
+    boundary_conditions: list[str]
+    """Boundary condition types, as named in the catalog."""
+    analyses: list[Analysis]
+
+
+class Manifest(Message):
+    """A backend's capability manifest (ADR 0008), returned by ``capabilities()``."""
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    """The name users select the backend by, e.g. ``fenicsx``."""
+    version: str
+    """Version of the adapter."""
+    contract: str
+    """The contract version implemented; must equal ``CONTRACT_VERSION``."""
+    engine: str
+    """Engine name and version, e.g. ``dolfinx 0.10.0``."""
+    methods: list[str]
+    """Discretisation methods, e.g. ``fem``."""
+    physics: dict[str, PhysicsSupport]
+    """Supported physics, by catalog entry name."""
+    mesh_formats: list[MeshFormat]
+    parallel: bool
+    """Whether the backend runs on more than one MPI rank (ADR 0009)."""
+    gpu: bool = False
+
+
+class Resources(Message):
+    """Resources for one run (ADR 0009, ADR 0028)."""
+
+    ranks: int = Field(default=1, ge=1)
+    gpu: bool = False
+    wall_time: float | None = Field(default=None, gt=0)
+    """Wall-time limit in seconds, if any."""
+
+
+# --- mesh ------------------------------------------------------------------------
+
+
+class MeshRegion(Message):
+    """A named region of a mesh: a physical group (ADR 0014)."""
+
+    kind: Literal["domain", "boundary"]
+    tag: int = Field(ge=1)
+
+
+class Mesh(Message):
+    """A mesh file in a neutral format, with its named regions."""
+
+    path: Path
+    format: MeshFormat
+    dimension: Literal[2, 3]
+    regions: dict[str, MeshRegion]
+    nodes: int = Field(ge=0)
+    cells: int = Field(ge=0)
+
+
+class MeshOutcome(Message):
+    """The result of meshing: a mesh, or the issues that prevented one."""
+
+    mesh: Mesh | None
+    issues: list[IssueMessage] = Field(default_factory=list)
+
+
+class MesherManifest(Message):
+    """What a mesher can build."""
+
+    name: str
+    version: str
+    contract: str
+    geometry: list[str]
+    """Geometry it reads: built-in shape names, or file kinds such as ``step`` and ``geo``."""
+    formats: list[MeshFormat]
+
+
+# --- translate, run, collect, diagnostics ------------------------------------------
+
+
+class NativeCase(Message):
+    """The engine's own inputs, written by ``translate`` and always inspectable (ADR 0016)."""
+
+    backend: str
+    directory: Path
+    """Directory holding the native case; created by ``translate``."""
+    files: list[Path]
+    """The files written, relative to ``directory``."""
+    data: dict[str, JsonValue] = Field(default_factory=dict)
+    """Anything else the adapter's later steps need. Data only, never a command (ADR 0028)."""
+
+
+class RunOutcome(Message):
+    """How the engine run ended."""
+
+    exit_code: int
+    wall_time: float = Field(ge=0)
+    """Seconds."""
+    log: Path | None = None
+
+    @property
+    def succeeded(self) -> bool:
+        """True when the engine exited with status 0."""
+        return self.exit_code == 0
+
+
+class FieldInfo(Message):
+    """A field in a result file, named as in the physics catalog (ADR 0011)."""
+
+    name: str
+    location: Literal["point", "cell"]
+
+
+class ResultFile(Message):
+    """One result file in a neutral format."""
+
+    path: Path
+    format: NeutralResultFormat
+    fields: list[FieldInfo]
+
+
+class Results(Message):
+    """The neutral results of a run, returned by ``collect``."""
+
+    files: list[ResultFile]
+
+
+class ConvergenceRecord(Message):
+    """One iteration of a solver."""
+
+    iteration: int = Field(ge=0)
+    residual: float
+    time: float | None = None
+    """Simulated time in seconds, for transient runs."""
+
+
+class EngineMessage(Message):
+    """A message the engine printed, sorted by severity."""
+
+    severity: Literal["info", "warning", "error"]
+    text: str
+
+
+class Diagnostics(Message):
+    """Structured diagnostics of a run (ADR 0039), returned by ``diagnostics``."""
+
+    converged: bool | None = None
+    """None when the engine does not say."""
+    convergence: list[ConvergenceRecord] = Field(default_factory=list)
+    timings: dict[str, float] = Field(default_factory=dict)
+    """Seconds spent in each phase, by the engine's own phase names."""
+    messages: list[EngineMessage] = Field(default_factory=list)
+
+
+# --- the interfaces ----------------------------------------------------------------
+
+
+@runtime_checkable
+class Backend(Protocol):
+    """The six-step backend contract ``omsys-backend/v1``.
+
+    Each step is stateless and its arguments and results are messages, except the
+    ``directory`` given to ``translate``, a path; so any step can run in a separate
+    process (ADR 0012, ADR 0051).
+    """
+
+    def capabilities(self) -> Manifest:
+        """Return the capability manifest."""
+        ...
+
+    def validate(self, case: SICase) -> CheckReport:
+        """Report what in the case this backend cannot run, beyond the manifest check."""
+        ...
+
+    def translate(self, case: SICase, mesh: Mesh, directory: Path) -> NativeCase:
+        """Write the engine's own inputs into ``directory``."""
+        ...
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        """Run the engine on the native case."""
+        ...
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        """Convert the engine's output to neutral results with catalog field names."""
+        ...
+
+    def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
+        """Return convergence, timings and engine messages."""
+        ...
+
+
+@runtime_checkable
+class Mesher(Protocol):
+    """Builds a mesh with named regions from a case's geometry and mesh sections."""
+
+    def capabilities(self) -> MesherManifest:
+        """Return what the mesher can build."""
+        ...
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        """Write a mesh into ``directory``, or report why it cannot."""
+        ...
+
+
+@runtime_checkable
+class ResultWriter(Protocol):
+    """Converts an engine's result file to a neutral format with catalog field names."""
+
+    def formats(self) -> list[NeutralResultFormat]:
+        """Return the neutral formats this writer produces."""
+        ...
+
+    def write(
+        self,
+        source: Path,
+        fields: dict[str, str],
+        target: NeutralResultFormat,
+        directory: Path,
+    ) -> ResultFile:
+        """Write ``source`` as ``target`` into ``directory``.
+
+        ``fields`` maps the engine's field names to catalog names; other fields are
+        left out.
+        """
+        ...
+
+
+# --- error codes ---------------------------------------------------------------------
+
+register(
+    ErrorCode(
+        "backend.contract_mismatch",
+        "error",
+        "The backend implements a different version of the backend contract.",
+        "Install a version of the backend built for this version of omsys.",
+    ),
+    ErrorCode(
+        "backend.unsupported_physics",
+        "error",
+        "The backend cannot solve this physics.",
+        "Choose a backend that lists this physics in `omsys backends`.",
+    ),
+    ErrorCode(
+        "backend.unsupported_boundary_condition",
+        "error",
+        "The backend does not support this boundary condition type for this physics.",
+        "Use a supported type (see `alternatives`) or another backend.",
+    ),
+    ErrorCode(
+        "backend.unsupported_mesh_format",
+        "error",
+        "The backend cannot read the mesh in the format it was written in.",
+        "Choose a mesh format the backend lists, or another backend.",
+    ),
+    ErrorCode(
+        "backend.unsupported_analysis",
+        "error",
+        "The backend cannot run this physics steady or transient, as the case asks.",
+        "Choose another backend.",
+    ),
+    ErrorCode(
+        "backend.unsupported_resources",
+        "error",
+        "The backend cannot use the requested resources (several MPI ranks or a GPU).",
+        "Request one rank or no GPU, or choose another backend.",
+    ),
+    ErrorCode(
+        "backend.run_failed",
+        "error",
+        "The engine exited with an error.",
+        "Read the engine log named in the issue.",
+    ),
+)

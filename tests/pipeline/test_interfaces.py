@@ -1,0 +1,284 @@
+"""Tests for the backend contract ``omsys-backend/v1`` with a fake backend (ADR 0051)."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fake_backend import FakeBackend
+from pydantic import BaseModel, ValidationError
+
+from omsys.model.case_text import parse_case_text
+from omsys.model.errors import Issue
+from omsys.model.validation import validate_case, validate_case_text
+from omsys.pipeline import interfaces
+from omsys.pipeline.interfaces import (
+    CONTRACT_STEPS,
+    Backend,
+    CheckReport,
+    ConvergenceRecord,
+    Diagnostics,
+    Manifest,
+    Mesh,
+    Mesher,
+    MeshOutcome,
+    MeshRegion,
+    Message,
+    PhysicsSupport,
+    Resources,
+    ResultWriter,
+    RunOutcome,
+    SICase,
+)
+from omsys.pipeline.internal.steps import check_capabilities, run_backend
+
+CASES = Path(__file__).parents[1] / "model" / "cases"
+VALID = sorted((CASES / "valid").iterdir())
+
+
+def si_case(name: str = "unit_square.yaml", change: Callable[[Any], None] | None = None) -> SICase:
+    data = parse_case_text((CASES / "valid" / name).read_text("utf-8"))
+    if change is not None:
+        change(data)
+    return SICase.from_validation(validate_case(data))
+
+
+def square_mesh(directory: Path) -> Mesh:
+    return Mesh(
+        path=directory / "mesh.msh",
+        format="msh4",
+        dimension=2,
+        regions={
+            "domain": MeshRegion(kind="domain", tag=1),
+            "xmin": MeshRegion(kind="boundary", tag=2),
+        },
+        nodes=0,
+        cells=0,
+    )
+
+
+def test_fake_backend_implements_the_contract() -> None:
+    backend = FakeBackend()
+    assert isinstance(backend, Backend)
+    assert all(callable(getattr(backend, step)) for step in CONTRACT_STEPS)
+
+
+def test_six_steps_in_order(tmp_path: Path) -> None:
+    run = run_backend(FakeBackend(), si_case(), square_mesh(tmp_path), tmp_path / "native")
+    assert run.ok, run.issues
+    assert run.native is not None
+    assert run.outcome is not None
+    assert run.results is not None
+    assert run.diagnostics is not None
+    assert {p.name for p in (tmp_path / "native").iterdir()} == {
+        "case.json",
+        "mesh.json",
+        "engine.log",
+        "results.vtkhdf",
+    }
+    # translate wrote the SI case; it reads back as the same message.
+    written = (tmp_path / "native" / "case.json").read_text("utf-8")
+    assert SICase.from_json(written) == si_case()
+
+
+def test_failed_run_is_reported_and_stops_before_collect(tmp_path: Path) -> None:
+    run = run_backend(FakeBackend(fail=True), si_case(), square_mesh(tmp_path), tmp_path)
+    assert not run.ok
+    assert [i.code for i in run.issues] == ["backend.run_failed"]
+    assert run.results is None
+    assert run.diagnostics is not None  # diagnostics are kept for a failed run
+
+
+def test_capability_check_stops_before_translate(tmp_path: Path) -> None:
+    def convection(data: Any) -> None:
+        data["physics"]["body"]["boundary_conditions"][0] = {
+            "boundary": "xmin",
+            "type": "convection",
+            "coefficient": 10,
+            "ambient": 300,
+        }
+
+    run = run_backend(FakeBackend(), si_case(change=convection), square_mesh(tmp_path), tmp_path)
+    (issue,) = run.issues
+    assert issue.code == "backend.unsupported_boundary_condition"
+    assert issue.pointer == "/physics/body/boundary_conditions/0/type"
+    assert issue.alternatives == ("temperature", "heat_flux")
+    assert run.native is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def manifest(**changes: Any) -> Manifest:
+    return FakeBackend().manifest.model_copy(update=changes)
+
+
+@pytest.mark.parametrize(
+    ("changed", "case_change", "expected"),
+    [
+        ({"contract": "omsys-backend/v0"}, None, [("backend.contract_mismatch", "")]),
+        ({"physics": {}}, None, [("backend.unsupported_physics", "/physics/body/type")]),
+        (
+            {
+                "physics": {
+                    "heat_transfer": PhysicsSupport(
+                        boundary_conditions=["temperature"], analyses=["transient"]
+                    )
+                }
+            },
+            None,
+            [("backend.unsupported_analysis", "/physics/body")],
+        ),
+        (
+            {},
+            lambda d: d.update(resources={"ranks": 4, "gpu": True}),
+            [
+                ("backend.unsupported_resources", "/resources/ranks"),
+                ("backend.unsupported_resources", "/resources/gpu"),
+            ],
+        ),
+        (
+            {"parallel": True, "gpu": True},
+            lambda d: d.update(resources={"ranks": 4, "gpu": True}),
+            [],
+        ),
+    ],
+)
+def test_capability_check(
+    changed: dict[str, Any],
+    case_change: Callable[[Any], None] | None,
+    expected: list[tuple[str, str]],
+) -> None:
+    issues = check_capabilities(manifest(**changed), si_case(change=case_change))
+    assert [(i.code, i.pointer) for i in issues] == expected
+
+
+@pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
+def test_si_case_round_trips_through_json(path: Path) -> None:
+    result = validate_case_text(path.read_text("utf-8"))
+    case = SICase.from_validation(result)
+    assert SICase.from_json(case.to_json()) == case
+    # The case inside is the SI form, written as a case file.
+    assert case.model_dump(mode="json")["case"] == result.si
+
+
+def test_si_case_keeps_expression_conversions() -> None:
+    case = si_case("expression_forms.yaml")
+    conversion = case.expressions["/physics/body/initial_temperature"]
+    assert (conversion.dimension, conversion.scale, conversion.offset) == (
+        "temperature",
+        1.0,
+        273.15,
+    )
+
+
+def test_si_case_hash_follows_the_si_values() -> None:
+    def in_millimetres(data: Any) -> None:
+        data["mesh"]["size"] = "50 mm"
+
+    assert si_case().case_hash == si_case(change=in_millimetres).case_hash  # 50 mm = 0.05 m
+    assert si_case().case_hash != si_case(change=lambda d: d["mesh"].update(size=0.1)).case_hash
+
+
+def test_only_a_valid_case_becomes_an_si_case() -> None:
+    result = validate_case_text((CASES / "invalid" / "missing_mesh.yaml").read_text("utf-8"))
+    with pytest.raises(ValueError, match="has errors"):
+        SICase.from_validation(result)
+
+
+MESSAGES: list[Message] = [
+    Resources(ranks=2, wall_time=60.0),
+    MeshOutcome(
+        mesh=None,
+        issues=[Issue("reference.unknown_region", "/physics/body/region", "no region 'x'")],
+    ),
+    RunOutcome(exit_code=0, wall_time=1.5, log=Path("/tmp/x.log")),
+    Diagnostics(
+        converged=True,
+        convergence=[ConvergenceRecord(iteration=0, residual=1e-3)],
+        timings={"assemble": 0.1},
+    ),
+    FakeBackend().manifest,
+]
+
+
+@pytest.mark.parametrize("message", MESSAGES, ids=lambda m: type(m).__name__)
+def test_messages_round_trip_through_json(message: Message) -> None:
+    assert type(message).from_json(message.to_json()) == message
+
+
+def test_messages_are_frozen_and_strict() -> None:
+    resources = Resources()
+    with pytest.raises(ValidationError):
+        resources.ranks = 2
+    with pytest.raises(ValidationError):
+        Resources(ranks="2")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Resources.from_json('{"ranks": 1, "threads": 4}')
+    with pytest.raises(ValidationError):
+        Resources(ranks=0)
+
+
+def test_every_message_class_is_a_frozen_message() -> None:
+    classes = [
+        value
+        for value in vars(interfaces).values()
+        if isinstance(value, type)
+        and issubclass(value, BaseModel)
+        and value.__module__ == interfaces.__name__
+    ]
+    assert len(classes) > 15
+    for cls in classes:
+        assert issubclass(cls, Message)
+        assert cls.model_config.get("frozen") is True
+        assert cls.model_config.get("extra") == "forbid"
+
+
+def test_mesher_and_writer_are_protocols() -> None:
+    assert not isinstance(FakeBackend(), Mesher)
+    assert not isinstance(FakeBackend(), ResultWriter)
+
+
+def test_every_backend_code_is_produced_by_a_test() -> None:
+    # Each code below is asserted in a test above; this keeps the list complete.
+    from omsys.model.errors import registered_codes
+
+    tested = {
+        "backend.contract_mismatch",
+        "backend.unsupported_mesh_format",
+        "backend.unsupported_physics",
+        "backend.unsupported_boundary_condition",
+        "backend.unsupported_analysis",
+        "backend.unsupported_resources",
+        "backend.run_failed",
+    }
+    assert {c.code for c in registered_codes() if c.code.startswith("backend.")} == tested
+
+
+def test_mesh_format_is_checked_before_translate(tmp_path: Path) -> None:
+    mesh = square_mesh(tmp_path).model_copy(update={"format": "xdmf"})
+    run = run_backend(FakeBackend(), si_case(), mesh, tmp_path / "native")
+    assert [(i.code, i.pointer, i.alternatives) for i in run.issues] == [
+        ("backend.unsupported_mesh_format", "/mesh", ("msh4",))
+    ]
+    assert run.native is None
+
+
+def test_issues_in_messages_are_written_as_in_the_output_schema() -> None:
+    issue = Issue(
+        "reference.unknown_region",
+        "/physics/body/region",
+        "no region 'x'",
+        alternatives=("domain",),
+    )
+    report = CheckReport(issues=[issue])
+    assert json.loads(report.to_json()) == {"issues": [issue.to_dict()]}
+    assert CheckReport.from_json(report.to_json()) == report
+    assert not report.ok
+
+
+def test_manifest_json_schema_is_valid() -> None:
+    from jsonschema import Draft202012Validator
+
+    schema = Manifest.model_json_schema()
+    Draft202012Validator.check_schema(schema)
+    Draft202012Validator(schema).validate(json.loads(FakeBackend().manifest.to_json()))

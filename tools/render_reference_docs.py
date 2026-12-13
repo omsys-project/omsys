@@ -7,6 +7,7 @@ changing either. Tests fail when the committed pages differ from a fresh renderi
 
 from pathlib import Path
 
+import omsys.cli  # noqa: F401  (registers the error codes of every layer)
 from omsys.model.catalog import render_catalog_docs
 from omsys.model.errors import render_errors_markdown
 

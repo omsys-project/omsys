@@ -87,7 +87,7 @@ Third-party adapters may import only `omsys.model` and the `omsys.pipeline` inte
 
 ## Backends
 
-- **Contract:** `capabilities()`, `validate(model)`, `translate(model)`, `run(case, resources)`, `collect()`, `diagnostics()`. All inputs and outputs serializable. Discovered through the `omsys.backends` entry point group ([0016](adr/0016-backend-adapter-contract.md), [0039](adr/0039-run-report-and-diagnostics.md)).
+- **Contract** `omsys-backend/v1`: `capabilities()`, `validate(case)`, `translate(case, mesh, directory)`, `run(native, resources)`, `collect(native, outcome)`, `diagnostics(native, outcome)`. Steps are stateless and every input and output is a JSON-serializable message; backends receive the case in SI. Meshers and result writers have their own interfaces. Discovered through the `omsys.backends` entry point group ([0016](adr/0016-backend-adapter-contract.md), [0039](adr/0039-run-report-and-diagnostics.md), [0051](adr/0051-backend-contract-v1.md)).
 - **Selection:** `--backend auto` ranks capable backends by explicit, logged rules; linear-solver and time-stepper defaults follow the mathematical character; retrying alternatives after a failure only with `--retry-alternatives` ([0037](adr/0037-automatic-backend-and-solver-selection.md)).
 - **Capability manifests** let the core reject unsupported models before running, and never substitute silently ([0008](adr/0008-capability-manifests-fail-fast.md)).
 - **Isolation:** each backend runs in its own conda environment or container by default; in-process when importable is an optimisation ([0012](adr/0012-isolated-backend-runners.md)).

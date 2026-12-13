@@ -22,6 +22,9 @@ CASES = Path(__file__).parent / "cases"
 VALID = sorted((CASES / "valid").iterdir())
 FAILING = sorted((CASES / "invalid").iterdir()) + sorted((CASES / "rejected").iterdir())
 
+MODEL_AREAS = {"file", "schema", "model", "reference", "material", "units"}
+"""Areas of the codes the model layer registers; outer layers test their own codes."""
+
 FALLBACK_CODES = {"schema.no_matching_form"}
 """Codes for problems the specific checks do not recognise. No example may produce them:
 each would mean an error without a specific code."""
@@ -97,7 +100,8 @@ def test_every_registered_code_is_produced_by_a_test_case() -> None:
     for path in VALID:
         produced |= {issue.code for issue in run(path, strict=True).issues}
     assert not produced & FALLBACK_CODES
-    assert {c.code for c in registered_codes()} - FALLBACK_CODES == produced
+    model_codes = {c.code for c in registered_codes() if c.code.split(".")[0] in MODEL_AREAS}
+    assert model_codes - FALLBACK_CODES == produced
 
 
 def test_issues_carry_fixes_and_alternatives() -> None:
@@ -163,13 +167,6 @@ def test_issue_to_dict_leaves_out_empty_fields() -> None:
         "message": "missing key 'size'",
         "expected": "size",
     }
-
-
-def test_errors_reference_page_is_up_to_date() -> None:
-    from omsys.model.errors import render_errors_markdown
-
-    page = Path(__file__).resolve().parents[2] / "docs" / "reference" / "errors.md"
-    assert page.read_text("utf-8") == render_errors_markdown(), "run `pixi run reference-docs`"
 
 
 @pytest.mark.parametrize(

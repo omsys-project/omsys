@@ -1,6 +1,6 @@
 # omsys
 
-**Status: early development.** This repository holds the architecture, the decisions behind it, the project skeleton (tooling, CI, docs) and the first parts of the case-file schema `omsys/v0.1`, including the first physics, [`heat_transfer`](docs/reference/catalog/heat_transfer.md). Nothing runs a simulation yet, and nothing is published to PyPI or conda-forge. Progress is tracked in the [milestones](https://github.com/omsys-project/omsys/milestones).
+**Status: early development.** This repository holds the architecture, the decisions behind it, the project skeleton (tooling, CI, docs) and the first parts of the case-file schema `omsys/v0.1`, including the first physics, [`heat_transfer`](docs/reference/catalog/heat_transfer.md), validation with stable error codes, and the backend contract that engine adapters implement. Nothing runs a simulation yet, and nothing is published to PyPI or conda-forge. Progress is tracked in the [milestones](https://github.com/omsys-project/omsys/milestones).
 
 omsys is an open-source simulation tool for AI agents: an orchestrator for engineering simulation with one problem description, one interface for agents (JSON and MCP) and for people (CLI and Python API), and many existing engines behind them.
 

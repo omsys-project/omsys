@@ -6,7 +6,8 @@ catalog expects, and reports problems with a JSON pointer to the offending value
 
 A quantity is a number (already SI), a string such as ``"2 mm"``, or an object
 ``{value, unit}``. Expressions keep their formula; their unit becomes an affine
-conversion ``SI = si_scale * result + si_offset`` applied when they are evaluated.
+conversion ``SI = scale * result + offset``, recorded in ``conversions`` and applied
+when they are evaluated (ADR 0051).
 """
 
 import copy
@@ -274,11 +275,8 @@ class _Converter:
         self.conversions.append(
             ConvertedValue(pointer, dimension, value, None, si_unit, conversion)
         )
-        return {
-            "expression": value["expression"],
-            "si_scale": conversion.scale,
-            "si_offset": conversion.offset,
-        }
+        # The formula is kept as written; its conversion to SI is in `conversions`.
+        return {"expression": value["expression"]}
 
     def walk(self, value: Any, node: dict[str, Any], pointer: str, dimension: str | None) -> Any:
         dimension = node.get("x-omsys-dimension", dimension)
@@ -374,8 +372,9 @@ def case_to_si(case: dict[str, Any], *, strict: bool = False) -> SIResult:
     Returns the converted data, every issue found (errors and, in strict mode,
     warnings for numbers and expressions without a unit) and a record of each
     conversion. The input is not modified. Quantities become numbers; expressions
-    keep their formula and gain ``si_scale`` and ``si_offset``. The result is the
-    pipeline's SI form of the case, not a case file.
+    keep only their formula, and their conversion is the record in ``conversions``
+    with ``si_value`` None. The data is a valid case file whose numbers are SI; the
+    formulas are not, until their conversion is applied (ADR 0051).
     """
     schema = load_schema()
     converter = _Converter(strict, schema)

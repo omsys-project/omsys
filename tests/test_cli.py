@@ -64,3 +64,19 @@ def test_every_issue_fits_the_output_schema() -> None:
         document = output_document("check", None, result.issues)
         validator.validate(document)
         assert document["ok"] is False
+
+
+def test_errors_lists_the_codes_of_every_layer(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["errors"]) == 0
+    out = capsys.readouterr().out
+    assert "schema.unknown_key" in out
+    assert "backend.unsupported_physics" in out
+
+
+def test_errors_reference_page_is_up_to_date() -> None:
+    from pathlib import Path
+
+    from omsys.model.errors import render_errors_markdown
+
+    page = Path(__file__).resolve().parents[1] / "docs" / "reference" / "errors.md"
+    assert page.read_text("utf-8") == render_errors_markdown(), "run `pixi run reference-docs`"
