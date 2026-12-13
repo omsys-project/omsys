@@ -250,8 +250,12 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_analysis",
         "backend.unsupported_resources",
         "backend.run_failed",
+        "runner.timeout",
+        "runner.no_response",
+        "runner.step_raised",
     }
-    assert {c.code for c in registered_codes() if c.code.startswith("backend.")} == tested
+    pipeline_areas = ("backend.", "runner.")
+    assert {c.code for c in registered_codes() if c.code.startswith(pipeline_areas)} == tested
 
 
 def test_mesh_format_is_checked_before_translate(tmp_path: Path) -> None:

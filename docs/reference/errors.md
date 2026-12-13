@@ -30,6 +30,9 @@ returns this list.
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |
 | `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |
+| `runner.no_response` | error | A backend step's process ended without returning a result. | Read the step's log; the backend's environment may be missing or broken. |
+| `runner.step_raised` | error | A backend step raised an exception. | Read the traceback; report it to the backend's maintainers if the case is valid. |
+| `runner.timeout` | error | A backend step ran longer than its time limit and was stopped. | Raise the wall-time limit, or make the case smaller (e.g. a coarser mesh). |
 | `schema.conflicting_keys` | error | Keys that belong to different alternatives are used together. | Keep only one of the keys listed in `alternatives`. |
 | `schema.duplicate_items` | error | A list holds the same item twice. | Remove the repeated items. |
 | `schema.invalid_format` | error | A string does not have the required form (a quantity, a file name, a formula). | Rewrite the value in the form given in `expected`. |

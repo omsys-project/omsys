@@ -5,6 +5,9 @@ so nothing it produces can be mistaken for a simulation result (AGENTS.md rule 2
 """
 
 import json
+import os
+import sys
+import time
 from pathlib import Path
 
 from pydantic import JsonValue
@@ -95,3 +98,53 @@ class FakeBackend:
 
 _conforms: type[Backend] = FakeBackend
 """Makes mypy check FakeBackend's signatures against the contract."""
+
+
+class FailingBackend(FakeBackend):
+    """The fake engine exits with status 1."""
+
+    def __init__(self) -> None:
+        super().__init__(fail=True)
+
+
+class NoisyBackend(FakeBackend):
+    """Prints to standard output and error, for log capture."""
+
+    def capabilities(self) -> Manifest:
+        print("fake stdout line")
+        print("fake stderr line", file=sys.stderr)
+        return super().capabilities()
+
+
+class RaisingBackend(FakeBackend):
+    """Raises in ``validate``."""
+
+    def validate(self, case: SICase) -> CheckReport:
+        raise RuntimeError("fake failure in validate")
+
+
+class ExitingBackend(FakeBackend):
+    """Ends its process in ``capabilities`` without a response."""
+
+    def capabilities(self) -> Manifest:
+        os._exit(3)
+
+
+class SlowBackend(FakeBackend):
+    """Takes far longer than any test's time limit to run."""
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        time.sleep(60)
+        return super().run(native, resources)
+
+
+def process_id() -> int:
+    """Not a backend: a factory that makes an int."""
+    return os.getpid()
+
+
+class WrongResultBackend(FakeBackend):
+    """Returns a plain dict from ``capabilities`` instead of a manifest."""
+
+    def capabilities(self) -> Manifest:
+        return {"name": "fake"}  # type: ignore[return-value]

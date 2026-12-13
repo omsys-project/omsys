@@ -73,6 +73,11 @@ class Message(BaseModel):
         """Read a message written by ``to_json``, validating it."""
         return cls.model_validate_json(text)
 
+    @classmethod
+    def from_json_value(cls, value: JsonValue) -> Self:
+        """Read a message from parsed JSON, with the same rules as ``from_json``."""
+        return cls.model_validate_json(json.dumps(value, allow_nan=False))
+
 
 def _issue_from_json(value: Any) -> Any:
     if isinstance(value, dict):
@@ -429,6 +434,24 @@ register(
         "error",
         "The backend cannot use the requested resources (several MPI ranks or a GPU).",
         "Request one rank or no GPU, or choose another backend.",
+    ),
+    ErrorCode(
+        "runner.timeout",
+        "error",
+        "A backend step ran longer than its time limit and was stopped.",
+        "Raise the wall-time limit, or make the case smaller (e.g. a coarser mesh).",
+    ),
+    ErrorCode(
+        "runner.no_response",
+        "error",
+        "A backend step's process ended without returning a result.",
+        "Read the step's log; the backend's environment may be missing or broken.",
+    ),
+    ErrorCode(
+        "runner.step_raised",
+        "error",
+        "A backend step raised an exception.",
+        "Read the traceback; report it to the backend's maintainers if the case is valid.",
     ),
     ErrorCode(
         "backend.run_failed",
