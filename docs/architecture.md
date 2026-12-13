@@ -37,7 +37,7 @@ post-solve checks ──► run.json (schema version, model hash, backend versio
 - **Problem kind:** `problem.kind` selects `field` (first release), with `dynamic_system`, `algebraic` and `optimisation` reserved ([0035](adr/0035-problem-kinds.md)).
 - **YAML case files** validated by a **published, versioned JSON Schema**, which is the single source of truth. Python classes are generated from it ([0005](adr/0005-yaml-and-json-schema.md), [0048](adr/0048-generated-python-classes.md)). Every file declares `schema: omsys/vX.Y`.
 - **Physics** come from a versioned **physics catalog** of named modules (`heat_transfer`, `linear_elasticity`, `incompressible_flow`, ...). Raw weak forms are a later, opt-in capability ([0011](adr/0011-physics-catalog.md)). Each entry declares its **mathematical character** (steady/transient, linear/nonlinear, SPD, elliptic/parabolic/hyperbolic), and omsys computes the character of the whole model ([0036](adr/0036-mathematical-characterisation.md)).
-- **Units** are allowed on any quantity and converted centrally to SI with pint. Backends only see SI ([0013](adr/0013-units.md)).
+- **Units** are allowed on any quantity and converted centrally to SI with pint. Backends only see SI ([0013](adr/0013-units.md), [0049](adr/0049-unit-conversion-rules.md)).
 - **Named regions** carry boundary conditions, materials and coupling interfaces; never node or element IDs ([0014](adr/0014-neutral-formats-and-run-record.md)).
 - **Materials** inline or by `$ref`; constants, tables or expressions ([0023](adr/0023-materials.md)).
 - **Geometry** from files or a few built-in shapes through Gmsh/OpenCASCADE ([0024](adr/0024-geometry.md)).

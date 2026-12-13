@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0049](0049-unit-conversion-rules.md)
 
 ## Context
 
