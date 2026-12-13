@@ -234,10 +234,11 @@ class SubprocessRunner:
             try:
                 exit_code: int | None = process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+                _stop(process)
                 exit_code = None
+            except BaseException:
+                _stop(process)
+                raise
         record = StepRecord(step, directory, exit_code, time.monotonic() - start)
         self.records.append(record)
         return self._read_response(record, timeout, role)
@@ -280,6 +281,13 @@ class SubprocessRunner:
                 record,
             )
         return _RESULTS[role][record.step].from_json_value(response.result)
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """Stop a worker and every process in its group."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 RUN_GRACE = 10.0

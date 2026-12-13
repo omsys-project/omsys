@@ -42,9 +42,7 @@ def test_a_well_posed_case_has_no_issues() -> None:
 
 
 def test_steady_run_with_heat_flux_only_is_rejected() -> None:
-    assert codes(case(FLUX)) == [
-        ("fenicsx.temperature_not_determined", "/physics/body/boundary_conditions")
-    ]
+    assert codes(case(FLUX)) == [("backend.not_well_posed", "/physics/body/boundary_conditions")]
     assert codes(case(FLUX, "solver: {time: {end: 1 s, step: 1 s}}")) == []
 
 
@@ -60,7 +58,7 @@ def test_nonlinear_settings_are_reported_as_unused() -> None:
         case(TEMPERATURE, "solver: {nonlinear: {max_iterations: 5}}")
     )
     assert [(i.code, i.severity) for i in report.issues] == [
-        ("fenicsx.setting_not_used", "warning")
+        ("backend.setting_not_used", "warning")
     ]
     assert report.ok
 
@@ -68,7 +66,7 @@ def test_nonlinear_settings_are_reported_as_unused() -> None:
 def test_problem_holds_si_values_trees_and_solver_choice(tmp_path: Path) -> None:
     solver = (
         "solver:\n  time: {end: 1 min, step: 1 s, scheme: crank_nicolson}\n"
-        "  backend_options: {fenicsx: {petsc_options: {ksp_monitor: true}}}"
+        "  backend_options: {fenicsx: {petsc_options: {ksp_type: gmres}}}"
     )
     si = case(TEMPERATURE, solver)
     mesh = Mesh(
@@ -91,4 +89,18 @@ def test_problem_holds_si_values_trees_and_solver_choice(tmp_path: Path) -> None
     assert not isinstance(initial, float) and initial is not None
     assert (initial.scale, initial.offset) == (1.0, 273.15)
     assert problem.linear.method == "direct" and problem.linear.chosen_by == "default"
-    assert problem.petsc_options == {"ksp_monitor": True}
+    assert problem.petsc_options == {"ksp_type": "gmres"}
+
+
+def test_petsc_options_that_write_files_or_load_code_are_refused() -> None:
+    options = (
+        '{ksp_type: gmres, pc_hypre_boomeramg_strong_threshold: 0.5, ksp_view: ":/tmp/x", '
+        'pc_type: python, options_file: x, ksp_rtol: "1e-8 -ksp_view"}'
+    )
+    solver = f"solver: {{backend_options: {{fenicsx: {{petsc_options: {options}}}}}}}"
+    found = codes(case(TEMPERATURE, solver))
+    base = "/solver/backend_options/fenicsx/petsc_options"
+    assert sorted(found) == [
+        ("fenicsx.option_not_allowed", f"{base}/{name}")
+        for name in ("ksp_rtol", "ksp_view", "options_file", "pc_type")
+    ]

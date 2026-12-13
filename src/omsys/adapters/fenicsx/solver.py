@@ -110,7 +110,9 @@ class Solver:
         self.problem = FenicsxProblem.from_json((directory / "problem.json").read_bytes())
         self.timings: dict[str, float] = {}
         self.convergence: list[ConvergenceRecord] = []
-        self.messages: list[EngineMessage] = []
+        self.messages: list[EngineMessage] = [
+            EngineMessage(severity="info", text=f"ran on {comm.size} MPI ranks")
+        ]
 
         start = time.perf_counter()
         data = io.gmsh.read_from_msh(
@@ -144,8 +146,19 @@ class Solver:
             result = result + value.offset
         return result
 
-    def interpolate(self, value: Value | None, t: Any, pointer: str, into: fem.Function) -> None:
-        """Interpolate a temperature into ``into``; reject one below absolute zero."""
+    def interpolate(
+        self,
+        value: Value | None,
+        t: Any,
+        pointer: str,
+        into: fem.Function,
+        where: np.ndarray | None = None,
+    ) -> None:
+        """Interpolate a temperature into ``into``; reject one below absolute zero.
+
+        Only the degrees of freedom in ``where`` are checked (all when None): a
+        boundary value is checked on its boundary, not where it is merely extended.
+        """
         expression = self.value(value, t)
         if isinstance(expression, float):
             into.x.array[:] = expression
@@ -153,7 +166,8 @@ class Solver:
             into.interpolate(
                 fem.Expression(expression, self.V.element.interpolation_points, comm=self.mesh.comm)
             )
-        local = into.x.array.min() if into.x.array.size else math.inf
+        checked = into.x.array if where is None else into.x.array[where]
+        local = checked.min() if checked.size else math.inf
         lowest = self.comm.allreduce(float(local), op=MPI.MIN)
         if lowest < 0:
             raise CaseIssue(
@@ -199,10 +213,31 @@ class Solver:
             target = fem.Function(self.V)
             pointer = self.problem.pointers.get(f"condition {i}", "") + "/value"
 
-            update = functools.partial(self.interpolate, condition.value, t, pointer, target)
+            update = functools.partial(self.interpolate, condition.value, t, pointer, target, dofs)
             update()
             conditions.append((fem.dirichletbc(target, dofs), update))
         return conditions
+
+    def ambient_checks(self, t: fem.Constant) -> list[Callable[[], None]]:
+        """Return checks that each convection ambient given by an expression stays above 0 K.
+
+        The ambient enters the weak form directly; these checks interpolate it on its
+        boundary only to look at its values.
+        """
+        tdim = self.mesh.topology.dim
+        checks: list[Callable[[], None]] = []
+        for i, condition in enumerate(self.problem.conditions):
+            if condition.type != "convection" or isinstance(condition.ambient, float):
+                continue
+            facets = self.facet_tags.find(condition.tag)
+            dofs = fem.locate_dofs_topological(self.V, tdim - 1, facets)
+            pointer = self.problem.pointers.get(f"condition {i}", "") + "/ambient"
+            check = functools.partial(
+                self.interpolate, condition.ambient, t, pointer, fem.Function(self.V), dofs
+            )
+            check()
+            checks.append(check)
+        return checks
 
     # --- solve ---------------------------------------------------------------------------
 
@@ -233,7 +268,7 @@ class Solver:
         if reason <= 0:
             raise CaseIssue(
                 Issue(
-                    "fenicsx.linear_solver_failed",
+                    "backend.solver_failed",
                     "/solver/linear",
                     f"the linear solver stopped without converging (PETSc reason {reason})"
                     + (f" at t = {t:g} s" if t is not None else ""),
@@ -256,6 +291,7 @@ class Solver:
         if p.time is None:
             t = fem.Constant(self.mesh, 0.0)
             bcs = self.dirichlet(t)
+            self.ambient_checks(t)
             problem = self.linear_problem(self.residual(u, v, t), uh, [bc for bc, _ in bcs])
             problem.solve()
             self.check(problem, None)
@@ -280,6 +316,7 @@ class Solver:
         self.write(output, u_old, p.time.start)
         bcs = self.dirichlet(t_new)
         bc_list = [bc for bc, _ in bcs]
+        updates = [update for _, update in bcs] + self.ambient_checks(t_new)
 
         euler = capacity * (u - u_old) / dt * v * self.dx + self.residual(u, v, t_new)
         if p.time.scheme == "crank_nicolson":
@@ -300,7 +337,7 @@ class Solver:
         for n in range(1, steps + 1):
             t_old.value = p.time.start + (n - 1) * dt
             t_new.value = p.time.start + n * dt
-            for _, update in bcs:
+            for update in updates:
                 update()
             step_problem = first if (first is not None and n == 1) else problem
             step_problem.solve()
@@ -310,10 +347,7 @@ class Solver:
             self.write(output, uh, float(t_new.value))
         self.timings["solve"] = time.perf_counter() - start
         self.messages.append(
-            EngineMessage(
-                severity="info",
-                text=f"{steps} steps of {dt:g} s with {p.time.scheme}",
-            )
+            EngineMessage(severity="info", text=f"{steps} steps of {dt:g} s with {p.time.scheme}")
         )
 
     def write(self, output: Path, u: fem.Function, t: float) -> None:

@@ -142,6 +142,51 @@ def test_two_ranks_give_the_same_exact_solution(tmp_path: Path) -> None:
     run = solve(case_from(square(FLUX, extra="resources: {ranks: 2}")), tmp_path)
     assert run.issues == []
     assert nodal_error(run, LINEAR) < 1e-8
+    assert run.diagnostics is not None
+    assert "ran on 2 MPI ranks" in [m.text for m in run.diagnostics.messages]
+
+
+def test_cube_linear_solution_is_exact(tmp_path: Path) -> None:
+    text = square(CONVECTION, size="0.5").replace(
+        "{shape: rectangle, min: [0, 0], max: [1, 1]}",
+        "{shape: box, min: [0, 0, 0], max: [1, 1, 1]}",
+    )
+    run = solve(case_from(text), tmp_path)
+    assert run.issues == []
+    assert nodal_error(run, LINEAR) < 1e-8
+
+
+def test_boundary_value_is_checked_only_on_its_boundary(tmp_path: Path) -> None:
+    # 400 - 500 x is 400 K on xmin and negative across most of the square.
+    physics = """    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: {expression: "400 - 500*x"}}
+      - {boundary: xmax, type: convection, coefficient: 10 W/(m^2*K),
+         ambient: {expression: "300 - 400*(1 - x)"}}"""
+    run = solve(case_from(square(physics)), tmp_path)
+    assert run.issues == []
+
+
+def test_ambient_below_absolute_zero_is_reported(tmp_path: Path) -> None:
+    physics = """    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 300 K}
+      - {boundary: xmax, type: convection, coefficient: 10 W/(m^2*K),
+         ambient: {expression: "100 - 200*y"}}"""
+    run = solve(case_from(square(physics)), tmp_path)
+    assert [(i.code, i.pointer) for i in run.issues] == [
+        ("units.below_absolute_zero", "/physics/body/boundary_conditions/1/ambient")
+    ]
+
+
+def test_solver_failure_is_reported(tmp_path: Path) -> None:
+    extra = (
+        "solver: {linear: {method: iterative, preconditioner: none, max_iterations: 1, "
+        "relative_tolerance: 1e-12}}"
+    )
+    run = solve(case_from(square(FLUX, extra=extra)), tmp_path)
+    assert [(i.code, i.pointer) for i in run.issues] == [
+        ("backend.solver_failed", "/solver/linear")
+    ]
+    assert run.results is None
 
 
 def test_iterative_solver(tmp_path: Path) -> None:
@@ -165,13 +210,33 @@ def test_manufactured_solution_converges_at_second_order(tmp_path: Path) -> None
 
 
 # Uniform in space, so only the time integration contributes error:
-# rho c dT/dt = Q = cos(t) with rho c = 1 gives T = 300 + sin(t).
-def transient(scheme: str, step: str) -> SICase:
-    physics = """    source: {expression: "cos(t)", unit: W/m^3}
+# rho c dT/dt = Q = 6 cos(t) with rho c = 2 * 3 gives T = 300 + sin(t).
+MATERIAL = "density: 2\n    specific_heat: 3"
+
+
+def transient(scheme: str, step: str, physics: str | None = None) -> SICase:
+    physics = (
+        physics
+        or """    source: {expression: "6*cos(t)", unit: W/m^3}
     initial_temperature: {expression: "26.85 + 0*x", unit: degC}"""
+    )
     extra = f"solver: {{time: {{end: 1 s, step: {step}, scheme: {scheme}}}}}"
-    material = "density: 1\n    specific_heat: 1"
-    return case_from(square(physics, size="0.5", extra=extra, material=material))
+    return case_from(square(physics, size="0.5", extra=extra, material=MATERIAL))
+
+
+# T = 300 + t solves rho c dT/dt = Q = 6 with T = 300 + t on xmin, exactly for every scheme.
+MOVING_BOUNDARY = """    source: 6 W/m^3
+    initial_temperature: 300 K
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: {expression: "300 + t"}}"""
+
+
+@pytest.mark.parametrize("scheme", ["implicit_euler", "bdf2", "crank_nicolson"])
+def test_time_dependent_boundary_value_is_exact(scheme: str, tmp_path: Path) -> None:
+    run = solve(transient(scheme, "0.25 s", MOVING_BOUNDARY), tmp_path)
+    assert run.issues == []
+    assert nodal_error(run, "300 + t", t=1.0) < 1e-8
+    assert len(read(run)["steps"]) == 5
 
 
 @pytest.mark.parametrize(
@@ -207,7 +272,7 @@ def test_wall_time_stops_the_solver(tmp_path: Path) -> None:
     outcome = remote.run(native, Resources(wall_time=0.2))
     assert outcome.exit_code == 124
     diagnostics = remote.diagnostics(native, outcome)
-    assert "wall-time" in diagnostics.messages[0].text
+    assert [i.code for i in diagnostics.issues] == ["backend.timed_out"]
     left = subprocess.run(
         ["pgrep", "-f", f"omsys.adapters.fenicsx.solver {native.directory}"],
         capture_output=True,

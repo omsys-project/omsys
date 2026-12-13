@@ -7,8 +7,10 @@ for its version.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -118,6 +120,8 @@ class FenicsxBackend:
             mpiexec = Path(python).parent / "mpiexec"
             command = [str(mpiexec), "-n", str(resources.ranks), *command]
         log = native.directory / "engine.log"
+        for stale in ("results.json", "diagnostics.json", "temperature.vtkhdf"):
+            (native.directory / stale).unlink(missing_ok=True)
         start = time.monotonic()
         with log.open("wb") as out:
             process = subprocess.Popen(
@@ -131,9 +135,11 @@ class FenicsxBackend:
             try:
                 exit_code = process.wait(timeout=resources.wall_time)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+                _stop(process)
                 exit_code = TIMED_OUT
+            except BaseException:
+                _stop(process)
+                raise
         return RunOutcome(exit_code=exit_code, wall_time=time.monotonic() - start, log=log)
 
     def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
@@ -155,14 +161,24 @@ class FenicsxBackend:
         path = native.directory / "diagnostics.json"
         if path.is_file():
             return Diagnostics.from_json(path.read_bytes())
-        message = (
-            "the run passed its wall-time limit and was stopped"
-            if outcome.exit_code == TIMED_OUT
-            else "the solver wrote no diagnostics; see the engine log"
-        )
+        if outcome.exit_code == TIMED_OUT:
+            message = "the run passed its wall-time limit and was stopped"
+            return Diagnostics(
+                converged=False,
+                messages=[EngineMessage(severity="error", text=message)],
+                issues=[Issue("backend.timed_out", "", message, fix=f"read the log {outcome.log}")],
+            )
+        message = "the solver wrote no diagnostics; see the engine log"
         return Diagnostics(
             converged=False, messages=[EngineMessage(severity="error", text=message)]
         )
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """Stop the solver and every process in its session, MPI ranks included."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 # --- validate --------------------------------------------------------------------------
@@ -188,9 +204,7 @@ def validate_case(case: SICase) -> list[Issue]:
                     alternatives=OPTIONS,
                 )
             )
-        elif not isinstance(value, dict) or not all(
-            isinstance(v, str | int | float | bool) for v in value.values()
-        ):
+        elif not isinstance(value, dict):
             issues.append(
                 Issue(
                     "fenicsx.unknown_option",
@@ -199,10 +213,16 @@ def validate_case(case: SICase) -> list[Issue]:
                     expected="{option: value}",
                 )
             )
+        else:
+            issues += [
+                issue
+                for option, setting in value.items()
+                if (issue := _check_petsc_option(f"{pointer}/{option}", option, setting))
+            ]
     if solver is not None and solver.nonlinear is not None:
         issues.append(
             Issue(
-                "fenicsx.setting_not_used",
+                "backend.setting_not_used",
                 "/solver/nonlinear",
                 "the problem is linear, so the nonlinear solver settings are not used",
                 fix="remove `solver.nonlinear`",
@@ -215,7 +235,7 @@ def validate_case(case: SICase) -> list[Issue]:
         if steady and not types & {"temperature", "convection"}:
             issues.append(
                 Issue(
-                    "fenicsx.temperature_not_determined",
+                    "backend.not_well_posed",
                     f"/physics/{_v(name)}/boundary_conditions",
                     "a steady run needs a temperature or convection condition on some "
                     "boundary; with heat flux conditions only, the temperature is not "
@@ -224,6 +244,47 @@ def validate_case(case: SICase) -> list[Issue]:
                 )
             )
     return issues
+
+
+PETSC_OPTION = re.compile(
+    r"^(ksp_(type|rtol|atol|divtol|max_it|gmres_restart|norm_type|initial_guess_nonzero)"
+    r"|pc_(type|factor_mat_solver_type|factor_levels|hypre_type|hypre_boomeramg_[a-z_]+"
+    r"|gamg_[a-z_]+|jacobi_type|sor_[a-z_]+|asm_overlap)"
+    r"|sub_(ksp_type|pc_type|pc_factor_levels)"
+    r"|mat_mumps_(icntl|cntl)_[0-9]+)$"
+)
+"""PETSc options passed through: solver and preconditioner choices only (ADR 0057)."""
+PETSC_VALUE = re.compile(r"^[A-Za-z0-9_.+-]+$")
+CODE_TYPES = {"python", "shell"}
+"""``*_type`` values that would run code from outside omsys."""
+
+
+def _check_petsc_option(pointer: str, option: str, value: Any) -> Issue | None:
+    """Return an issue when a PETSc option could write files or load code."""
+    if not PETSC_OPTION.match(option):
+        return Issue(
+            "fenicsx.option_not_allowed",
+            pointer,
+            f"the PETSc option {option!r} is not passed through",
+            found=option,
+            fix="use a ksp_, pc_, sub_ or mat_mumps_ solver option",
+        )
+    text = str(value).lower() if isinstance(value, bool) else str(value)
+    if not isinstance(value, str | int | float | bool) or not PETSC_VALUE.match(text):
+        return Issue(
+            "fenicsx.option_not_allowed",
+            pointer,
+            f"the value of {option!r} must be a single word or number",
+            found=text,
+        )
+    if option.endswith("_type") and text in CODE_TYPES:
+        return Issue(
+            "fenicsx.option_not_allowed",
+            pointer,
+            f"{option} {text!r} would run code from outside omsys",
+            found=text,
+        )
+    return None
 
 
 def _backend_options(case: SICase) -> dict[str, Any]:
@@ -243,23 +304,12 @@ register(
         "Use `petsc_options`, a mapping of PETSc option names to values.",
     ),
     ErrorCode(
-        "fenicsx.setting_not_used",
-        "warning",
-        "A solver setting does not apply to this problem and is not used.",
-        "Remove the setting.",
-    ),
-    ErrorCode(
-        "fenicsx.temperature_not_determined",
+        "fenicsx.option_not_allowed",
         "error",
-        "A steady heat conduction run has no temperature or convection condition, so its "
-        "temperature is not determined.",
-        "Add a temperature or convection condition on a boundary.",
-    ),
-    ErrorCode(
-        "fenicsx.linear_solver_failed",
-        "error",
-        "The linear solver stopped without converging.",
-        "Use the direct solver, or raise `solver.linear.max_iterations`.",
+        "A PETSc option is not one the FEniCSx backend passes through, or its value is not "
+        "a plain word or number.",
+        "Use an option from the allowed list; options that write files or load code are "
+        "never passed (ADR 0028).",
     ),
 )
 
