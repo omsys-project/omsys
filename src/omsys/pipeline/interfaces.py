@@ -31,6 +31,7 @@ from pydantic import (
 )
 
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.expressions import ExpressionNode
 from omsys.model.generated.omsys_v0_1 import CaseFile
 
 if TYPE_CHECKING:
@@ -111,11 +112,18 @@ class CheckReport(Message):
 
 
 class ExpressionConversion(Message):
-    """How to bring an expression's result to SI: ``si = scale * result + offset``."""
+    """An expression as backends receive it: its tree, and how to bring its result to SI.
+
+    The result in SI is ``scale * value + offset``, where ``value`` is the tree evaluated
+    with x, y, z in metres and t in seconds (ADR 0056).
+    """
 
     dimension: str
     scale: float
     offset: float = 0.0
+    formula: str
+    """The formula as written, for reports; backends use ``tree``."""
+    tree: ExpressionNode
 
 
 class SICase(Message):
@@ -156,7 +164,11 @@ class SICase(Message):
             raise ValueError("the case has errors; only a valid case can be given to a backend")
         expressions = {
             c.pointer: ExpressionConversion(
-                dimension=c.dimension, scale=c.conversion.scale, offset=c.conversion.offset
+                dimension=c.dimension,
+                scale=c.conversion.scale,
+                offset=c.conversion.offset,
+                formula=c.original["expression"],
+                tree=result.expressions[c.pointer],
             )
             for c in result.conversions
             if c.si_value is None

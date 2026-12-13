@@ -19,6 +19,11 @@ returns this list.
 | `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |
 | `config.invalid_value` | error | A setting in the omsys configuration file has an invalid value. | Give a value of the kind in `expected`. |
 | `config.unknown_key` | error | The omsys configuration file has a setting omsys does not know. | Remove it, or correct its name (see `alternatives`). |
+| `expression.syntax_error` | error | An expression is not a valid formula. | Fix the formula at the column given; see the expression grammar in the schema. |
+| `expression.time_in_steady_run` | error | An expression uses the time t in a steady run. | Add `solver.time` for a transient run, or remove t from the formula. |
+| `expression.too_complex` | error | An expression is too long or nested too deeply. | Simplify the formula. |
+| `expression.unknown_function` | error | An expression calls a function omsys does not provide. | Use one of the functions in `alternatives`. |
+| `expression.unknown_name` | error | An expression uses a name that is not x, y, z, t or pi. | Use one of the names in `alternatives`; quantities cannot be referenced by name. |
 | `file.alias_not_allowed` | error | The file uses a YAML alias (`*name`); case files may not, since aliases can expand without bound. | Write the value out in full. |
 | `file.duplicate_key` | error | A key appears twice in the same mapping; YAML would silently keep only the last. | Remove or rename one of the two keys. |
 | `file.invalid_yaml` | error | The file is not valid YAML or JSON. | Fix the syntax at the line given. |
