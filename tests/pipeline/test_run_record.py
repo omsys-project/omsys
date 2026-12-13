@@ -1,0 +1,252 @@
+"""Tests for a whole run and its record, run.json (ADR 0014, ADR 0058)."""
+
+import json
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from omsys.pipeline.internal.limits import Limits
+from omsys.pipeline.internal.run import (
+    Component,
+    RunDirectoryNotEmpty,
+    RunResult,
+    run_case,
+    run_record_schema,
+)
+from omsys.pipeline.internal.runner import Environment
+
+HERE = Path(__file__).parent
+ENVIRONMENT = Environment("test", variables={"PYTHONPATH": str(HERE)})
+MESHER = Component("fake_backend:FakeMesher", ENVIRONMENT)
+
+CASE = """\
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [10 cm, 10 cm]}
+mesh: {generator: gmsh, size: 1 cm}
+materials: {steel: {conductivity: 45 W/(m*K)}}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    source: {expression: "1e3*x", unit: W/m^3}
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 20 degC}
+"""
+
+
+def run(
+    tmp_path: Path,
+    backend: str = "FakeBackend",
+    text: str = CASE,
+    name: str = "run",
+    **kwargs: Any,
+) -> RunResult:
+    case = tmp_path / "case.yaml"
+    case.write_text(text, encoding="utf-8")
+    return run_case(
+        case,
+        tmp_path / name,
+        mesher=MESHER,
+        backend=Component(f"fake_backend:{backend}", ENVIRONMENT),
+        **kwargs,
+    )
+
+
+def written(result: RunResult) -> dict[str, Any]:
+    record: dict[str, Any] = json.loads((result.directory / "run.json").read_text("utf-8"))
+    Draft202012Validator(run_record_schema()).validate(record)
+    assert record == result.record
+    return record
+
+
+def test_schema_is_a_valid_json_schema() -> None:
+    Draft202012Validator.check_schema(run_record_schema())
+    text = files("omsys.pipeline").joinpath("schemas", "run-v1.schema.json").read_text("utf-8")
+    assert json.loads(text)["$id"].endswith("/run-v1.schema.json")
+
+
+def test_successful_run(tmp_path: Path) -> None:
+    result = run(tmp_path)
+    assert result.ok, result.issues
+    record = written(result)
+    assert record["record"] == "omsys-run/v1"
+    assert record["status"] == "succeeded"
+    assert record["analysis"] == "steady"
+    assert record["character"] == {
+        "body": {
+            "physics": "heat_transfer",
+            "type": "elliptic",
+            "linearity": "linear",
+            "symmetric": True,
+            "definiteness": "positive_definite",
+            "notes": record["character"]["body"]["notes"],
+        }
+    }
+    assert record["case"]["file"] == "case/case.yaml"
+    assert (result.directory / "case" / "case.yaml").read_text("utf-8") == CASE
+    assert record["case"]["schema"] == "omsys/v0.1"
+    assert len(record["case"]["hash"]) == 64
+    values = {v["pointer"]: v for v in record["case"]["values"]}
+    temperature = values["/physics/body/boundary_conditions/0/value"]
+    assert (temperature["as_written"], temperature["si"]) == ("20 degC", pytest.approx(293.15))
+    source = values["/physics/body/source"]
+    assert source["si"] is None and source["as_written"]["expression"] == "1e3*x"
+    assert record["mesh"]["mesher"]["name"] == "fake_mesher"
+    assert record["mesh"]["file"] == "mesh/mesh.msh"
+    assert record["backend"]["settings"] == {"solver": "none", "chosen_by": "default"}
+    assert record["backend"]["native"] == ["native/case.json", "native/mesh.json"]
+    assert [e["name"] for e in record["environments"]] == ["omsys", "test"]
+    for environment in record["environments"]:
+        assert (result.directory / environment["file"]).is_file()
+    assert record["results"] == [
+        {
+            "file": "results/results.vtkhdf",
+            "format": "vtkhdf",
+            "fields": [
+                {
+                    "name": "temperature",
+                    "physics": "heat_transfer",
+                    "location": "point",
+                    "dimension": "temperature",
+                    "unit": "K",
+                }
+            ],
+        }
+    ]
+    assert (result.directory / "results" / "results.vtkhdf").is_file()
+    steps = [s["step"] for s in record["steps"]]
+    assert steps[:2] == ["mesher.capabilities", "mesher.mesh"]
+    assert "backend.collect" in steps
+    for step in record["steps"]:
+        assert (result.directory / step["log"]).is_file()
+
+
+def test_same_case_gives_the_same_record(tmp_path: Path) -> None:
+    first, second = run(tmp_path, name="a"), run(tmp_path, name="b")
+    one, two = written(first), written(second)
+    assert one.pop("volatile") != two.pop("volatile")
+    assert one == two
+
+
+def test_record_holds_no_absolute_paths(tmp_path: Path) -> None:
+    for result in (run(tmp_path, name="ok"), run(tmp_path, "FailingBackend", name="failed")):
+        stable = dict(written(result))
+        stable.pop("volatile")
+        assert str(tmp_path) not in json.dumps(stable)
+        assert str(Path.home()) not in json.dumps(stable)
+
+
+def test_invalid_case_is_recorded(tmp_path: Path) -> None:
+    result = run(tmp_path, text=CASE.replace("conductivity: 45 W/(m*K)", "conductivity: 45 W"))
+    record = written(result)
+    assert record["status"] == "invalid"
+    assert [i["code"] for i in record["issues"]] == ["units.wrong_dimension"]
+    assert record["case"]["hash"] is None and record["analysis"] is None
+    assert record["mesh"] is None and record["steps"] == []
+
+
+def test_unreadable_case_is_recorded(tmp_path: Path) -> None:
+    record = written(run(tmp_path, text="schema: [unclosed"))
+    assert record["status"] == "invalid"
+    assert record["case"]["schema"] is None
+    assert [i["code"] for i in record["issues"]] == ["file.invalid_yaml"]
+
+
+def test_refused_run_is_recorded(tmp_path: Path) -> None:
+    text = CASE + "resources: {ranks: 8}\n"
+    record = written(
+        run(
+            tmp_path,
+            text=text,
+            limits=Limits(ranks=2, wall_time=600.0, disk=None, jobs=1),
+            jobs_directory=tmp_path / "jobs",
+        )
+    )
+    assert record["status"] == "refused"
+    assert {i["code"] for i in record["issues"]} == {
+        "limits.ranks_exceeded",
+        "backend.unsupported_resources",
+    }
+    assert record["backend"]["native"] == []
+
+
+def test_failed_run_is_recorded_with_relative_paths(tmp_path: Path) -> None:
+    record = written(run(tmp_path, "FailingBackend"))
+    assert record["status"] == "failed"
+    (issue,) = record["issues"]
+    assert issue["code"] == "backend.run_failed"
+    assert issue["fix"] == "read the log native/engine.log"
+    assert record["results"] == []
+    assert record["diagnostics"]["converged"] is False
+
+
+def test_unknown_result_field_fails_the_run(tmp_path: Path) -> None:
+    record = written(run(tmp_path, "UnknownFieldBackend"))
+    assert record["status"] == "failed"
+    assert [(i["code"], i["found"]) for i in record["issues"]] == [("run.unknown_field", "u")]
+
+
+def test_missing_result_file_fails_the_run(tmp_path: Path) -> None:
+    record = written(run(tmp_path, "MissingResultBackend"))
+    assert record["status"] == "failed"
+    assert [i["code"] for i in record["issues"]] == ["run.missing_result"]
+
+
+def test_step_failure_is_recorded(tmp_path: Path) -> None:
+    record = written(run(tmp_path, "ExitingBackend"))
+    assert record["status"] == "failed"
+    assert [i["code"] for i in record["issues"]] == ["runner.no_response"]
+
+
+def test_environment_that_cannot_start_is_recorded(tmp_path: Path) -> None:
+    case = tmp_path / "case.yaml"
+    case.write_text(CASE, encoding="utf-8")
+    result = run_case(
+        case,
+        tmp_path / "run",
+        mesher=MESHER,
+        backend=Component("fake_backend:FakeBackend", Environment("gone", python=("false",))),
+    )
+    record = written(result)
+    assert record["status"] == "failed"
+    assert [i["code"] for i in record["issues"]] == ["run.environment_unavailable"]
+
+
+def test_input_files_are_hashed(tmp_path: Path) -> None:
+    (tmp_path / "part.geo").write_text("// geometry\n", encoding="utf-8")
+    text = CASE.replace(
+        "geometry: {shape: rectangle, min: [0, 0], max: [10 cm, 10 cm]}",
+        "geometry: {file: part.geo}",
+    )
+    record = written(run(tmp_path, text=text))
+    (entry,) = record["case"]["inputs"]
+    assert (entry["pointer"], entry["file"]) == ("/geometry/file", "part.geo")
+    assert len(entry["sha256"]) == 64
+
+
+def test_run_never_reuses_a_directory(tmp_path: Path) -> None:
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "old.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(RunDirectoryNotEmpty) as refused:
+        run(tmp_path)
+    assert refused.value.issue.code == "run.directory_not_empty"
+    assert sorted(p.name for p in (tmp_path / "run").iterdir()) == ["old.txt"]
+
+
+@pytest.mark.parametrize(
+    ("change", "path"),
+    [
+        (lambda r: r.update(extra=1), "extra key"),
+        (lambda r: r["results"].append({"file": "/abs", "format": "vtkhdf", "fields": []}), "path"),
+        (lambda r: r.update(status="done"), "status"),
+    ],
+)
+def test_schema_rejects_malformed_records(tmp_path: Path, change: Any, path: str) -> None:
+    record = written(run(tmp_path))
+    change(record)
+    assert list(Draft202012Validator(run_record_schema()).iter_errors(record)), path

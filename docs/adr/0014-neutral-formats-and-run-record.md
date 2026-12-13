@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0058](0058-run-directory-and-record.md) (the run directory and `run.json`)
 
 ## Decision
 
