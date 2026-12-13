@@ -198,3 +198,32 @@ class FakeMesher:
         return MeshOutcome(
             mesh=Mesh(path=path, format="msh4", dimension=2, regions=regions, nodes=4, cells=2)
         )
+
+
+class BigResultBackend(FakeBackend):
+    """Writes a 2 MB result file in ``collect``."""
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        results = super().collect(native, outcome)
+        (result,) = results.files
+        result.path.write_bytes(bytes(2_000_000))
+        return results
+
+
+class OutsideBackend(FakeBackend):
+    """Writes its native case outside the directory it was given."""
+
+    def translate(self, case: SICase, mesh: Mesh, directory: Path) -> NativeCase:
+        return super().translate(case, mesh, directory.parent.parent / "outside")
+
+
+class MissingFileMesher(FakeMesher):
+    """Reports the geometry file missing, naming it by its full path."""
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        import omsys.adapters.gmsh  # noqa: F401  (registers the mesh.* codes)
+        from omsys.model.errors import Issue
+
+        path = case.resolve("part.step")
+        issue = Issue("mesh.file_not_found", "/geometry/file", f"no geometry file {path}")
+        return MeshOutcome(mesh=None, issues=[issue])

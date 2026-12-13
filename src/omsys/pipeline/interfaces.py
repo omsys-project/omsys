@@ -327,7 +327,8 @@ class ConvergenceRecord(Message):
     """One iteration of a solver."""
 
     iteration: int = Field(ge=0)
-    residual: float
+    residual: float | None
+    """None when the residual is not a finite number, as after a diverged solve."""
     time: float | None = None
     """Simulated time in seconds, for transient runs."""
 

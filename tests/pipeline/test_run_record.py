@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
+import omsys.adapters.gmsh  # noqa: F401  (registers the mesh.* codes, as the CLI does)
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.run import (
     Component,
@@ -120,8 +121,16 @@ def test_successful_run(tmp_path: Path) -> None:
     ]
     assert (result.directory / "results" / "results.vtkhdf").is_file()
     steps = [s["step"] for s in record["steps"]]
-    assert steps[:2] == ["mesher.capabilities", "mesher.mesh"]
-    assert "backend.collect" in steps
+    assert steps == [
+        "backend.capabilities",
+        "backend.validate",
+        "backend.translate",
+        "backend.run",
+        "backend.diagnostics",
+        "backend.collect",
+        "mesher.capabilities",
+        "mesher.mesh",
+    ]
     for step in record["steps"]:
         assert (result.directory / step["log"]).is_file()
 
@@ -157,7 +166,7 @@ def test_unreadable_case_is_recorded(tmp_path: Path) -> None:
     assert [i["code"] for i in record["issues"]] == ["file.invalid_yaml"]
 
 
-def test_refused_run_is_recorded(tmp_path: Path) -> None:
+def test_run_over_the_limits_is_refused(tmp_path: Path) -> None:
     text = CASE + "resources: {ranks: 8}\n"
     record = written(
         run(
@@ -250,3 +259,73 @@ def test_schema_rejects_malformed_records(tmp_path: Path, change: Any, path: str
     record = written(run(tmp_path))
     change(record)
     assert list(Draft202012Validator(run_record_schema()).iter_errors(record)), path
+
+
+def test_refused_run_is_never_meshed(tmp_path: Path) -> None:
+    record = written(run(tmp_path, text=CASE + "resources: {ranks: 8}\n"))
+    assert record["status"] == "refused"
+    assert [i["code"] for i in record["issues"]] == ["backend.unsupported_resources"]
+    assert record["mesh"] is None
+    assert "mesher.mesh" not in [s["step"] for s in record["steps"]]
+    assert not (tmp_path / "run" / "mesh").exists()
+
+
+def test_error_after_collect_fails_the_run(tmp_path: Path) -> None:
+    limits = Limits(ranks=2, wall_time=600.0, disk=1_000_000, jobs=1)
+    result = run(tmp_path, "BigResultBackend", limits=limits, jobs_directory=tmp_path / "jobs")
+    record = written(result)
+    assert record["status"] == "failed"
+    assert not result.ok
+    assert "limits.disk_exceeded" in [i["code"] for i in record["issues"]]
+
+
+def test_warning_does_not_fail_the_run(tmp_path: Path) -> None:
+    text = CASE + "solver: {backend_options: {fake: {anything: 1}}}\n"
+    record = written(run(tmp_path, text=text))
+    assert record["status"] == "succeeded"
+    assert [(i["code"], i["severity"]) for i in record["issues"]] == [
+        ("model.not_portable", "warning")
+    ]
+
+
+def test_unexpected_error_is_recorded(tmp_path: Path) -> None:
+    record = written(run(tmp_path, "OutsideBackend"))
+    assert record["status"] == "failed"
+    assert [i["code"] for i in record["issues"]] == ["run.unexpected_error"]
+
+
+def test_interrupt_is_recorded_then_raised(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import omsys.pipeline.internal.run as module
+
+    def interrupt(*args: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(module, "describe_environment", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path)
+    record = json.loads((tmp_path / "run" / "run.json").read_text("utf-8"))
+    Draft202012Validator(run_record_schema()).validate(record)
+    assert record["status"] == "failed"
+    assert [i["code"] for i in record["issues"]] == ["run.interrupted"]
+
+
+def test_mesher_issues_are_recorded_without_local_paths(tmp_path: Path) -> None:
+    records = []
+    for parent in ("first", "second/deeper"):
+        folder = tmp_path / parent
+        folder.mkdir(parents=True)
+        case = folder / "case.yaml"
+        case.write_text(CASE, encoding="utf-8")
+        result = run_case(
+            case,
+            folder / "run",
+            mesher=Component("fake_backend:MissingFileMesher", ENVIRONMENT),
+            backend=Component("fake_backend:FakeBackend", ENVIRONMENT),
+        )
+        record = written(result)
+        assert record["status"] == "failed"
+        assert record["mesh"] is None
+        assert [i["message"] for i in record["issues"]] == ["no geometry file part.step"]
+        record.pop("volatile")
+        records.append(record)
+    assert records[0] == records[1]

@@ -130,9 +130,15 @@ def test_record_of_a_transient_run(tmp_path: Path) -> None:
     assert set(record["volatile"]["timings"]) >= {"solve"}
 
 
-def test_same_case_gives_the_same_record(tmp_path: Path) -> None:
-    one = run(tmp_path, STEADY, "a").record
-    two = run(tmp_path, STEADY, "b").record
+ITERATIVE = STEADY + (
+    "resources: {ranks: 2}\nsolver: {linear: {method: iterative, relative_tolerance: 1e-10}}\n"
+)
+
+
+@pytest.mark.parametrize("text", [STEADY, ITERATIVE], ids=["direct", "iterative-two-ranks"])
+def test_same_case_gives_the_same_record(text: str, tmp_path: Path) -> None:
+    one = run(tmp_path, text, "a").record
+    two = run(tmp_path, text, "b").record
     one.pop("volatile")
     two.pop("volatile")
     assert one == two

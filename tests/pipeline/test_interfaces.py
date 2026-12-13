@@ -257,6 +257,8 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.timed_out",
         "run.directory_not_empty",
         "run.environment_unavailable",
+        "run.interrupted",
+        "run.unexpected_error",
         "run.missing_result",
         "run.unknown_field",
         "runner.timeout",
@@ -305,3 +307,8 @@ def test_manifest_json_schema_is_valid() -> None:
     schema = Manifest.model_json_schema()
     Draft202012Validator.check_schema(schema)
     Draft202012Validator(schema).validate(json.loads(FakeBackend().manifest.to_json()))
+
+
+def test_non_finite_residual_round_trips_as_none() -> None:
+    diagnostics = Diagnostics(convergence=[ConvergenceRecord(iteration=3, residual=None)])
+    assert Diagnostics.from_json(diagnostics.to_json()) == diagnostics

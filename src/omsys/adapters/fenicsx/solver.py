@@ -259,9 +259,12 @@ class Solver:
         """Record the linear solver's outcome; stop when it did not converge."""
         ksp = problem.solver
         reason = ksp.getConvergedReason()
+        residual = float(ksp.getResidualNorm())
         self.convergence.append(
             ConvergenceRecord(
-                iteration=ksp.getIterationNumber(), residual=ksp.getResidualNorm(), time=t
+                iteration=ksp.getIterationNumber(),
+                residual=residual if math.isfinite(residual) else None,
+                time=t,
             )
         )
         if reason <= 0:
