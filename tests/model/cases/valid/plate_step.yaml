@@ -7,6 +7,16 @@ geometry:
 mesh:
   generator: gmsh
   size: 2 mm
+regions:
+  domain:
+    dim: domain
+    select: { tags: [1] }
+  left:
+    dim: boundary
+    select: { plane: { point: [0, 0, 0], normal: [1, 0, 0] } }
+  right:
+    dim: boundary
+    select: { plane: { point: [200 mm, 0, 0], normal: [1, 0, 0] } }
 materials:
   steel:
     conductivity: 45 W/(m*K)
@@ -14,3 +24,12 @@ materials:
     specific_heat: {value: 460, unit: J/(kg*K)}
 resources:
   ranks: 4
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    initial_temperature: 20 degC
+    boundary_conditions:
+      - { boundary: left, type: temperature, value: 100 degC }
+      - { boundary: right, type: heat_flux, value: 0 W/m^2 }

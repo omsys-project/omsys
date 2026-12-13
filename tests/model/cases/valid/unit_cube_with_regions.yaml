@@ -22,3 +22,14 @@ regions:
 resources:
   ranks: 2
   gpu: false
+materials:
+  steel:
+    conductivity: 45 W/(m*K)
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: inlet_patch, type: temperature, value: 300 K }
+      - { boundary: zmax, type: convection, coefficient: 10 W/(m^2*K), ambient: 20 degC }

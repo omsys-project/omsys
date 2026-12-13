@@ -13,3 +13,8 @@ mesh:
 materials:
   steel:
     density: {value: 7850}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

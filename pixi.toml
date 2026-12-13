@@ -29,6 +29,7 @@ format = "ruff format . && ruff check --fix ."
 typecheck = "mypy"
 test = "pytest"
 imports = "lint-imports"
+catalog-docs = "python tools/render_catalog_docs.py"
 check = { depends-on = ["lint", "typecheck", "imports", "test"] }
 
 [feature.docs.tasks]

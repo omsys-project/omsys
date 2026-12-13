@@ -14,3 +14,4 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - ADR 0043 (AGENTS.md only) and ADR 0044 (omsys is the simulation tool for AI agents); milestone plan M0–M6.
 - Documentation site published on GitHub Pages (ADR 0045).
 - Case-file schema `omsys/v0.1`, part 1: top level, geometry, mesh, named regions, constant materials and resources, shipped in the package; case files are read with YAML 1.2 number rules (ADR 0046).
+- Physics section and the `heat_transfer` catalog entry in schema `omsys/v0.1`, with expressions in space and time for sources and boundary values; catalog reference pages generated from the schema (ADR 0047).

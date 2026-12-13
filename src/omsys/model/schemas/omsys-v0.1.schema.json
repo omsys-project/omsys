@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omsys-project.github.io/omsys/schemas/omsys-v0.1.schema.json",
   "title": "omsys case file, schema omsys/v0.1",
-  "description": "A solver-neutral description of a simulation problem. See ADR 0046 for the decisions behind this schema. Quantities may carry units; properties holding a quantity name their expected dimension in `x-omsys-dimension`.",
+  "description": "A solver-neutral description of a simulation problem. See ADR 0046 and ADR 0047 for the decisions behind this schema; physics catalog entries carry their catalog data in `x-omsys-catalog`. Quantities may carry units; properties holding a quantity name their expected dimension in `x-omsys-dimension`.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "problem", "mesh"],
+  "required": ["schema", "problem", "mesh", "physics"],
   "properties": {
     "schema": {
       "description": "Schema version this file is written against.",
@@ -25,6 +25,14 @@
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/material" }
+    },
+    "physics": {
+      "description": "Physics from the catalog, by a name of your choice. Exactly one in omsys/v0.1; several come with coupling.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/physics_block" }
     },
     "resources": { "$ref": "#/$defs/resources" }
   },
@@ -274,6 +282,189 @@
       "minProperties": 1,
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/quantity" }
+    },
+    "expression": {
+      "title": "Expression",
+      "description": "A formula in x, y, z (metres) and t (seconds), parsed by omsys and never evaluated as code (ADR 0047). Grammar: numbers, x, y, z, t, pi, the operators + - * / ^, parentheses, and the functions sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expression"],
+      "properties": {
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[0-9A-Za-z_+\\-*/^().\\s]+$"
+        },
+        "unit": {
+          "description": "Unit of the result. Without it, the result is in SI units.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "scalar_field": {
+      "title": "ScalarField",
+      "description": "A constant quantity, or an expression in space and time.",
+      "oneOf": [{ "$ref": "#/$defs/quantity" }, { "$ref": "#/$defs/expression" }]
+    },
+    "physics_block": {
+      "title": "PhysicsBlock",
+      "description": "One physics from the catalog, selected by `type`.",
+      "oneOf": [{ "$ref": "#/$defs/heat_transfer" }]
+    },
+    "heat_transfer": {
+      "title": "HeatTransfer",
+      "description": "Heat conduction in a solid (catalog entry `heat_transfer`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "region", "material"],
+      "properties": {
+        "type": { "const": "heat_transfer" },
+        "region": {
+          "description": "The domain region the physics applies to.",
+          "$ref": "#/$defs/name"
+        },
+        "material": {
+          "description": "Name of a material in `materials`.",
+          "$ref": "#/$defs/name"
+        },
+        "source": {
+          "description": "Volumetric heat source Q. Default 0.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "power_density"
+        },
+        "initial_temperature": {
+          "description": "Initial temperature T0, used by transient runs.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "temperature"
+        },
+        "boundary_conditions": {
+          "description": "Conditions on boundary regions. Boundaries without a condition are insulated.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/heat_transfer_bc" }
+        }
+      },
+      "examples": [
+        {
+          "type": "heat_transfer",
+          "region": "domain",
+          "material": "steel",
+          "source": "1e4 W/m^3",
+          "boundary_conditions": [
+            { "boundary": "xmin", "type": "temperature", "value": "100 degC" },
+            { "boundary": "xmax", "type": "heat_flux", "value": "500 W/m^2" },
+            {
+              "boundary": "ymax",
+              "type": "convection",
+              "coefficient": "10 W/(m^2*K)",
+              "ambient": "20 degC"
+            }
+          ]
+        }
+      ],
+      "x-omsys-catalog": {
+        "name": "heat_transfer",
+        "summary": "Heat conduction in a solid.",
+        "equation": "ρ c_p ∂T/∂t − ∇·(k ∇T) = Q",
+        "assumptions": [
+          "Solid body at rest: no convective transport inside the domain.",
+          "Fourier's law with isotropic conductivity k.",
+          "Material properties constant in time and temperature (omsys/v0.1).",
+          "The time term is present only in transient runs."
+        ],
+        "parameters": [
+          { "name": "source", "symbol": "Q", "dimension": "power_density", "description": "Volumetric heat source; default 0." },
+          { "name": "initial_temperature", "symbol": "T₀", "dimension": "temperature", "description": "Initial temperature; transient runs only." }
+        ],
+        "material_properties": [
+          { "name": "conductivity", "symbol": "k", "dimension": "thermal_conductivity", "required_for": ["steady", "transient"] },
+          { "name": "density", "symbol": "ρ", "dimension": "density", "required_for": ["transient"] },
+          { "name": "specific_heat", "symbol": "c_p", "dimension": "specific_heat_capacity", "required_for": ["transient"] }
+        ],
+        "boundary_conditions": [
+          { "type": "temperature", "condition": "T = value", "description": "Prescribed temperature (Dirichlet)." },
+          { "type": "heat_flux", "condition": "k ∇T·n = value", "description": "Heat flowing into the domain per unit area, n the outward normal (Neumann). Unlisted boundaries are insulated: value 0." },
+          { "type": "convection", "condition": "−k ∇T·n = h (T − T∞)", "description": "Heat exchange with surroundings at T∞ (`ambient`) with coefficient h (`coefficient`) (Robin)." }
+        ],
+        "fields": [
+          { "name": "temperature", "symbol": "T", "dimension": "temperature", "rank": "scalar", "description": "Primary unknown." },
+          { "name": "heat_flux", "symbol": "q", "dimension": "heat_flux", "rank": "vector", "description": "Conductive heat flux, q = −k ∇T." }
+        ],
+        "coupling_fields": ["temperature", "heat_flux"],
+        "character": {
+          "steady": {
+            "linearity": "linear",
+            "symmetric": true,
+            "definiteness": "positive_definite",
+            "type": "elliptic",
+            "notes": "Positive semi-definite and singular when no boundary has a temperature or convection condition."
+          },
+          "transient": {
+            "linearity": "linear",
+            "symmetric": true,
+            "definiteness": "positive_definite",
+            "type": "parabolic"
+          }
+        }
+      }
+    },
+    "heat_transfer_bc": {
+      "title": "HeatTransferBoundaryCondition",
+      "oneOf": [
+        { "$ref": "#/$defs/heat_transfer_temperature" },
+        { "$ref": "#/$defs/heat_transfer_heat_flux" },
+        { "$ref": "#/$defs/heat_transfer_convection" }
+      ]
+    },
+    "heat_transfer_temperature": {
+      "title": "TemperatureCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "value"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "temperature" },
+        "value": {
+          "description": "Prescribed temperature.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "temperature"
+        }
+      }
+    },
+    "heat_transfer_heat_flux": {
+      "title": "HeatFluxCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "value"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "heat_flux" },
+        "value": {
+          "description": "Heat flowing into the domain per unit area.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "heat_flux"
+        }
+      }
+    },
+    "heat_transfer_convection": {
+      "title": "ConvectionCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "coefficient", "ambient"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "convection" },
+        "coefficient": {
+          "description": "Heat transfer coefficient h; a constant.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "heat_transfer_coefficient"
+        },
+        "ambient": {
+          "description": "Ambient temperature T∞.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "temperature"
+        }
+      }
     },
     "resources": {
       "title": "Resources",

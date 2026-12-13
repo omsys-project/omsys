@@ -13,3 +13,11 @@ regions:
   wall:
     dim: edge
     select: { physical_group: wall }
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel

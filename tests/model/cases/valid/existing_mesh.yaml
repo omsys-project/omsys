@@ -14,4 +14,11 @@ regions:
 materials:
   aluminium:
     conductivity: 237
-    reference_temperature: 20 degC
+    density: 2.7 g/cm^3
+physics:
+  body:
+    type: heat_transfer
+    region: insert
+    material: aluminium
+    boundary_conditions:
+      - { boundary: hot_wall, type: temperature, value: 80 degC }

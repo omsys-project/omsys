@@ -1,0 +1,9 @@
+# Physics catalog
+
+<!-- Generated from the omsys/v0.1 schema; do not edit. See ADR 0047. -->
+
+Physics available in case files under `physics.<name>.type` (ADR 0011).
+
+| Entry | Summary |
+|---|---|
+| [`heat_transfer`](heat_transfer.md) | Heat conduction in a solid. |
