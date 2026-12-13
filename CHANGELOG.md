@@ -25,6 +25,8 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Gmsh mesher in its own `gmsh` environment, run through the isolated runner: rectangles, boxes, STEP and `.geo` geometry or an existing mesh; named regions from built-in names, physical groups and `regions` selectors become physical groups in a `.msh` 4.1 file; unknown or wrong-kind region names and mesh problems are reported with codes (ADR 0054).
 - `solver` section in schema `omsys/v0.1`: time stepping (a case with `solver.time` is transient), nonlinear and linear solver settings, and `backend_options` passed through as data with a not-portable warning; transient runs require their initial values and material properties (ADR 0055).
 - Expression parser: formulas are parsed into a typed tree that backends receive with their unit conversion, never evaluated as code; syntax errors, unknown names and functions, overlong formulas and `t` in steady runs are reported with codes and columns (ADR 0056).
+- FEniCSx backend on dolfinx 0.10, in its own `fenicsx` environment: steady and transient heat conduction (implicit Euler, BDF2, Crank-Nicolson) on one or more MPI ranks, with a direct or iterative linear solver, PETSc options passed through, and the temperature written to VTKHDF; verified against exact, manufactured and temporal-order solutions (ADR 0057).
+- Diagnostics carry coded issues from the run, a time step must divide the run into whole steps, and a step that passes its wall time is stopped with every process it started (ADR 0057).
 
 ### Changed
 

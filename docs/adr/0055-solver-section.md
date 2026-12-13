@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Amended by: [0057](0057-fenicsx-backend.md) (the step divides the run)
 - Refines: [0022](0022-solver-settings.md)
 
 ## Context

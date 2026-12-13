@@ -24,7 +24,7 @@ jobs:
         with:
           locked: true
           # gmsh: the mesher's own environment, used by the mesher tests (ADR 0054).
-          environments: default gmsh
+          environments: default gmsh fenicsx
       - name: Lint and format check
         run: pixi run lint
       - name: Type check

@@ -214,7 +214,10 @@ def _execute(
         return run
     run.outcome = backend.run(run.native, resources)
     run.diagnostics = backend.diagnostics(run.native, run.outcome)
+    run.issues += run.diagnostics.issues
     if not run.outcome.succeeded:
+        if any(issue.severity == "error" for issue in run.diagnostics.issues):
+            return run
         run.issues.append(
             Issue(
                 "backend.run_failed",

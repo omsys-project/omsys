@@ -24,6 +24,10 @@ returns this list.
 | `expression.too_complex` | error | An expression is too long or nested too deeply. | Simplify the formula. |
 | `expression.unknown_function` | error | An expression calls a function omsys does not provide. | Use one of the functions in `alternatives`. |
 | `expression.unknown_name` | error | An expression uses a name that is not x, y, z, t or pi. | Use one of the names in `alternatives`; quantities cannot be referenced by name. |
+| `fenicsx.linear_solver_failed` | error | The linear solver stopped without converging. | Use the direct solver, or raise `solver.linear.max_iterations`. |
+| `fenicsx.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
+| `fenicsx.temperature_not_determined` | error | A steady heat conduction run has no temperature or convection condition, so its temperature is not determined. | Add a temperature or convection condition on a boundary. |
+| `fenicsx.unknown_option` | error | `solver.backend_options.fenicsx` holds an option the FEniCSx backend does not have. | Use `petsc_options`, a mapping of PETSc option names to values. |
 | `file.alias_not_allowed` | error | The file uses a YAML alias (`*name`); case files may not, since aliases can expand without bound. | Write the value out in full. |
 | `file.duplicate_key` | error | A key appears twice in the same mapping; YAML would silently keep only the last. | Remove or rename one of the two keys. |
 | `file.invalid_yaml` | error | The file is not valid YAML or JSON. | Fix the syntax at the line given. |
