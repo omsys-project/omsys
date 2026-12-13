@@ -1,0 +1,30 @@
+name: Design proposal
+description: Propose a change to the schema, the physics catalog, the backend contract or another architecture decision.
+labels: ["type: adr"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Changes to the schema, the physics catalog or the backend contract start here and end with a new ADR in `docs/adr/` (ADR 0015).
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: The problem, and which existing ADRs it touches.
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Proposed decision
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    id: consequences
+    attributes:
+      label: Consequences
+      description: Including effects on agents using omsys through the JSON interface or MCP, and on existing case files.

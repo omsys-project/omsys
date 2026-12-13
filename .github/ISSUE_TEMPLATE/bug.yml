@@ -1,0 +1,26 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["type: fix"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: A minimal case file and the exact command. Attach `run.json` if a run was involved.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: omsys version and platform
+      placeholder: "omsys 0.1.0, Linux x86_64, backend fenicsx"
+    validations:
+      required: true

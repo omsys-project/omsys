@@ -1,0 +1,21 @@
+name: Feature request
+description: A new capability or an improvement.
+labels: ["type: feat"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do and what stops you today. Say whether a person or an AI agent is the user.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What you would like omsys to do.
+  - type: textarea
+    id: verification
+    attributes:
+      label: How would we verify it?
+      description: A benchmark, a reference solution or another check that shows it works (ADR 0010).

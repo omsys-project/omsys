@@ -2,7 +2,7 @@
 
 **Status: design stage.** The repository holds the architecture, the decisions behind it, and the project skeleton. No simulation features are implemented yet.
 
-omsys is an open-source orchestrator for engineering simulation. You describe a problem once in a YAML file validated by a published JSON Schema; omsys checks it against what each engine can do, translates it into that engine's own inputs, runs it in an isolated environment, and returns results in neutral formats with a report of what was done. It builds on established engines such as FEniCSx, MFEM, OpenFOAM, PETSc, preCICE and Gmsh rather than writing its own numerical kernels.
+omsys is an open-source simulation tool for AI agents, and an orchestrator for engineering simulation. You describe a problem once in a YAML file validated by a published JSON Schema; omsys checks it against what each engine can do, translates it into that engine's own inputs, runs it in an isolated environment, and returns results in neutral formats with a report of what was done. It builds on established engines such as FEniCSx, MFEM, OpenFOAM, PETSc, preCICE and Gmsh rather than writing its own numerical kernels.
 
 ## Read next
 

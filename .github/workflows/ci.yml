@@ -50,6 +50,11 @@ jobs:
           missing=0
           for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
             author_email=$(git show -s --format='%ae' "$sha")
+            case "$author_email" in
+              *"[bot]@users.noreply.github.com")
+                echo "Skipping bot commit $sha ($author_email)."
+                continue ;;
+            esac
             if ! git show -s --format='%B' "$sha" | grep -i '^Signed-off-by: ' | grep -qF "<${author_email}>"; then
               echo "::error::Commit $sha has no Signed-off-by line matching its author ($author_email)."
               missing=1

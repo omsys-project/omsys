@@ -2,7 +2,7 @@
 
 **Status: design stage.** This repository holds the architecture, the decisions behind it, and the project skeleton (tooling, CI, docs). No simulation features are implemented yet, and nothing is published to PyPI or conda-forge.
 
-omsys is an open-source orchestrator for engineering simulation: one problem description, one CLI and Python API, and many existing engines behind them.
+omsys is an open-source simulation tool for AI agents: an orchestrator for engineering simulation with one problem description, one interface for agents (JSON and MCP) and for people (CLI and Python API), and many existing engines behind them.
 
 You describe a problem once (geometry, mesh, physics, materials, boundary conditions, coupling, solver settings) in a YAML file validated by a published JSON Schema. omsys checks it against what each engine can do, translates it into that engine's own inputs, runs it, and returns results in neutral formats you can open in ParaView. Different physics can be coupled across different engines and methods (FEM, FVM, and later IGA) through preCICE.
 

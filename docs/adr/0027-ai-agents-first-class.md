@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Amended by: [0044](0044-simulator-for-agents.md) (agents are the primary audience; MCP server from M1)
 
 ## Context
 

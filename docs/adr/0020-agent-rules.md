@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Amended by: [0043](0043-agents-md-only.md) (no `CLAUDE.md`; `AGENTS.md` only)
 
 ## Decision
 
