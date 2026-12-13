@@ -10,4 +10,5 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 - [Architecture decision records](adr/README.md): every design decision, with its alternatives and consequences.
 - [Physics catalog](reference/catalog/index.md): the physics a case file can use, generated from the schema.
 - [Error codes](reference/errors.md): every error omsys reports, with how to fix it.
+- [Configuration](reference/configuration.md): the user configuration file and its limits.
 - [Roadmap](roadmap.md): the proposed milestones to the first release.
