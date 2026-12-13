@@ -1,0 +1,128 @@
+# omsys architecture
+
+**Status:** design stage. Decisions are recorded in [docs/adr](adr/); this page is the overview and links to them.
+
+## What omsys is
+
+An orchestrator for engineering simulation ([ADR 0001](adr/0001-orchestrator-over-existing-engines.md)). It owns a solver-neutral problem model, a pipeline, adapters to existing engines, a CLI and Python API, and a verification suite. It does not write numerical kernels: FEniCSx, MFEM, OpenFOAM, PETSc, preCICE, Gmsh and others do the numerics.
+
+The north star is every engineering problem type: field problems (FEM, FVM, IGA, any physics, any coupling), and later dynamic systems (ODE/DAE), algebraic systems and optimisation, each selected by `problem.kind` ([0035](adr/0035-problem-kinds.md)). The first release is a narrow vertical slice of field problems that proves the architecture ([0002](adr/0002-north-star-scope-narrow-first-release.md), [0019](adr/0019-first-release-backends-and-benchmarks.md)).
+
+Guiding principle: **AI formulates; numerical solvers calculate; omsys never reports a number it did not compute** ([0038](adr/0038-natural-language-outside-core.md)).
+
+## A run, end to end
+
+```text
+case.yaml ──► validate (JSON Schema, units → SI) ──► mathematical character
+   │                                                        ▼
+   │                                     capability check per backend (--backend auto ranks them)
+   │                                                        │ reject with clear error,
+   │                                                        │ list backends that can run it
+   ▼
+geometry (STEP / .geo / built-in shapes) ──► Gmsh ──► neutral mesh with named regions
+   ▼
+for each physics participant:
+   adapter.translate(model) ──► native case on disk (inspectable)
+   adapter.run(native case, resources) in an isolated runner, under MPI if asked
+   (coupled runs: generated preCICE config, participants run side by side)
+   adapter.collect() ──► VTKHDF / XDMF results with catalog field names
+   adapter.diagnostics() ──► convergence, residuals, timings, warnings
+   ▼
+post-solve checks ──► run.json (schema version, model hash, backend versions,
+                      environment locks, choices made) ──► report (Markdown/HTML)
+```
+
+## The problem model
+
+- **Problem kind:** `problem.kind` selects `field` (first release), with `dynamic_system`, `algebraic` and `optimisation` reserved ([0035](adr/0035-problem-kinds.md)).
+- **YAML case files** validated by a **published, versioned JSON Schema**, which is the single source of truth. Python classes are generated from it ([0005](adr/0005-yaml-and-json-schema.md)). Every file declares `schema: omsys/vX.Y`.
+- **Physics** come from a versioned **physics catalog** of named modules (`heat_transfer`, `linear_elasticity`, `incompressible_flow`, ...). Raw weak forms are a later, opt-in capability ([0011](adr/0011-physics-catalog.md)). Each entry declares its **mathematical character** (steady/transient, linear/nonlinear, SPD, elliptic/parabolic/hyperbolic), and omsys computes the character of the whole model ([0036](adr/0036-mathematical-characterisation.md)).
+- **Units** are allowed on any quantity and converted centrally to SI with pint. Backends only see SI ([0013](adr/0013-units.md)).
+- **Named regions** carry boundary conditions, materials and coupling interfaces; never node or element IDs ([0014](adr/0014-neutral-formats-and-run-record.md)).
+- **Materials** inline or by `$ref`; constants, tables or expressions ([0023](adr/0023-materials.md)).
+- **Geometry** from files or a few built-in shapes through Gmsh/OpenCASCADE ([0024](adr/0024-geometry.md)).
+- **Solver settings**: a common portable set plus `backend_options.<name>` passed through unchanged and flagged as not portable ([0022](adr/0022-solver-settings.md)).
+- **Coupling** described independently of strategy; resource hints for MPI ([0006](adr/0006-partitioned-coupling-precice.md), [0009](adr/0009-mpi-from-first-release.md)).
+- **Parameters** with `${name}` placeholders, so sweeps and optimisation can be built on top later ([0025](adr/0025-deferred-features.md)).
+
+A sketch of what a case file might look like (illustrative only; the schema is not written yet):
+
+```yaml
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  file: plate.step
+mesh:
+  generator: gmsh
+  size: 2 mm
+materials:
+  steel: { $ref: lib/steel.yaml }
+physics:
+  solid:
+    type: heat_transfer
+    region: plate
+    material: steel
+    boundary_conditions:
+      - { boundary: left,  type: temperature, value: 100 degC }
+      - { boundary: right, type: heat_flux,   value: 0 W/m^2 }
+solver:
+  time: { end: 60 s, step: 0.5 s, scheme: bdf2 }
+resources:
+  ranks: 4
+```
+
+## Code layers
+
+Enforced in CI with import-linter ([0021](adr/0021-layered-architecture.md)):
+
+| Layer | Package | Holds | May import |
+|---|---|---|---|
+| 1 | `omsys.model` | schema-generated classes, physics catalog, units, validation | nothing of omsys |
+| 2 | `omsys.pipeline` | run steps; interfaces for backends, meshers, writers | `omsys.model` |
+| 3 | adapters | backend adapters, Gmsh/meshio tools, result writers | `omsys.model`, `omsys.pipeline` interfaces |
+| 4 | `omsys.cli`, public API | entry points | everything |
+
+Third-party adapters may import only `omsys.model` and the `omsys.pipeline` interfaces.
+
+## Backends
+
+- **Contract:** `capabilities()`, `validate(model)`, `translate(model)`, `run(case, resources)`, `collect()`, `diagnostics()`. All inputs and outputs serializable. Discovered through the `omsys.backends` entry point group ([0016](adr/0016-backend-adapter-contract.md), [0039](adr/0039-run-report-and-diagnostics.md)).
+- **Selection:** `--backend auto` ranks capable backends by explicit, logged rules; linear-solver and time-stepper defaults follow the mathematical character; retrying alternatives after a failure only with `--retry-alternatives` ([0037](adr/0037-automatic-backend-and-solver-selection.md)).
+- **Capability manifests** let the core reject unsupported models before running, and never substitute silently ([0008](adr/0008-capability-manifests-fail-fast.md)).
+- **Isolation:** each backend runs in its own conda environment or container by default; in-process when importable is an optimisation ([0012](adr/0012-isolated-backend-runners.md)).
+- **Coupling:** preCICE, with the configuration generated from the model and defaults overridable under `advanced:` ([0018](adr/0018-generated-precice-config.md)).
+- **First release:** FEniCSx (one pinned dolfinx version per release, [0029](adr/0029-fenicsx-version-pin.md)) and MFEM (FEM), OpenFOAM (FVM), preCICE. MFEM runs single-process through PyMFEM ([0026](adr/0026-mfem-serial-via-pymfem.md)). Gmsh always runs out-of-process ([0033](adr/0033-gmsh-out-of-process.md)). IGA next, likely Nutils or splinepy ([0019](adr/0019-first-release-backends-and-benchmarks.md)).
+
+## AI agents and automation
+
+Agents are first-class users ([0027](adr/0027-ai-agents-first-class.md)): `--json` output with stable error codes on every command; commands listing the catalog, schema and backends; asynchronous jobs (status, logs, cancel); `omsys query` for statistics, probes, integrals and convergence history; automatic post-solve checks (convergence, energy/flux balance); a dry run reporting mesh size and degrees of freedom; and an MCP server (`omsys mcp`) as a thin wrapper over the JSON interface. omsys never calls an LLM itself: agents turn natural language into case files ([0038](adr/0038-natural-language-outside-core.md)). Every run produces a report of formulation, assumptions, choices, convergence and checks ([0039](adr/0039-run-report-and-diagnostics.md)).
+
+Runs are bounded by a user-level `limits` configuration (ranks, wall time, disk, concurrent jobs), enforced by the CLI, API and MCP server. Case files can never execute commands, and `backend_options` are passed as data only ([0028](adr/0028-resource-limits-and-no-command-execution.md)).
+
+## Verification
+
+Every capability a backend claims must pass shared benchmarks: manufactured solutions with convergence rates, and standard benchmarks (NAFEMS LE1, Ghia lid-driven cavity, preCICE flow over a heated plate). Results are compared across backends as well as against references. Pass/fail rules live with each benchmark: convergence rate within ±0.1 for manufactured solutions, cited tolerances for published benchmarks, and per-backend regression checks ([0010](adr/0010-verification-suite-gates-adapters.md), [0032](adr/0032-benchmark-tolerances.md)).
+
+CI runs on GitHub Actions: fast Linux checks and small benchmarks on every pull request; full benchmarks, the coupled case, macOS and new engine versions nightly ([0031](adr/0031-ci.md)).
+
+## Distribution, licensing, governance
+
+- conda-forge first, the pure-Python core also on PyPI, one container image per backend, pixi for development and lockfiles ([0017](adr/0017-distribution.md)).
+- Apache-2.0 core; adapters as separate packages under engine-compatible licenses; GPL engines (OpenFOAM, Gmsh, DUNE) out-of-process; DCO sign-off ([0003](adr/0003-license-apache-2-and-dco.md)).
+- Founder as final decision-maker until there are other regular maintainers; schema, catalog and contract changes through written proposals and new ADRs ([0015](adr/0015-name-hosting-governance.md)).
+- Platforms: Linux main; macOS (Apple Silicon) supported, OpenFOAM via container; Windows only through WSL2 or containers ([0030](adr/0030-supported-platforms.md)).
+- Tooling: Python ≥ 3.11, ruff, mypy --strict on the inner layers, pytest, datamodel-code-generator, pre-commit, MkDocs Material ([0034](adr/0034-development-tooling.md)).
+- AI agents follow [AGENTS.md](../AGENTS.md), starting with no agent attribution anywhere ([0020](adr/0020-agent-rules.md)).
+
+## Out of scope
+
+Not in the core project at all: a web frontend, a database server, Kubernetes/Prometheus-style platform services, a design-codes library. A web interface or hosted service can be a separate project on the API and MCP server ([0040](adr/0040-out-of-scope-platform-services.md)).
+
+Not in the first release:
+
+CAD modelling, any GUI, a geometry DSL beyond basic shapes, a bundled material database, hyperelastic and plastic materials, raw weak forms, monolithic coupling, IGA, parameter sweeps, optimisation, UQ, checkpoint/restart, scheduler integrations, parallel MFEM, rendered result images, runtime estimates, PDF reports, problem kinds other than `field`. Optimisation and UQ come after the first release, on OpenMDAO and OpenTURNS.
+
+## Open questions
+
+All open questions from the design interview were decided on 2026-12-13 (ADRs 0026, 0029–0034). The trademark search for "omsys" is a pre-publication task, not a design decision.

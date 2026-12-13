@@ -1,0 +1,49 @@
+# Architecture Decision Records
+
+Each file records one decision: its context, the decision, the alternatives rejected, and the consequences.
+A decision is changed by writing a new ADR that supersedes the old one, never by editing an accepted ADR's decision.
+
+Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded by NNNN`.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-orchestrator-over-existing-engines.md) | Orchestrator over existing engines | Accepted |
+| [0002](0002-north-star-scope-narrow-first-release.md) | North-star scope, narrow first release | Accepted |
+| [0003](0003-license-apache-2-and-dco.md) | Apache-2.0 core, engine-compatible adapters, DCO | Accepted |
+| [0004](0004-python-core.md) | Python core | Accepted |
+| [0005](0005-yaml-and-json-schema.md) | YAML case files validated by a published JSON Schema | Accepted |
+| [0006](0006-partitioned-coupling-precice.md) | Partitioned coupling through preCICE first | Accepted |
+| [0007](0007-pre-and-post-processing-scope.md) | Meshing and post-processing in scope; CAD and GUI out | Accepted |
+| [0008](0008-capability-manifests-fail-fast.md) | Capability manifests; reject unsupported models up front | Accepted |
+| [0009](0009-mpi-from-first-release.md) | MPI launching and resource hints from the first release | Accepted |
+| [0010](0010-verification-suite-gates-adapters.md) | Shared verification suite gates every adapter | Accepted |
+| [0011](0011-physics-catalog.md) | Named physics catalog first, raw weak forms later | Accepted |
+| [0012](0012-isolated-backend-runners.md) | Isolated backend runners by default | Accepted |
+| [0013](0013-units.md) | Units in the schema, converted centrally to SI | Accepted |
+| [0014](0014-neutral-formats-and-run-record.md) | Neutral mesh/result formats, named regions, run record | Accepted |
+| [0015](0015-name-hosting-governance.md) | Name, hosting and governance | Accepted |
+| [0016](0016-backend-adapter-contract.md) | Five-step backend adapter contract and plugin discovery | Accepted |
+| [0017](0017-distribution.md) | conda-forge first, pip core, per-backend containers | Accepted |
+| [0018](0018-generated-precice-config.md) | Generate the preCICE configuration from the model | Accepted |
+| [0019](0019-first-release-backends-and-benchmarks.md) | First-release backends and benchmarks | Accepted |
+| [0020](0020-agent-rules.md) | Rules for AI agents, including no attribution | Accepted |
+| [0021](0021-layered-architecture.md) | Four-layer architecture enforced in CI | Accepted |
+| [0022](0022-solver-settings.md) | Common solver settings plus per-backend options | Accepted |
+| [0023](0023-materials.md) | Materials inline or by reference | Accepted |
+| [0024](0024-geometry.md) | Geometry from files or a few built-in shapes | Accepted |
+| [0025](0025-deferred-features.md) | Sweeps, optimisation, UQ and restart deferred | Accepted |
+| [0026](0026-mfem-serial-via-pymfem.md) | MFEM backend single-process through PyMFEM for the first release | Accepted |
+| [0027](0027-ai-agents-first-class.md) | AI agents as first-class users | Accepted |
+| [0028](0028-resource-limits-and-no-command-execution.md) | Resource limits; case files cannot run commands | Accepted |
+| [0029](0029-fenicsx-version-pin.md) | One pinned FEniCSx version per release | Accepted |
+| [0030](0030-supported-platforms.md) | Supported platforms | Accepted |
+| [0031](0031-ci.md) | CI on GitHub Actions in two tiers | Accepted |
+| [0032](0032-benchmark-tolerances.md) | Benchmark pass/fail rules | Accepted |
+| [0033](0033-gmsh-out-of-process.md) | Gmsh always out-of-process | Accepted |
+| [0034](0034-development-tooling.md) | Development tooling | Accepted |
+| [0035](0035-problem-kinds.md) | Every problem type as the long-term goal; field problems first | Accepted |
+| [0036](0036-mathematical-characterisation.md) | Mathematical characterisation of each problem | Accepted |
+| [0037](0037-automatic-backend-and-solver-selection.md) | Automatic backend and solver defaults; recovery only on request | Accepted |
+| [0038](0038-natural-language-outside-core.md) | Natural-language input stays outside the core | Accepted |
+| [0039](0039-run-report-and-diagnostics.md) | A generated report for every run; diagnostics as a sixth adapter step | Accepted |
+| [0040](0040-out-of-scope-platform-services.md) | No web app, database or cluster platform in the core | Accepted |
