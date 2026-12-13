@@ -32,6 +32,11 @@ returns this list.
 | `material.missing_property` | error | A material lacks a property its physics needs. | Add the property named in `expected` to the material. |
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
+| `mesh.empty_selection` | error | A region's box or plane selects nothing in the geometry. | Check the coordinates against the geometry. |
+| `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction. | Swap or correct the coordinates. |
+| `mesh.file_not_found` | error | A geometry or mesh file named in the case does not exist. | Give the path relative to the case file. |
+| `mesh.no_domain` | error | The geometry has no surface or volume to mesh. | Check that the geometry file holds a 2D or 3D body. |
+| `mesh.unknown_tag` | error | A region names entity tags the geometry does not have. | Use tags from `alternatives`; the Gmsh GUI shows them. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
 | `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |

@@ -23,6 +23,8 @@ jobs:
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           locked: true
+          # gmsh: the mesher's own environment, used by the mesher tests (ADR 0054).
+          environments: default gmsh
       - name: Lint and format check
         run: pixi run lint
       - name: Type check

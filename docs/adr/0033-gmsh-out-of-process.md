@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0054](0054-gmsh-mesher.md) (its own environment, named regions as physical groups)
 - Refines: [0003](0003-license-apache-2-and-dco.md), [0007](0007-pre-and-post-processing-scope.md)
 
 ## Decision

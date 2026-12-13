@@ -72,6 +72,11 @@ warn_unused_configs = true
 # `strict` is a global-only option (setting it in an override enables it
 # everywhere), so the strict flags are listed per module instead.
 [[tool.mypy.overrides]]
+# Gmsh ships no type information; it is imported only in its own environment.
+module = ["gmsh"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["omsys.model", "omsys.model.*", "omsys.pipeline", "omsys.pipeline.*"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
@@ -96,6 +101,7 @@ addopts = ["-ra", "--strict-markers"]
 
 [tool.importlinter]
 root_package = "omsys"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Four layers: each layer imports only the layers inside it"
@@ -112,6 +118,15 @@ name = "Adapters use only the public pipeline interfaces"
 type = "forbidden"
 source_modules = ["omsys.adapters"]
 forbidden_modules = ["omsys.pipeline.internal"]
+
+[[tool.importlinter.contracts]]
+# Gmsh is GPL with a linking exception: it runs only in its own environment,
+# imported inside the Gmsh adapter's methods (ADR 0033, ADR 0054).
+name = "Only the Gmsh adapter imports gmsh"
+type = "forbidden"
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli"]
+forbidden_modules = ["gmsh"]
+allow_indirect_imports = true
 
 # --- datamodel-code-generator (ADR 0005, ADR 0048) --------------------------
 # Generates src/omsys/model/generated/omsys_v0_1.py from the schema with

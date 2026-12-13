@@ -33,7 +33,7 @@ def handle(request: StepRequest) -> StepResponse:
     """Run the requested step and wrap its result or exception."""
     try:
         backend = load_backend(request.backend)
-        arguments = decode_arguments(request.step, request.arguments)
+        arguments = decode_arguments(request.step, request.arguments, request.role)
         result = getattr(backend, request.step)(**arguments)
         if not isinstance(result, Message):
             raise TypeError(f"step {request.step!r} returned {type(result).__name__}")

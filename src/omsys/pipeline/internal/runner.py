@@ -16,9 +16,9 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 
 from omsys.model.errors import Issue
 from omsys.pipeline.interfaces import (
@@ -27,6 +27,8 @@ from omsys.pipeline.interfaces import (
     Diagnostics,
     Manifest,
     Mesh,
+    MesherManifest,
+    MeshOutcome,
     Message,
     NativeCase,
     Resources,
@@ -34,6 +36,8 @@ from omsys.pipeline.interfaces import (
     RunOutcome,
     SICase,
 )
+
+Role = Literal["backend", "mesher"]
 
 STEP_RESULTS: dict[ContractStep, type[Message]] = {
     "capabilities": Manifest,
@@ -43,7 +47,7 @@ STEP_RESULTS: dict[ContractStep, type[Message]] = {
     "collect": Results,
     "diagnostics": Diagnostics,
 }
-"""The message type each step returns."""
+"""The message type each backend step returns."""
 
 STEP_ARGUMENTS: dict[ContractStep, dict[str, type[Message] | type[Path]]] = {
     "capabilities": {},
@@ -53,16 +57,41 @@ STEP_ARGUMENTS: dict[ContractStep, dict[str, type[Message] | type[Path]]] = {
     "collect": {"native": NativeCase, "outcome": RunOutcome},
     "diagnostics": {"native": NativeCase, "outcome": RunOutcome},
 }
-"""The arguments of each step, by name, and their types."""
+"""The arguments of each backend step, by name, and their types."""
+
+MESHER_STEP_RESULTS: dict[str, type[Message]] = {
+    "capabilities": MesherManifest,
+    "mesh": MeshOutcome,
+}
+MESHER_STEP_ARGUMENTS: dict[str, dict[str, type[Message] | type[Path]]] = {
+    "capabilities": {},
+    "mesh": {"case": SICase, "directory": Path},
+}
+
+_RESULTS: dict[Role, Mapping[str, type[Message]]] = {
+    "backend": cast(Mapping[str, type[Message]], STEP_RESULTS),
+    "mesher": MESHER_STEP_RESULTS,
+}
+_ARGUMENTS: dict[Role, Mapping[str, dict[str, type[Message] | type[Path]]]] = {
+    "backend": cast(Mapping[str, dict[str, type[Message] | type[Path]]], STEP_ARGUMENTS),
+    "mesher": MESHER_STEP_ARGUMENTS,
+}
 
 
 class StepRequest(Message):
     """What the worker is asked to do."""
 
     backend: str = Field(pattern=r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
-    """The backend's factory, ``module:attribute``, as in an entry point."""
-    step: ContractStep
+    """The factory of the backend or mesher, ``module:attribute``, as in an entry point."""
+    role: Role = "backend"
+    step: str
     arguments: dict[str, JsonValue]
+
+    @model_validator(mode="after")
+    def _known_step(self) -> StepRequest:
+        if self.step not in _ARGUMENTS[self.role]:
+            raise ValueError(f"a {self.role} has no step {self.step!r}")
+        return self
 
 
 class StepError(Message):
@@ -98,7 +127,7 @@ class Environment:
 class StepRecord:
     """One step as it ran: for the run record and for debugging."""
 
-    step: ContractStep
+    step: str
     directory: Path
     exit_code: int | None
     """None when the step was stopped for running too long."""
@@ -120,9 +149,11 @@ class StepFailed(Exception):
         self.record = record
 
 
-def encode_arguments(step: ContractStep, arguments: Mapping[str, Any]) -> dict[str, JsonValue]:
+def encode_arguments(
+    step: str, arguments: Mapping[str, Any], role: Role = "backend"
+) -> dict[str, JsonValue]:
     """Write a step's arguments as JSON values."""
-    expected = STEP_ARGUMENTS[step]
+    expected = _ARGUMENTS[role][step]
     if set(arguments) != set(expected):
         raise TypeError(f"step {step!r} takes {sorted(expected)}, got {sorted(arguments)}")
     encoded: dict[str, JsonValue] = {}
@@ -134,10 +165,12 @@ def encode_arguments(step: ContractStep, arguments: Mapping[str, Any]) -> dict[s
     return encoded
 
 
-def decode_arguments(step: ContractStep, arguments: Mapping[str, JsonValue]) -> dict[str, Any]:
+def decode_arguments(
+    step: str, arguments: Mapping[str, JsonValue], role: Role = "backend"
+) -> dict[str, Any]:
     """Read a step's arguments back from JSON values, validating them."""
     decoded: dict[str, Any] = {}
-    for name, kind in STEP_ARGUMENTS[step].items():
+    for name, kind in _ARGUMENTS[role][step].items():
         value = arguments[name]
         if kind is Path:
             if not isinstance(value, str):
@@ -160,16 +193,20 @@ class SubprocessRunner:
     def run_step(
         self,
         backend: str,
-        step: ContractStep,
+        step: str,
         arguments: Mapping[str, Any],
         *,
         timeout: float | None = None,
+        role: Role = "backend",
     ) -> Message:
-        """Run one step of ``backend`` and return its result."""
+        """Run one step of ``backend`` (a backend or mesher factory) and return its result."""
         directory = self.workdir / f"{len(self.records) + 1:02d}-{step}"
         directory.mkdir(parents=True, exist_ok=False)
         request = StepRequest(
-            backend=backend, step=step, arguments=encode_arguments(step, arguments)
+            backend=backend,
+            role=role,
+            step=step,
+            arguments=encode_arguments(step, arguments, role),
         )
         (directory / "request.json").write_text(request.to_json(), encoding="utf-8")
         command = [
@@ -197,9 +234,9 @@ class SubprocessRunner:
                 exit_code = None
         record = StepRecord(step, directory, exit_code, time.monotonic() - start)
         self.records.append(record)
-        return self._read_response(record, timeout)
+        return self._read_response(record, timeout, role)
 
-    def _read_response(self, record: StepRecord, timeout: float | None) -> Message:
+    def _read_response(self, record: StepRecord, timeout: float | None, role: Role) -> Message:
         where = f"step {record.step!r} in environment {self.environment.name!r}"
         if record.exit_code is None:
             raise StepFailed(
@@ -236,7 +273,7 @@ class SubprocessRunner:
                 ),
                 record,
             )
-        return STEP_RESULTS[record.step].from_json_value(response.result)
+        return _RESULTS[role][record.step].from_json_value(response.result)
 
 
 class RemoteBackend:
@@ -283,4 +320,34 @@ class RemoteBackend:
     def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
         """Run ``diagnostics`` in the backend's environment."""
         result: Diagnostics = self._step("diagnostics", native=native, outcome=outcome)
+        return result
+
+
+class RemoteMesher:
+    """A mesher whose steps run through a runner, in another process (ADR 0054)."""
+
+    def __init__(
+        self, mesher: str, runner: SubprocessRunner, *, timeout: float | None = None
+    ) -> None:
+        """Run the mesher made by the factory ``mesher`` (``module:attribute``)."""
+        self.mesher = mesher
+        self.runner = runner
+        self.timeout = timeout
+
+    def capabilities(self) -> MesherManifest:
+        """Run ``capabilities`` in the mesher's environment."""
+        result = self.runner.run_step(self.mesher, "capabilities", {}, role="mesher")
+        assert isinstance(result, MesherManifest)
+        return result
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        """Run ``mesh`` in the mesher's environment."""
+        result = self.runner.run_step(
+            self.mesher,
+            "mesh",
+            {"case": case, "directory": directory},
+            timeout=self.timeout,
+            role="mesher",
+        )
+        assert isinstance(result, MeshOutcome)
         return result
