@@ -10,3 +10,5 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Project skeleton: the four code layers, pixi environment, ruff, mypy, pytest, import-linter layer contracts, pre-commit hooks.
 - CI on every pull request, with a DCO sign-off check; documentation site build.
 - Tag-driven release workflow publishing to PyPI through Trusted Publishing.
+- Code of conduct, security policy, issue and pull request templates, Dependabot for GitHub Actions.
+- ADR 0043 (AGENTS.md only) and ADR 0044 (omsys is the simulation tool for AI agents); milestone plan M0–M6.

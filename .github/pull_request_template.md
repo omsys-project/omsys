@@ -1,0 +1,12 @@
+## What and why
+
+<!-- One or two sentences. The PR title becomes the commit title on main. -->
+
+## Checklist
+
+- [ ] Commits are signed off (`git commit -s`)
+- [ ] `pixi run check` passes locally
+- [ ] User-visible change? A line is added under **Unreleased** in `CHANGELOG.md`
+- [ ] Schema, physics catalog or backend contract changed? A new ADR is included
+- [ ] New capability? Its verification benchmark is included
+- [ ] Agent-facing behaviour (JSON output, error codes, MCP tools) changed? It is documented and tested

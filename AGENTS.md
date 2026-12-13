@@ -23,6 +23,7 @@ omsys never reports a number it did not compute. Agents may write and fix case f
 - Backend adapters import only the public surface: `omsys.model` and the interfaces in `omsys.pipeline`. Never core internals.
 - The published JSON Schema is the source of truth for the problem model ([ADR 0005](docs/adr/0005-yaml-and-json-schema.md)). Never hand-edit generated code.
 - Any change to the schema, the physics catalog or the backend contract needs a written proposal, a new ADR and, where needed, a schema version bump.
+- Every capability must be reachable through `--json` and the MCP server, with stable error codes, and tested that way ([ADR 0044](docs/adr/0044-simulator-for-agents.md)).
 - Every new capability lands with its verification benchmark ([ADR 0010](docs/adr/0010-verification-suite-gates-adapters.md)).
 - Never substitute or approximate silently: unsupported model features are errors ([ADR 0008](docs/adr/0008-capability-manifests-fail-fast.md)).
 - Backends receive SI values only; units are converted in the core ([ADR 0013](docs/adr/0013-units.md)).

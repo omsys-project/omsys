@@ -26,4 +26,5 @@ nav:
   - Home: index.md
   - Architecture: architecture.md
   - Roadmap: roadmap.md
+  - Planning: planning/milestones.md
   - Decisions: adr/README.md
