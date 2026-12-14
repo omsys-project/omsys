@@ -2,59 +2,650 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omsys-project.github.io/omsys/schemas/output-v1.schema.json",
   "title": "OmsysOutput",
-  "description": "The JSON written by every `omsys` command run with `--json` (ADR 0050). `result` depends on the command; `issues` lists problems found, each with a stable code.",
+  "description": "The JSON written by every `omsys` command run with `--json` (ADR 0050, ADR 0060). `result` depends on the command and is null when the command could not produce one; `issues` lists problems found, each with a stable code. `command` is `omsys` when the command line itself is not valid.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["output", "omsys", "command", "ok", "result", "issues"],
+  "required": [
+    "output",
+    "omsys",
+    "command",
+    "ok",
+    "result",
+    "issues"
+  ],
   "properties": {
-    "output": { "const": "omsys-output/v1" },
-    "omsys": { "description": "omsys version.", "type": "string" },
-    "command": { "type": "string" },
-    "ok": { "description": "False when any issue is an error.", "type": "boolean" },
-    "result": {},
-    "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } }
+    "output": {
+      "const": "omsys-output/v1"
+    },
+    "omsys": {
+      "description": "omsys version.",
+      "type": "string"
+    },
+    "command": {
+      "enum": [
+        "omsys",
+        "errors",
+        "schema",
+        "catalog",
+        "backends",
+        "check",
+        "run",
+        "report"
+      ]
+    },
+    "ok": {
+      "description": "False when any issue is an error.",
+      "type": "boolean"
+    },
+    "result": {
+      "description": "The command's result; its form is given per command below."
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    }
   },
   "allOf": [
     {
-      "if": { "properties": { "command": { "const": "errors" } } },
-      "then": { "properties": { "result": { "$ref": "#/$defs/errors_result" } } }
+      "if": {
+        "properties": {
+          "command": {
+            "const": "omsys"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "errors"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "$ref": "#/$defs/errors_result"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "schema"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/schema_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "catalog"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/catalog_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "backends"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/backends_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "check"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/check_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "run"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/run_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "report"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/report_result"
+              }
+            ]
+          }
+        }
+      }
     }
   ],
   "$defs": {
     "issue": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["code", "severity", "pointer", "message"],
+      "required": [
+        "code",
+        "severity",
+        "pointer",
+        "message"
+      ],
       "properties": {
-        "code": { "type": "string", "pattern": "^[a-z]+(_[a-z]+)*\\.[a-z]+(_[a-z]+)*$" },
-        "severity": { "enum": ["error", "warning"] },
-        "pointer": { "description": "JSON pointer into the case file.", "type": "string" },
-        "message": { "description": "For people; not stable.", "type": "string" },
-        "expected": { "type": "string" },
-        "found": { "type": "string" },
-        "alternatives": { "type": "array", "items": { "type": "string" } },
-        "fix": { "type": "string" },
-        "line": { "type": "integer", "minimum": 1 }
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z]+(_[a-z]+)*\\.[a-z]+(_[a-z]+)*$"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "pointer": {
+          "description": "JSON pointer into the case file.",
+          "type": "string"
+        },
+        "message": {
+          "description": "For people; not stable.",
+          "type": "string"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "found": {
+          "type": "string"
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fix": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "errors_result": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["codes"],
+      "required": [
+        "codes"
+      ],
       "properties": {
         "codes": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["code", "severity", "summary", "fix"],
+            "required": [
+              "code",
+              "severity",
+              "summary",
+              "fix"
+            ],
             "properties": {
-              "code": { "type": "string" },
-              "severity": { "enum": ["error", "warning"] },
-              "summary": { "type": "string" },
-              "fix": { "type": "string" }
+              "code": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning"
+                ]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "fix": {
+                "type": "string"
+              }
             }
           }
+        }
+      }
+    },
+    "schema_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "id",
+        "schema"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "case",
+            "run",
+            "output"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "format": "uri"
+        },
+        "schema": {
+          "description": "The schema document itself.",
+          "type": "object"
+        }
+      }
+    },
+    "catalog_result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entries"
+          ],
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "summary"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "entry",
+            "examples",
+            "documentation"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "entry": {
+              "description": "The catalog entry: equation, assumptions, parameters, material properties, boundary conditions, fields and character.",
+              "type": "object"
+            },
+            "examples": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "documentation": {
+              "description": "The entry's documentation page, as Markdown.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "backends_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backends",
+        "meshers"
+      ],
+      "properties": {
+        "backends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "environment",
+              "available",
+              "manifest"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "environment": {
+                "type": "string"
+              },
+              "available": {
+                "type": "boolean"
+              },
+              "manifest": {
+                "description": "The backend's capability manifest (ADR 0008); null when its environment could not be started.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "meshers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "environment",
+              "available",
+              "manifest"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "environment": {
+                "type": "string"
+              },
+              "available": {
+                "type": "boolean"
+              },
+              "manifest": {
+                "description": "The mesher's manifest; null when its environment could not be started.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "check_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "valid",
+        "schema",
+        "analysis",
+        "case_hash",
+        "physics",
+        "values",
+        "backend"
+      ],
+      "properties": {
+        "case": {
+          "description": "The case file as given.",
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "schema": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "analysis": {
+          "enum": [
+            "steady",
+            "transient",
+            null
+          ]
+        },
+        "case_hash": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "physics": {
+          "description": "Each physics block's catalog entry, by block name.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pointer",
+              "dimension",
+              "as_written",
+              "si",
+              "si_unit"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string"
+              },
+              "dimension": {
+                "type": "string"
+              },
+              "as_written": {},
+              "si": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "si_unit": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "backend": {
+          "description": "The backend checked against, when one was named.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "accepted"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "accepted": {
+                  "type": "boolean"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "run_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "directory",
+        "record",
+        "report"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "invalid",
+            "refused",
+            "failed",
+            "succeeded"
+          ]
+        },
+        "directory": {
+          "description": "The run directory, as an absolute path.",
+          "type": "string"
+        },
+        "record": {
+          "description": "The run record, relative to the run directory; it follows `omsys schema run`.",
+          "const": "run.json"
+        },
+        "report": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "markdown",
+                "html"
+              ],
+              "properties": {
+                "markdown": {
+                  "const": "report.md"
+                },
+                "html": {
+                  "const": "report.html"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "report_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "directory",
+        "markdown",
+        "html"
+      ],
+      "properties": {
+        "directory": {
+          "description": "The run directory, as an absolute path.",
+          "type": "string"
+        },
+        "markdown": {
+          "const": "report.md"
+        },
+        "html": {
+          "const": "report.html"
         }
       }
     }

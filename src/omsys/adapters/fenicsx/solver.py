@@ -246,6 +246,9 @@ class Solver:
     ) -> LinearProblem:
         """Make a linear problem with the chosen solver and its PETSc options."""
         a, L = ufl.system(form)
+        if L.empty():  # no source and no flux: dolfinx needs a right-hand side all the same
+            zero = fem.Constant(self.mesh, np.float64(0.0))
+            L = zero * ufl.TestFunction(self.V) * ufl.dx(domain=self.mesh)
         return LinearProblem(
             a,
             L,
