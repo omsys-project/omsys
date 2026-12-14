@@ -18,6 +18,7 @@ from jsonschema import Draft202012Validator, ValidationError
 from omsys.model.case_text import CaseTextError, parse_case_text
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import Issue
+from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression, variables_of
 from omsys.model.schema import SCHEMA_VERSIONS, load_schema
 from omsys.model.units import ConvertedValue, case_to_si
 
@@ -50,6 +51,8 @@ class ValidationResult:
     si: Any = None
     """The case converted to SI, when it has no errors."""
     conversions: list[ConvertedValue] = field(default_factory=list)
+    expressions: dict[str, ExpressionNode] = field(default_factory=dict)
+    """The parsed tree of each expression, by the JSON pointer of the expression."""
 
     @property
     def ok(self) -> bool:
@@ -105,9 +108,9 @@ def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
             )
         result.conversions = units.conversions
         if units.ok:
-            time_issues = _time_issues(units.data)
-            issues += time_issues
-            if not time_issues:
+            later = _time_issues(units.data) + _expression_issues(data, units.conversions, result)
+            issues += later
+            if not _has_errors(later):
                 result.si = units.data
     result.issues = sorted(issues, key=lambda i: (i.severity != "error", i.pointer, i.code))
     return result
@@ -625,6 +628,45 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
 def analysis_of(data: dict[str, Any]) -> Literal["steady", "transient"]:
     """Return whether a schema-valid case is a steady or a transient run (ADR 0055)."""
     return "transient" if "time" in data.get("solver", {}) else "steady"
+
+
+def _expression_issues(
+    data: dict[str, Any], conversions: list[ConvertedValue], result: ValidationResult
+) -> list[Issue]:
+    """Parse every expression; keep the trees in ``result.expressions`` (ADR 0056)."""
+    issues: list[Issue] = []
+    steady = analysis_of(data) == "steady"
+    for conversion in conversions:
+        if conversion.si_value is not None:
+            continue
+        pointer = conversion.pointer + "/expression"
+        formula = conversion.original["expression"]
+        try:
+            tree = parse_expression(formula)
+        except ExpressionError as err:
+            issues.append(
+                Issue(
+                    err.code,
+                    pointer,
+                    f"{err.message} at column {err.column} of {formula!r}",
+                    found=err.found,
+                    alternatives=err.alternatives,
+                )
+            )
+            continue
+        if steady and "t" in variables_of(tree):
+            issues.append(
+                Issue(
+                    "expression.time_in_steady_run",
+                    pointer,
+                    f"{formula!r} uses the time t, but the run is steady",
+                    found="t",
+                    fix="add `solver.time` for a transient run, or remove t",
+                )
+            )
+            continue
+        result.expressions[conversion.pointer] = tree
+    return issues
 
 
 def _time_issues(si: dict[str, Any]) -> list[Issue]:

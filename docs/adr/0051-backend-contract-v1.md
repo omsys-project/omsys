@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Amends: [0016](0016-backend-adapter-contract.md), [0049](0049-unit-conversion-rules.md)
+- Amended by: [0056](0056-expression-parser-and-tree.md) (expression entries carry the formula and tree)
 
 ## Context
 
