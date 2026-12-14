@@ -441,7 +441,9 @@
             "additionalProperties": false,
             "required": [
               "name",
-              "environment"
+              "environment",
+              "available",
+              "manifest"
             ],
             "properties": {
               "name": {
@@ -449,6 +451,16 @@
               },
               "environment": {
                 "type": "string"
+              },
+              "available": {
+                "type": "boolean"
+              },
+              "manifest": {
+                "description": "The mesher's manifest; null when its environment could not be started.",
+                "type": [
+                  "object",
+                  "null"
+                ]
               }
             }
           }
@@ -584,7 +596,7 @@
           ]
         },
         "directory": {
-          "description": "The run directory.",
+          "description": "The run directory, as an absolute path.",
           "type": "string"
         },
         "record": {
@@ -626,6 +638,7 @@
       ],
       "properties": {
         "directory": {
+          "description": "The run directory, as an absolute path.",
           "type": "string"
         },
         "markdown": {

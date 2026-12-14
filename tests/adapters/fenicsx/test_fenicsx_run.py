@@ -25,20 +25,33 @@ GMSH = Environment("gmsh", python=tuple(gmsh_environment_python()))
 VTK_PYTHON = ROOT / ".pixi" / "envs" / "vtk" / "bin" / "python"
 
 
-def _available(python: list[str], module: str) -> bool:
-    completed = subprocess.run(
-        [*python, "-c", f"import {module}"], capture_output=True, check=False
+def _import_error(python: list[str], module: str) -> str | None:
+    """Return why ``module`` cannot be imported with ``python``, or None when it can."""
+    try:
+        completed = subprocess.run(
+            [*python, "-c", f"import {module}"], capture_output=True, check=False, text=True
+        )
+    except OSError as err:
+        return f"{python[0]}: {err}"
+    if completed.returncode == 0:
+        return None
+    return f"import {module} with {python[0]} exited {completed.returncode}: {completed.stderr}"
+
+
+_MISSING = [
+    error
+    for error in (
+        _import_error(list(FENICSX.python), "dolfinx"),
+        _import_error(list(GMSH.python), "gmsh"),
+        _import_error([str(VTK_PYTHON)], "vtkmodules"),
     )
-    return completed.returncode == 0
-
-
-if not (
-    _available(list(FENICSX.python), "dolfinx")
-    and _available(list(GMSH.python), "gmsh")
-    and _available([str(VTK_PYTHON)], "vtkmodules")
-):
+    if error is not None
+]
+if _MISSING:
     if os.environ.get("CI"):
-        raise RuntimeError("the fenicsx, gmsh and vtk environments are required in CI")
+        raise RuntimeError(
+            "the fenicsx, gmsh and vtk environments are required in CI:\n" + "\n".join(_MISSING)
+        )
     pytest.skip("the fenicsx, gmsh or vtk environment is not installed", allow_module_level=True)
 
 
@@ -208,8 +221,46 @@ def test_cli_runs_a_case_with_fenicsx(
     code, document = call("run", "case.yaml", "--backend", "fenicsx")
     assert code == 0, document["issues"]
     result = document["result"]
-    directory = tmp_path / result["directory"]
+    directory = Path(result["directory"])
+    assert directory.is_absolute()
     record = json.loads((directory / result["record"]).read_text("utf-8"))
     assert record["status"] == result["status"] == "succeeded"
     assert (directory / result["report"]["markdown"]).is_file()
     assert (directory / result["report"]["html"]).is_file()
+
+
+VALID = ROOT / "tests" / "model" / "cases" / "valid"
+SWEEP = {
+    # Each valid example case, run for real: a result, or a coded refusal or failure,
+    # never an engine crash.
+    "expression_forms.yaml": ("succeeded", []),
+    "manufactured_solution.yaml": ("succeeded", []),
+    "transient_plate.yaml": ("succeeded", ["backend.setting_not_used"]),
+    "unit_square.yaml": ("succeeded", []),
+    "minimal.json": ("refused", ["backend.not_well_posed"]),
+    "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),
+    "existing_mesh.yaml": ("failed", ["mesh.file_not_found"]),
+    "plate_step.yaml": ("failed", ["mesh.file_not_found"]),
+    "unit_cube_with_regions.yaml": (
+        "failed",
+        ["mesh.empty_selection", "mesh.empty_selection", "reference.unknown_region"],
+    ),
+}
+
+
+def test_sweep_covers_every_valid_case() -> None:
+    assert sorted(SWEEP) == sorted(p.name for p in VALID.iterdir())
+
+
+@pytest.mark.parametrize("name", sorted(SWEEP))
+def test_valid_case_runs_or_is_refused_with_codes(name: str, tmp_path: Path) -> None:
+    case = tmp_path / name
+    case.write_bytes((VALID / name).read_bytes())
+    result = run_case(
+        case,
+        tmp_path / "run",
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=Component(FENICSX_BACKEND, FENICSX),
+    )
+    status, codes = SWEEP[name]
+    assert (result.record["status"], [i.code for i in result.issues]) == (status, codes)

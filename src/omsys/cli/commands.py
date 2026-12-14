@@ -30,7 +30,12 @@ from omsys.pipeline.internal.run import (
     run_record_schema,
     write_run_report,
 )
-from omsys.pipeline.internal.runner import RemoteBackend, StepFailed, SubprocessRunner
+from omsys.pipeline.internal.runner import (
+    RemoteBackend,
+    RemoteMesher,
+    StepFailed,
+    SubprocessRunner,
+)
 from omsys.pipeline.internal.steps import analysis_of, preflight
 
 from . import components
@@ -127,8 +132,23 @@ def backends() -> Outcome:
             issues.append(_unavailable(name, err, "warning"))
         listed.append(entry)
     mesher = components.mesher()
-    meshers = [{"name": "gmsh", "environment": mesher.environment.name}]
-    return Outcome({"backends": listed, "meshers": meshers}, issues)
+    found: dict[str, Any] = {
+        "name": "gmsh",
+        "environment": mesher.environment.name,
+        "available": False,
+        "manifest": None,
+    }
+    try:
+        with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
+            runner = SubprocessRunner(mesher.environment, Path(workdir))
+            found["manifest"] = (
+                RemoteMesher(mesher.factory, runner).capabilities().model_dump(mode="json")
+            )
+        found["name"] = found["manifest"]["name"]
+        found["available"] = True
+    except (StepFailed, OSError) as err:
+        issues.append(_unavailable("gmsh", err, "warning"))
+    return Outcome({"backends": listed, "meshers": [found]}, issues)
 
 
 def _remote(component: Component, workdir: Path) -> RemoteBackend:
@@ -140,7 +160,7 @@ def _unavailable(name: str, err: Exception, severity: Severity) -> Issue:
     return Issue(
         "cli.backend_unavailable",
         "",
-        f"the {name} backend could not be started: {reason}",
+        f"{name} could not be started: {reason}",
         severity=severity,
         found=name,
         fix=f"install its environment, for example `pixi install -e {name}`",
@@ -299,10 +319,10 @@ def run(case_file: Path, *, output: Path | None = None, backend: str | None = No
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
-    reports = all((directory / name).is_file() for name in REPORT_FILES)
+    reports = all((done.directory / name).is_file() for name in REPORT_FILES)
     outcome.result = {
         "status": done.record["status"],
-        "directory": str(directory),
+        "directory": str(done.directory),
         "record": "run.json",
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
     }
@@ -318,7 +338,7 @@ def report(directory: Path) -> Outcome:
         return Outcome(None, [err.issue])
     return Outcome(
         {
-            "directory": str(directory),
+            "directory": str(directory.absolute()),
             "markdown": written[0].name,
             "html": written[1].name,
         }
@@ -358,8 +378,8 @@ register(
     ErrorCode(
         "cli.backend_unavailable",
         "warning",
-        "A backend is installed but its environment could not be started; an error when the "
-        "command needed it.",
+        "A backend or the mesher is installed but its environment could not be started; an "
+        "error when the command needed it.",
         "Install its environment, for example `pixi install -e <name>`.",
     ),
     ErrorCode(
@@ -373,6 +393,12 @@ register(
         "error",
         "There is no published schema with this name.",
         "Use case, run or output.",
+    ),
+    ErrorCode(
+        "cli.unexpected_error",
+        "error",
+        "The command stopped on an error omsys did not expect.",
+        "Report it as a fault in omsys, with the command line.",
     ),
     ErrorCode(
         "cli.usage",

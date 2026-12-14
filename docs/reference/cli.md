@@ -36,7 +36,7 @@ When `--backend` is left out and only one backend is installed, that backend is 
   "ok": true,
   "result": {
     "status": "succeeded",
-    "directory": "runs/case-1",
+    "directory": "/home/me/work/runs/case-1",
     "record": "run.json",
     "report": {"markdown": "report.md", "html": "report.html"}
   },
@@ -48,6 +48,8 @@ When `--backend` is left out and only one backend is installed, that backend is 
 - **`result`** has one form per command, and is null when the command could not produce one, such as for a missing case file.
 - **`issues`** each carry a stable [error code](errors.md), a JSON pointer into the case file, and, where possible, the accepted alternatives and a fix.
 - **Command-line errors:** a command line that does not parse gives command `omsys` and the code `cli.usage`.
+- **Unexpected errors:** an error omsys did not expect gives `cli.unexpected_error`, never a traceback.
+- **Paths:** `directory` is absolute, and the files in `result` are relative to it.
 
 Under `--json`, standard output holds only that document.
 

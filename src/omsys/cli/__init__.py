@@ -171,7 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     command("errors", "list every error code omsys can report, with how to fix it")
     p = command("schema", "print a published schema: case files, run records or command output")
-    p.add_argument("name", nargs="?", default="case", choices=sorted(commands.SCHEMAS))
+    p.add_argument("name", nargs="?", default="case", help="case, run or output")
     p = command("catalog", "list the physics catalog, or show one entry")
     p.add_argument("name", nargs="?", help="a catalog entry, such as heat_transfer")
     command("backends", "list the installed backends and their capabilities")
@@ -223,4 +223,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.json:
             print(json.dumps(output_document(args.command, None, [issue]), indent=2))
         return EXIT_INTERRUPTED
+    except Exception as err:  # reported as a coded document, never as a traceback
+        issue = Issue(
+            "cli.unexpected_error",
+            "",
+            f"omsys {args.command} stopped on an unexpected error: {type(err).__name__}: {err}",
+        )
+        outcome = Outcome(None, [issue])
     return _emit(args.command, outcome, args.json)

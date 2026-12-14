@@ -36,14 +36,28 @@ FENICSX = Environment("fenicsx", python=tuple(fenicsx_environment_python()))
 GMSH = Environment("gmsh", python=tuple(gmsh_environment_python()))
 
 
-def _available(environment: Environment, module: str) -> bool:
+def _import_error(environment: Environment, module: str) -> str | None:
+    """Return why ``module`` cannot be imported in ``environment``, or None when it can."""
     command = [*environment.python, "-c", f"import {module}"]
-    return subprocess.run(command, capture_output=True, check=False).returncode == 0
+    try:
+        completed = subprocess.run(command, capture_output=True, check=False, text=True)
+    except OSError as err:
+        return f"{command[0]}: {err}"
+    if completed.returncode == 0:
+        return None
+    return f"import {module} with {command[0]} exited {completed.returncode}: {completed.stderr}"
 
 
-if not (_available(FENICSX, "dolfinx") and _available(GMSH, "gmsh")):
+_MISSING = [
+    error
+    for error in (_import_error(FENICSX, "dolfinx"), _import_error(GMSH, "gmsh"))
+    if error is not None
+]
+if _MISSING:
     if os.environ.get("CI"):
-        raise RuntimeError("the fenicsx and gmsh environments are required in CI")
+        raise RuntimeError(
+            "the fenicsx and gmsh environments are required in CI:\n" + "\n".join(_MISSING)
+        )
     pytest.skip("the fenicsx or gmsh environment is not installed", allow_module_level=True)
 
 

@@ -141,6 +141,10 @@ def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
         assert document["result"]["schema"] == commands.SCHEMAS[name]()
     code, document = call(capsys, "schema")
     assert document["result"]["name"] == "case"
+    code, document = call(capsys, "schema", "mesh")
+    assert code == 1
+    assert codes(document) == ["cli.unknown_schema"]
+    assert document["issues"][0]["alternatives"] == ["case", "run", "output"]
     assert main(["schema", "output"]) == 0
     assert json.loads(capsys.readouterr().out) == output_schema()
 
@@ -165,7 +169,9 @@ def test_backends_command(fakes: Path, capsys: pytest.CaptureFixture[str]) -> No
     (backend,) = document["result"]["backends"]
     assert backend["available"] is True
     assert backend["manifest"]["name"] == "fake"
-    assert document["result"]["meshers"] == [{"name": "gmsh", "environment": "test"}]
+    (mesher,) = document["result"]["meshers"]
+    assert mesher["available"] is True
+    assert mesher["name"] == mesher["manifest"]["name"] == "fake_mesher"
 
 
 def test_unavailable_backend_is_a_warning(
@@ -259,7 +265,7 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
     result = document["result"]
     assert result == {
         "status": "succeeded",
-        "directory": str(Path("runs") / "case-1"),
+        "directory": str(fakes / "runs" / "case-1"),
         "record": "run.json",
         "report": {"markdown": "report.md", "html": "report.html"},
     }
@@ -267,7 +273,7 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
     assert record["status"] == result["status"]
 
     code, document = call(capsys, "run", "case.yaml")  # the next free directory
-    assert document["result"]["directory"] == str(Path("runs") / "case-2")
+    assert document["result"]["directory"] == str(fakes / "runs" / "case-2")
 
     code, document = call(capsys, "run", "case.yaml", "--output", "runs/case-1")
     assert code == 1
@@ -291,7 +297,7 @@ def test_failed_run_exits_with_issues(fakes: Path, capsys: pytest.CaptureFixture
 
 
 def test_usage_errors(capsys: pytest.CaptureFixture[str]) -> None:
-    for argv in (("run",), ("nope",), ("schema", "mesh"), ("check", "a.yaml", "--bogus")):
+    for argv in (("run",), ("nope",), ("check", "a.yaml", "--bogus")):
         code, document = call(capsys, *argv)
         assert code == 2
         assert document["command"] == "omsys"
@@ -307,7 +313,7 @@ def test_text_output(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["check", "case.yaml"]) == 0
     assert "valid, steady body (heat_transfer)" in capsys.readouterr().out
     assert main(["run", "case.yaml"]) == 0
-    assert "succeeded: runs" in capsys.readouterr().out
+    assert f"succeeded: {fakes / 'runs' / 'case-1'}" in capsys.readouterr().out
     assert main(["catalog", "nope"]) == 1
     assert "error: cli.unknown_physics" in capsys.readouterr().err
 
@@ -335,3 +341,49 @@ def test_module_entry_point_runs(tmp_path: Path) -> None:
     )
     assert done.returncode == 0, done.stderr
     Draft202012Validator(output_schema()).validate(json.loads(done.stdout))
+
+
+def test_unexpected_error_is_a_coded_document(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert call(capsys, "run", "case.yaml")[0] == 0
+    import omsys.pipeline.internal.report as report
+
+    def full(*args: Any, **kwargs: Any) -> Any:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(report, "write_report", full)
+    monkeypatch.setattr("omsys.pipeline.internal.run.write_report", full)
+    code, document = call(capsys, "report", "runs/case-1")
+    assert code == 1
+    assert document["command"] == "report"
+    assert document["result"] is None
+    assert codes(document) == ["cli.unexpected_error"]
+    assert "No space left on device" in document["issues"][0]["message"]
+
+
+def test_interrupt_exits_130(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupted(*args: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(commands, "catalog", interrupted)
+    assert main(["catalog", "--json"]) == 130
+    document = json.loads(capsys.readouterr().out)
+    Draft202012Validator(output_schema()).validate(document)
+    assert codes(document) == ["run.interrupted"]
+
+
+def test_every_cli_code_is_produced_by_a_test() -> None:
+    tested = {
+        "cli.file_not_found",
+        "cli.unknown_backend",
+        "cli.backend_required",
+        "cli.backend_unavailable",
+        "cli.unknown_physics",
+        "cli.unknown_schema",
+        "cli.unexpected_error",
+        "cli.usage",
+    }
+    assert {c.code for c in registered_codes() if c.code.startswith("cli.")} == tested
