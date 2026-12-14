@@ -37,6 +37,7 @@ from omsys.pipeline.internal.runner import (
     SubprocessRunner,
 )
 from omsys.pipeline.internal.steps import analysis_of, preflight
+from omsys.pipeline.internal.verification import benchmark_schema, verify_benchmark
 
 from . import components
 
@@ -66,6 +67,7 @@ SCHEMAS: dict[str, Callable[[], dict[str, Any]]] = {
     "case": load_schema,
     "run": run_record_schema,
     "output": output_schema,
+    "benchmark": benchmark_schema,
 }
 """The published schemas, by the name ``omsys schema`` takes."""
 
@@ -235,7 +237,7 @@ def check(case_file: Path, *, backend: str | None = None, strict: bool = False) 
     return outcome
 
 
-def _read_case(case_file: Path) -> str | Issue:
+def _read_case(case_file: Path, what: str = "case file") -> str | Issue:
     try:
         return case_file.read_text("utf-8")
     except FileNotFoundError:
@@ -243,15 +245,15 @@ def _read_case(case_file: Path) -> str | Issue:
     except IsADirectoryError:
         why = "is a directory"
     except UnicodeDecodeError:
-        return Issue("file.invalid_yaml", "", "the case file is not UTF-8 text")
+        return Issue("file.invalid_yaml", "", f"the {what} is not UTF-8 text")
     except OSError as err:
         why = f"cannot be read: {err.strerror}"
     return Issue(
         "cli.file_not_found",
         "",
-        f"the case file {case_file} {why}",
+        f"the {what} {case_file} {why}",
         found=str(case_file),
-        fix="give the path of a case file",
+        fix=f"give the path of a {what}",
     )
 
 
@@ -343,6 +345,31 @@ def report(directory: Path) -> Outcome:
             "html": written[1].name,
         }
     )
+
+
+def verify(
+    benchmark_file: Path, *, output: Path | None = None, backend: str | None = None
+) -> Outcome:
+    """Run a verification benchmark and judge it by its rules (ADR 0062)."""
+    text = _read_case(benchmark_file, "benchmark file")
+    if isinstance(text, Issue):
+        return Outcome(None, [text])
+    chosen = _backend(backend)
+    if isinstance(chosen, Issue):
+        return Outcome(None, [chosen])
+    _, component = chosen
+    outcome = Outcome()
+    limits = _limits(outcome)
+    if limits is None:
+        return outcome
+    directory = default_run_directory(benchmark_file) if output is None else output
+    try:
+        done = verify_benchmark(
+            benchmark_file, directory, mesher=components.mesher(), backend=component, limits=limits
+        )
+    except RunDirectoryNotEmpty as err:
+        return Outcome(None, [err.issue])
+    return Outcome(done.result, outcome.issues + done.issues)
 
 
 def _unknown(code: str, what: str, name: str, known: list[str]) -> Issue:

@@ -36,6 +36,7 @@ nav:
           - heat_transfer: reference/catalog/heat_transfer.md
       - Expressions: reference/expressions.md
       - Run record and report: reference/run-record.md
+      - Verification benchmarks: reference/verification.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
       - Error codes: reference/errors.md

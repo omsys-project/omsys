@@ -1,6 +1,6 @@
 # omsys
 
-**Status: early development.** This repository holds the architecture, the decisions behind it, the project skeleton (tooling, CI, docs) and the first parts of the case-file schema `omsys/v0.1`, including the first physics, [`heat_transfer`](docs/reference/catalog/heat_transfer.md), validation with stable error codes, and the backend contract that engine adapters implement. The Gmsh mesher and the [FEniCSx backend](docs/reference/backends/fenicsx.md) solve heat conduction, steady and transient, through the pipeline, writing VTKHDF results, a [`run.json`](docs/reference/run-record.md) record and a Markdown and HTML run report. The [command line](docs/reference/cli.md) checks and runs cases, with `--json` output for programs, and the [MCP server](docs/reference/mcp.md) serves the same commands to AI agents; nothing is published to PyPI or conda-forge. Progress is tracked in the [milestones](https://github.com/omsys-project/omsys/milestones).
+**Status: early development.** This repository holds the architecture, the decisions behind it, the project skeleton (tooling, CI, docs) and the first parts of the case-file schema `omsys/v0.1`, including the first physics, [`heat_transfer`](docs/reference/catalog/heat_transfer.md), validation with stable error codes, and the backend contract that engine adapters implement. The Gmsh mesher and the [FEniCSx backend](docs/reference/backends/fenicsx.md) solve heat conduction, steady and transient, through the pipeline, writing VTKHDF results, a [`run.json`](docs/reference/run-record.md) record and a Markdown and HTML run report. The [command line](docs/reference/cli.md) checks and runs cases, with `--json` output for programs, and the [MCP server](docs/reference/mcp.md) serves the same commands to AI agents. [Verification benchmarks](docs/reference/verification.md) run in CI and report each pass/fail rule; nothing is published to PyPI or conda-forge. Progress is tracked in the [milestones](https://github.com/omsys-project/omsys/milestones).
 
 omsys is an open-source simulation tool for AI agents: an orchestrator for engineering simulation with one problem description, one interface for agents (JSON and MCP) and for people (CLI and Python API), and many existing engines behind them.
 
@@ -13,6 +13,7 @@ From a source checkout, after `pixi install`, `pixi install -e gmsh` and `pixi i
 ```bash
 pixi run omsys check case.yaml --backend fenicsx   # validate and check against the backend, without solving
 pixi run omsys run case.yaml                       # mesh, solve, and write run.json and the report
+pixi run omsys verify benchmarks/heat_transfer/manufactured_square.yaml   # check convergence
 ```
 
 Every command takes `--json` and prints one document following a published schema. `omsys schema`, `omsys catalog`, `omsys backends` and `omsys errors` describe the case-file schema, the physics, the installed backends and every error code. `omsys mcp` serves the same commands as MCP tools. See the [command line](docs/reference/cli.md) and the [MCP server](docs/reference/mcp.md).

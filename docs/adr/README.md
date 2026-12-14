@@ -68,3 +68,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0059](0059-run-report.md) | The run report, generated from `run.json` | Accepted |
 | [0060](0060-cli-commands.md) | The first CLI commands and their JSON output | Accepted |
 | [0061](0061-mcp-server.md) | The MCP server | Accepted |
+| [0062](0062-verification-harness.md) | The verification harness | Accepted |

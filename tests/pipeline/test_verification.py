@@ -1,0 +1,341 @@
+"""The verification harness without an engine: quadrature, the error measure, rules (ADR 0062)."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import random
+import sys
+from pathlib import Path
+from typing import Any
+
+import h5py
+import numpy as np
+import pytest
+
+from omsys.model.expressions import FUNCTIONS, evaluate, parse_expression
+from omsys.pipeline.internal.fields import (
+    ReaderUnavailable,
+    UnsupportedResult,
+    evaluate_array,
+    l2_error,
+    modules,
+    quadrature,
+)
+from omsys.pipeline.internal.run import Component
+from omsys.pipeline.internal.runner import Environment
+from omsys.pipeline.internal.verification import (
+    benchmark_schema,
+    convergence_rates,
+    load_benchmark,
+    verify_benchmark,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+BENCHMARKS = ROOT / "benchmarks"
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_quadrature_is_exact_to_degree_seven(dimension: int) -> None:
+    points, weights = quadrature(dimension)
+    coordinates = points[:, 1:]  # barycentric -> reference coordinates
+    for powers in itertools.product(range(8), repeat=dimension):
+        if sum(powers) > 7:
+            continue
+        values = np.prod(coordinates**powers, axis=1)
+        exact = math.prod(math.factorial(p) for p in powers) / math.factorial(
+            sum(powers) + dimension
+        )
+        assert float(values @ weights) == pytest.approx(exact, rel=1e-12, abs=1e-15), powers
+
+
+def test_quadrature_is_not_exact_beyond_its_degree() -> None:
+    points, weights = quadrature(2)
+    values = points[:, 1] ** 8
+    assert float(values @ weights) != pytest.approx(math.factorial(8) / math.factorial(10))
+
+
+def test_arrays_evaluate_like_the_scalar_evaluator() -> None:
+    texts = [f"{f}(0.3 + 0.2*x)" for f in FUNCTIONS]
+    texts += ["1 + x^2 - y/(2 + z) * t", "-pi*x", "2^x", "3"]
+    rng = random.Random(1)
+    points = np.array([[rng.random(), rng.random(), rng.random()] for _ in range(20)])
+    for text in texts:
+        node = parse_expression(text)
+        values = evaluate_array(node, points, t=0.7)
+        expected = [evaluate(node, x=p[0], y=p[1], z=p[2], t=0.7) for p in points]
+        assert values.shape == (20,)
+        assert values.tolist() == pytest.approx(expected, rel=1e-14), text
+
+
+def test_convergence_rates() -> None:
+    # Errors falling as h^2 while the cell count grows four times in 2D, eight in 3D.
+    assert convergence_rates([1.0, 0.25, 0.0625], [10, 40, 160], 2) == pytest.approx([2, 2])
+    assert convergence_rates([1.0, 0.25], [10, 80], 3) == pytest.approx([2])
+    assert convergence_rates([1.0, 0.5], [10, 40], 2) == pytest.approx([1])
+
+
+# --- result files ------------------------------------------------------------------------
+
+SQUARE = (
+    [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+    [[0, 1, 2], [0, 2, 3]],
+)
+CUBE_POINTS = [[x, y, z] for z in (0, 1) for y in (0, 1) for x in (0, 1)]
+CUBE = (  # the six tetrahedra of the Kuhn triangulation of the unit cube
+    CUBE_POINTS,
+    [[0, 1, 3, 7], [0, 1, 5, 7], [0, 2, 3, 7], [0, 2, 6, 7], [0, 4, 5, 7], [0, 4, 6, 7]],
+)
+
+
+def write_result(
+    path: Path,
+    mesh: tuple[list[list[int]], list[list[int]]],
+    values: list[float],
+    *,
+    cell_type: int | None = None,
+    parts: int = 1,
+    field: str = "temperature",
+) -> Path:
+    """Write a one-step VTKHDF file the way dolfinx does."""
+    points, cells = mesh
+    per = len(cells[0])
+    with h5py.File(path, "w") as file:
+        root = file.create_group("VTKHDF")
+        root.attrs["Type"] = np.bytes_(b"UnstructuredGrid")
+        root.attrs["Version"] = np.array([2, 2], dtype=np.int32)
+        root["NumberOfPoints"] = np.array([len(points)] * parts)
+        root["NumberOfCells"] = np.array([len(cells)])
+        root["NumberOfConnectivityIds"] = np.array([len(cells) * per])
+        root["Points"] = np.array(points, dtype=float)
+        root["Connectivity"] = np.array(cells).ravel()
+        root["Offsets"] = np.arange(0, len(cells) * per + 1, per)
+        default = 69 if per == 3 else 71
+        root["Types"] = np.full(len(cells), default if cell_type is None else cell_type)
+        root.create_group("PointData")[field] = np.array(values, dtype=float)[:, None]
+        steps = root.create_group("Steps")
+        steps["Values"] = np.array([0.5])
+        for name in ("PointOffsets", "CellOffsets", "PartOffsets", "ConnectivityIdOffsets"):
+            steps[name] = np.array([0])
+        steps["NumberOfParts"] = np.array([parts])
+        steps.create_group("PointDataOffsets")[field] = np.array([0])
+    return path
+
+
+def test_a_linear_field_has_no_error(tmp_path: Path) -> None:
+    linear = parse_expression("300 + 2*x - 3*y + 4*z")
+    for name, mesh in (("square", SQUARE), ("cube", CUBE)):
+        values = [evaluate(linear, x=p[0], y=p[1], z=p[2]) for p in mesh[0]]
+        measured = l2_error(
+            write_result(tmp_path / f"{name}.h5", mesh, values), "temperature", linear
+        )
+        assert measured.error < 1e-12
+        assert (measured.cells, measured.nodes) == (len(mesh[1]), len(mesh[0]))
+        assert measured.dimension == (2 if name == "square" else 3)
+        assert measured.time == 0.5
+
+
+def test_the_error_is_the_l2_norm(tmp_path: Path) -> None:
+    # A zero field against x on the unit square: sqrt(integral of x^2) = sqrt(1/3).
+    file = write_result(tmp_path / "square.h5", SQUARE, [0.0] * 4)
+    assert l2_error(file, "temperature", parse_expression("x")).error == pytest.approx(
+        math.sqrt(1 / 3), rel=1e-12
+    )
+    # Against x*y*z on the unit cube: sqrt(integral of x^2 y^2 z^2) = 1/(3 sqrt 3).
+    file = write_result(tmp_path / "cube.h5", CUBE, [0.0] * 8)
+    assert l2_error(file, "temperature", parse_expression("x*y*z")).error == pytest.approx(
+        1 / (3 * math.sqrt(3)), rel=1e-12
+    )
+    # The exact solution is evaluated at the time of the last step (0.5 here).
+    assert l2_error(file, "temperature", parse_expression("t")).error == pytest.approx(0.5)
+
+
+def test_unmeasurable_results_are_refused(tmp_path: Path) -> None:
+    zero = [0.0] * 4
+    exact = parse_expression("x")
+    cases: dict[str, Path] = {
+        "not all linear simplices": write_result(tmp_path / "quad.h5", SQUARE, zero, cell_type=9),
+        "more than one piece": write_result(tmp_path / "parts.h5", SQUARE, zero, parts=2),
+        "no point field named": write_result(tmp_path / "field.h5", SQUARE, zero, field="other"),
+    }
+    raised = ([[0, 0, 0], [1, 0, 0], [1, 1, 1], [0, 1, 0]], SQUARE[1])
+    cases["plane z = 0"] = write_result(tmp_path / "raised.h5", raised, zero)
+    (tmp_path / "empty.h5").write_bytes(b"")
+    cases["not a readable HDF5 file"] = tmp_path / "empty.h5"
+    for why, path in cases.items():
+        with pytest.raises(UnsupportedResult) as err:
+            l2_error(path, "temperature", exact)
+        assert err.value.issue.code == "verify.unsupported_result"
+        assert why in err.value.issue.message
+
+
+def test_a_missing_reader_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "h5py", None)  # import fails
+    with pytest.raises(ReaderUnavailable) as err:
+        modules()
+    assert err.value.issue.code == "verify.reader_unavailable"
+    assert "omsys[verify]" in (err.value.issue.fix or "")
+
+
+# --- benchmark files ---------------------------------------------------------------------
+
+CASE = """\
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.5}
+materials: {unit: {conductivity: 1}}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: unit
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: {expression: "1 + x"}}
+"""
+
+
+def benchmark(tmp_path: Path, **changes: Any) -> Path:
+    """Write a benchmark of CASE into ``tmp_path``, with top-level keys changed."""
+    (tmp_path / "case.yaml").write_text(CASE, encoding="utf-8")
+    data: dict[str, Any] = {
+        "benchmark": "omsys-benchmark/v1",
+        "title": "test",
+        "source": "a test",
+        "case": "case.yaml",
+        "exact": {"temperature": "1 + x"},
+        "refinement": {"pointer": "/mesh/size", "values": [0.5, 0.25]},
+        "rules": [
+            {
+                "rule": "convergence_rate",
+                "field": "temperature",
+                "norm": "l2",
+                "expected": 2,
+                "tolerance": 0.1,
+                "reason": "a test",
+            }
+        ],
+    }
+    data.update(changes)
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps({k: v for k, v in data.items() if v is not None}), "utf-8")
+    return path
+
+
+def test_the_shipped_benchmarks_are_valid() -> None:
+    files = sorted(BENCHMARKS.glob("*/*.yaml"))
+    benchmarks = [f for f in files if not f.name.endswith(".case.yaml")]
+    assert benchmarks
+    for file in benchmarks:
+        loaded, issues = load_benchmark(file)
+        assert issues == [], file
+        assert loaded is not None
+
+
+def test_benchmark_schema_is_valid() -> None:
+    from jsonschema import Draft202012Validator
+
+    Draft202012Validator.check_schema(benchmark_schema())
+
+
+RULE = {"rule": "convergence_rate", "norm": "l2", "expected": 2, "tolerance": 0.1, "reason": "r"}
+
+
+@pytest.mark.parametrize(
+    ("changes", "pointer", "words"),
+    [
+        ({"rules": None}, "/", "'rules' is a required property"),
+        (
+            {"rules": [{**RULE, "field": "temperature", "rule": "peak"}]},
+            "/rules/0/rule",
+            "convergence_rate",
+        ),
+        ({"rules": [{**RULE, "field": "temperature", "tolerance": 0}]}, "/rules/0/tolerance", ""),
+        ({"exact": {"temperature": "1 +"}}, "/exact/temperature", "does not parse"),
+        ({"rules": [{**RULE, "field": "pressure"}]}, "/rules/0/field", "no exact solution"),
+        ({"case": "missing.yaml"}, "/case", "cannot be read"),
+        ({"refinement": {"pointer": "/mesh/order", "values": [1, 2]}}, "/refinement/pointer", ""),
+        ({"refinement": {"pointer": "/mesh/size", "values": [0.5]}}, "/refinement/values", ""),
+    ],
+)
+def test_invalid_benchmarks_are_reported(
+    tmp_path: Path, changes: dict[str, Any], pointer: str, words: str
+) -> None:
+    loaded, issues = load_benchmark(benchmark(tmp_path, **changes))
+    assert loaded is None
+    assert [i.code for i in issues] == ["verify.invalid_benchmark"], issues
+    assert issues[0].pointer == pointer
+    assert words in issues[0].message
+
+
+def test_an_unreadable_benchmark_file(tmp_path: Path) -> None:
+    (tmp_path / "bad.yaml").write_text("benchmark: [", encoding="utf-8")
+    loaded, issues = load_benchmark(tmp_path / "bad.yaml")
+    assert loaded is None and [i.code for i in issues] == ["verify.invalid_benchmark"]
+
+
+# --- the harness, with the fake mesher and backend ---------------------------------------
+
+FAKES = Environment("test", variables={"PYTHONPATH": str(Path(__file__).parent)})
+MESHER = Component("fake_backend:FakeMesher", FAKES)
+BACKEND = Component("fake_backend:FakeBackend", FAKES)
+
+
+def test_nothing_runs_without_a_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "h5py", None)
+    done = verify_benchmark(benchmark(tmp_path), tmp_path / "runs", mesher=MESHER, backend=BACKEND)
+    assert done.result is None
+    assert [i.code for i in done.issues] == ["verify.reader_unavailable"]
+    assert not (tmp_path / "runs").exists()
+
+
+def test_meshes_that_do_not_refine_fail_the_rules(tmp_path: Path) -> None:
+    # The fake mesher makes the same two cells whatever the size, and writes no real result.
+    done = verify_benchmark(benchmark(tmp_path), tmp_path / "runs", mesher=MESHER, backend=BACKEND)
+    assert done.result is not None and not done.passed
+    assert [level["cells"] for level in done.result["levels"]] == [2, 2]
+    assert [level["status"] for level in done.result["levels"]] == ["succeeded"] * 2
+    codes = [i.code for i in done.issues]
+    assert codes.count("verify.not_refined") == 1
+    assert codes.count("verify.unsupported_result") == 2
+    assert codes[-1] == "verify.rule_failed"
+    (rule,) = done.result["rules"]
+    assert rule["status"] == "failed" and rule["rates"] == [] and rule["errors"] == [None, None]
+    level = json.loads((tmp_path / "runs" / "cases" / "level-2.json").read_text("utf-8"))
+    assert level["mesh"]["size"] == 0.25
+
+
+def test_a_failed_level_fails_the_rules(tmp_path: Path) -> None:
+    path = benchmark(tmp_path, refinement={"pointer": "/mesh/size", "values": [0.5, "big"]})
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=BACKEND)
+    assert done.result is not None and done.result["status"] == "failed"
+    assert [level["status"] for level in done.result["levels"]] == ["succeeded", "invalid"]
+    failed = [i for i in done.issues if i.code == "verify.level_failed"]
+    assert len(failed) == 1 and failed[0].pointer == "/refinement/values/1"
+    assert done.result["rules"][0]["status"] == "failed"
+    record = json.loads((tmp_path / "runs" / "level-2" / "run.json").read_text("utf-8"))
+    assert record["status"] == "invalid"
+
+
+def test_relative_paths_resolve_against_the_case(tmp_path: Path) -> None:
+    (tmp_path / "plate.geo").write_text("// not read by the fake mesher\n", encoding="utf-8")
+    path = benchmark(tmp_path)
+    case = (tmp_path / "case.yaml").read_text("utf-8")
+    case = case.replace(
+        "geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}", "geometry: {file: plate.geo}"
+    )
+    (tmp_path / "case.yaml").write_text(case, encoding="utf-8")
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=BACKEND)
+    assert done.result is not None
+    record = json.loads((tmp_path / "runs" / "level-1" / "run.json").read_text("utf-8"))
+    assert [f["file"] for f in record["case"]["inputs"]] == ["plate.geo"], record["case"]
+
+
+def test_the_directory_must_be_new(tmp_path: Path) -> None:
+    from omsys.pipeline.internal.run import RunDirectoryNotEmpty
+
+    (tmp_path / "runs").mkdir()
+    (tmp_path / "runs" / "old").write_text("", encoding="utf-8")
+    with pytest.raises(RunDirectoryNotEmpty):
+        verify_benchmark(benchmark(tmp_path), tmp_path / "runs", mesher=MESHER, backend=BACKEND)

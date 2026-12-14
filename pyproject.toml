@@ -29,6 +29,7 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = ["mcp>=2.3,<3"]
+verify = ["numpy>=2", "h5py>=3"]
 
 [project.urls]
 Source = "https://github.com/omsys-project/omsys"
@@ -149,6 +150,15 @@ name = "Only the MCP server imports the mcp package"
 type = "forbidden"
 source_modules = ["omsys.model", "omsys.pipeline", "omsys.adapters", "omsys.cli.commands", "omsys.cli.components"]
 forbidden_modules = ["mcp"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# numpy and h5py are the optional verify extra: only the error measure imports them (ADR 0062).
+name = "Only the error measure imports numpy and h5py"
+type = "forbidden"
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli"]
+forbidden_modules = ["numpy", "h5py"]
+ignore_imports = ["omsys.pipeline.internal.fields -> numpy", "omsys.pipeline.internal.fields -> h5py"]
 allow_indirect_imports = true
 
 # --- datamodel-code-generator (ADR 0005, ADR 0048) --------------------------

@@ -34,7 +34,7 @@ python-gmsh = "*"
 fenics-dolfinx = "0.10.*"
 mpich = "*"
 python-gmsh = "*"
-h5py = "*"  # reads results back, for collect and the verification harness
+h5py = "*"  # names the field in the result file it writes
 
 # VTK alone, to open result files with the reader ParaView uses (tests only; ADR 0058).
 [feature.vtk.dependencies]
@@ -63,8 +63,13 @@ docs-serve = "mkdocs serve"
 [feature.mcp.dependencies]
 mcp = ">=2.3,<3"
 
+# Reads result files to measure them against exact solutions (the verify extra, ADR 0062).
+[feature.verify.dependencies]
+numpy = ">=2"
+h5py = ">=3"
+
 [environments]
-default = { features = ["dev", "docs", "mcp"], solve-group = "default" }
+default = { features = ["dev", "docs", "mcp", "verify"], solve-group = "default" }
 gmsh = { features = ["gmsh"], no-default-feature = false }
 fenicsx = { features = ["fenicsx"], no-default-feature = false }
 vtk = { features = ["vtk"], no-default-feature = false }
