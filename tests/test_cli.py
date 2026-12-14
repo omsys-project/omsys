@@ -387,3 +387,9 @@ def test_every_cli_code_is_produced_by_a_test() -> None:
         "cli.usage",
     }
     assert {c.code for c in registered_codes() if c.code.startswith("cli.")} == tested
+
+
+def test_fenicsx_environment_gets_its_mpi_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MPIR_CVAR_CH4_NETMOD", raising=False)
+    fenicsx = components.backends()["fenicsx"]
+    assert fenicsx.environment.variables == {"MPIR_CVAR_CH4_NETMOD": "ofi"}
