@@ -17,7 +17,8 @@ import yaml
 from jsonschema import ValidationError
 
 from omsys.model.case_text import CaseTextError, parse_case_text
-from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.catalog import CATALOG_KEY, catalog_entries, in_range, range_text
+from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import Issue
 from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression, variables_of
 from omsys.model.material_files import MaterialFile, from_file, read_material_files
@@ -49,6 +50,9 @@ _FORMATS = {
     "material_file": "a local path ending in .yaml, .yml or .json, not a URL and without #",
     "expression": "a formula of numbers, x, y, z, t, pi, + - * / ^, parentheses and functions",
 }
+
+ONE_OF_KEYS = "x-omsys-at-least-one-of"
+"""Schema annotation naming the keys of which a `minProperties` object needs one."""
 
 _BOX_BOUNDARIES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
 
@@ -162,7 +166,11 @@ def validate_case(
         quantities = {c.pointer for c in units.conversions} | {i.pointer for i in units.issues}
         issues += misplaced(used, quantities)
         if units.ok and not _has_errors(issues):
-            later = _time_issues(units.data) + _expression_issues(data, units.conversions, result)
+            later = (
+                _time_issues(units.data)
+                + _range_issues(units.data)
+                + _expression_issues(data, units.conversions, result)
+            )
             later = [from_parameter(i, used) for i in later]
             issues += later
             if not _has_errors(later):
@@ -352,6 +360,18 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
                 found=str(instance),
             )
         ]
+    one_of_keys = error.schema.get(ONE_OF_KEYS) if isinstance(error.schema, dict) else None
+    if keyword == "minProperties" and isinstance(one_of_keys, list):
+        named = ", ".join(f"`{k}`" for k in one_of_keys)
+        return [
+            Issue(
+                "schema.out_of_range",
+                pointer,
+                f"needs at least one of {named}",
+                expected=f"at least one of {', '.join(one_of_keys)}",
+                found=_short(instance),
+            )
+        ]
     if keyword in (
         "minimum",
         "maximum",
@@ -381,6 +401,7 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
                 f"must be {bound}" if keyword in _VALUE_BOUNDS else f"must have {bound}",
                 expected=bound,
                 found=_short(instance),
+                # A count of entries says little; the schema's description says which.
             )
         ]
     if keyword == "uniqueItems":
@@ -663,8 +684,25 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
             )
 
     analysis = analysis_of(data)
+    dimension = _geometry_dimension(data)
+    if dimension is not None:
+        issues += mesh_dimension_issues(data, dimension)
     for name, block in data["physics"].items():
         base = f"/physics/{escape(name)}"
+        character = entries[block["type"]][CATALOG_KEY]["character"]
+        if analysis not in character:
+            issues.append(
+                Issue(
+                    "model.unsupported_analysis",
+                    "/solver/time" if analysis == "transient" else "/solver",
+                    f"{block['type']} has no {analysis} form in this schema version",
+                    expected=", ".join(character),
+                    found=analysis,
+                    fix="remove `solver.time` for a steady run"
+                    if analysis == "transient"
+                    else "add `solver.time` for a transient run",
+                )
+            )
         region(block["region"], "domain", f"{base}/region")
         for n, bc in enumerate(block.get("boundary_conditions", [])):
             region(bc["boundary"], "boundary", f"{base}/boundary_conditions/{n}/boundary")
@@ -726,6 +764,102 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                 found=", ".join(sorted(data["solver"]["backend_options"])),
             )
         )
+    return issues
+
+
+def _geometry_dimension(data: dict[str, Any]) -> int | None:
+    """Return the dimension of the mesh a case will get, when it is known before meshing."""
+    geometry = data.get("geometry")
+    shape = geometry.get("shape") if isinstance(geometry, dict) else None
+    return {"rectangle": 2, "box": 3}.get(shape) if isinstance(shape, str) else None
+
+
+def _z_components(node: Any, pointer: str) -> list[str]:
+    """Return the pointers of the ``z`` components of the vectors in ``node``."""
+    if isinstance(node, list):
+        return [p for i, item in enumerate(node) for p in _z_components(item, f"{pointer}/{i}")]
+    if not isinstance(node, dict) or "expression" in node:
+        return []
+    found = [f"{pointer}/z"] if "z" in node else []
+    for key, item in node.items():
+        found += _z_components(item, f"{pointer}/{escape(key)}")
+    return found
+
+
+def mesh_dimension_issues(data: dict[str, Any], dimension: int) -> list[Issue]:
+    """Return what in a schema-valid case does not fit a mesh of ``dimension`` (2 or 3).
+
+    A two-dimensional mesh needs ``plane`` where the physics has that option and takes
+    no ``z`` components; a three-dimensional one takes no ``plane``. Checked during
+    validation when the geometry fixes the dimension, and after meshing otherwise.
+    """
+    issues: list[Issue] = []
+    entries = catalog_entries()
+    for name, block in data["physics"].items():
+        base = f"/physics/{escape(name)}"
+        options = {o["name"] for o in entries[block["type"]][CATALOG_KEY].get("options", [])}
+        if "plane" in options and dimension == 2 and "plane" not in block:
+            issues.append(
+                Issue(
+                    "model.plane_required",
+                    base,
+                    f"{block['type']} on a two-dimensional mesh needs `plane`: "
+                    "`stress` for a thin plate, `strain` for a long body",
+                    expected="plane",
+                    alternatives=("stress", "strain"),
+                )
+            )
+        if dimension == 3 and "plane" in block:
+            issues.append(
+                Issue(
+                    "model.plane_not_allowed",
+                    f"{base}/plane",
+                    "`plane` applies to two-dimensional meshes only, and the mesh is "
+                    "three-dimensional",
+                    fix="remove `plane`",
+                )
+            )
+        if dimension == 2:
+            issues += [
+                Issue(
+                    "model.component_out_of_plane",
+                    pointer,
+                    "the mesh is two-dimensional, so a vector has no z component",
+                    fix="remove `z`",
+                )
+                for pointer in _z_components(block, base)
+            ]
+    return issues
+
+
+def _range_issues(si: dict[str, Any]) -> list[Issue]:
+    """Check material properties in SI against the ranges the catalog gives them."""
+    issues: list[Issue] = []
+    entries = catalog_entries()
+    materials = si.get("materials", {})
+    checked: set[tuple[str, str]] = set()
+    for block in si["physics"].values():
+        material = materials.get(block["material"], {})
+        for prop in entries[block["type"]][CATALOG_KEY]["material_properties"]:
+            name, limits = prop["name"], prop.get("range")
+            key = (block["material"], name)
+            if limits is None or name not in material or key in checked:
+                continue
+            checked.add(key)
+            value = float(material[name])
+            if in_range(value, limits):
+                continue
+            unit = DIMENSIONS[prop["dimension"]].si_unit
+            issues.append(
+                Issue(
+                    "material.out_of_range",
+                    f"/materials/{escape(block['material'])}/{escape(name)}",
+                    f"{name} must be {range_text(limits)}; it is {value:g}"
+                    + (f" {unit}" if prop["dimension"] != "dimensionless" else ""),
+                    expected=range_text(limits),
+                    found=f"{value:g}",
+                )
+            )
     return issues
 
 

@@ -1,0 +1,23 @@
+# A cube clamped on one face and pulled on the opposite one.
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: box
+  min: [0, 0, 0]
+  max: [1, 1, 1]
+mesh:
+  generator: gmsh
+  size: 0.25
+materials:
+  aluminium:
+    youngs_modulus: 70 GPa
+    poisson_ratio: 0.33
+physics:
+  block:
+    type: linear_elasticity
+    region: domain
+    material: aluminium
+    boundary_conditions:
+      - { boundary: xmin, type: displacement, x: 0 m, y: 0 m, z: 0 m }
+      - { boundary: xmax, type: traction, value: { x: 1 MPa } }

@@ -45,6 +45,7 @@ _SHORT_EXPONENT = re.compile(r"\s*[-+]?\d{1,2}(?!\s*(?:\^|\*\*|\d|\.))")
 ``m^9^9^9`` with Python integers, which would take unbounded time (ADR 0028)."""
 _QUANTITY_REF = "#/$defs/quantity"
 _EXPRESSION_REF = "#/$defs/expression"
+_VECTOR_REF = "#/$defs/vector_field"
 
 
 class UnitError(ValueError):
@@ -233,7 +234,7 @@ class _Converter:
         except UnitError as err:
             self.error(pointer, err)
             return value
-        if not has_unit and self.strict:
+        if not has_unit and self.strict and dimension != "dimensionless":
             self.issues.append(
                 UnitIssue(
                     "bare_number",
@@ -253,7 +254,7 @@ class _Converter:
         unit = value.get("unit")
         if unit is None:
             conversion = Conversion(1.0)
-            if self.strict:
+            if self.strict and dimension != "dimensionless":
                 self.issues.append(
                     UnitIssue(
                         "bare_number",
@@ -307,7 +308,10 @@ class _Converter:
             for key, item in value.items():
                 child = properties.get(key, extra if isinstance(extra, dict) else None)
                 path = f"{pointer}/{escape(key)}"
-                out[key] = item if child is None else self.walk(item, child, path, None)
+                # A vector's components take the dimension its property names; nothing
+                # else inherits one, so a quantity missing its dimension is caught.
+                inherited = dimension if ref == _VECTOR_REF else None
+                out[key] = item if child is None else self.walk(item, child, path, inherited)
             return out
         if isinstance(value, list) and isinstance(node.get("items"), dict):
             items = node["items"]

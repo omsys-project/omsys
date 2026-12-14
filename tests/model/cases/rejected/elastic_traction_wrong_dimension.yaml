@@ -1,0 +1,22 @@
+# issue: units.wrong_dimension "/physics/plate/boundary_conditions/1/value/x"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [2, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel: { youngs_modulus: 210 GPa, poisson_ratio: 0.3 }
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:
+      - { boundary: xmin, type: displacement, x: 0 m, y: 0 m }
+      - { boundary: xmax, type: traction, value: { x: 10 N } }

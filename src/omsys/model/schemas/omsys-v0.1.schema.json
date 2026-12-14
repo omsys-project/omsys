@@ -347,10 +347,23 @@
       "description": "A constant quantity, or an expression in space and time.",
       "oneOf": [{ "$ref": "#/$defs/quantity" }, { "$ref": "#/$defs/expression" }]
     },
+    "vector_field": {
+      "title": "VectorField",
+      "description": "A vector by its components along the axes x, y and z, each a constant quantity or an expression. Components left out are 0. The property holding the vector names the dimension of its components.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "x-omsys-at-least-one-of": ["x", "y", "z"],
+      "properties": {
+        "x": { "$ref": "#/$defs/scalar_field" },
+        "y": { "$ref": "#/$defs/scalar_field" },
+        "z": { "$ref": "#/$defs/scalar_field" }
+      }
+    },
     "physics_block": {
       "title": "PhysicsBlock",
       "description": "One physics from the catalog, selected by `type`.",
-      "oneOf": [{ "$ref": "#/$defs/heat_transfer" }]
+      "oneOf": [{ "$ref": "#/$defs/heat_transfer" }, { "$ref": "#/$defs/linear_elasticity" }]
     },
     "heat_transfer": {
       "title": "HeatTransfer",
@@ -417,9 +430,9 @@
           { "name": "initial_temperature", "symbol": "T₀", "dimension": "temperature", "required_for": ["transient"], "description": "Initial temperature; transient runs only." }
         ],
         "material_properties": [
-          { "name": "conductivity", "symbol": "k", "dimension": "thermal_conductivity", "required_for": ["steady", "transient"] },
-          { "name": "density", "symbol": "ρ", "dimension": "density", "required_for": ["transient"] },
-          { "name": "specific_heat", "symbol": "c_p", "dimension": "specific_heat_capacity", "required_for": ["transient"] }
+          { "name": "conductivity", "symbol": "k", "dimension": "thermal_conductivity", "required_for": ["steady", "transient"], "range": { "exclusive_minimum": 0 } },
+          { "name": "density", "symbol": "ρ", "dimension": "density", "required_for": ["transient"], "range": { "exclusive_minimum": 0 } },
+          { "name": "specific_heat", "symbol": "c_p", "dimension": "specific_heat_capacity", "required_for": ["transient"], "range": { "exclusive_minimum": 0 } }
         ],
         "boundary_conditions": [
           { "type": "temperature", "condition": "T = value", "description": "Prescribed temperature (Dirichlet)." },
@@ -503,6 +516,213 @@
           "description": "Ambient temperature T∞.",
           "$ref": "#/$defs/scalar_field",
           "x-omsys-dimension": "temperature"
+        }
+      }
+    },
+    "linear_elasticity": {
+      "title": "LinearElasticity",
+      "description": "Small deformations of a linear elastic, isotropic solid at rest (catalog entry `linear_elasticity`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "region", "material"],
+      "properties": {
+        "type": { "const": "linear_elasticity" },
+        "region": {
+          "description": "The domain region the physics applies to.",
+          "$ref": "#/$defs/name"
+        },
+        "material": {
+          "description": "Name of a material in `materials`.",
+          "$ref": "#/$defs/name"
+        },
+        "plane": {
+          "title": "PlaneModel",
+          "description": "On a two-dimensional mesh, required: `stress` for a thin plate loaded in its plane (no out-of-plane stress), `strain` for a long body (no out-of-plane strain). Not allowed on a three-dimensional mesh.",
+          "enum": ["stress", "strain"]
+        },
+        "body_force": {
+          "description": "Body force per unit volume f, such as density times gravity. Default 0.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "force_density"
+        },
+        "boundary_conditions": {
+          "description": "Conditions on boundary regions. Boundaries without a condition are free of traction.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/linear_elasticity_bc" }
+        }
+      },
+      "examples": [
+        {
+          "type": "linear_elasticity",
+          "region": "domain",
+          "material": "steel",
+          "plane": "stress",
+          "boundary_conditions": [
+            { "boundary": "xmin", "type": "displacement", "x": "0 m" },
+            { "boundary": "ymin", "type": "displacement", "y": "0 m" },
+            { "boundary": "xmax", "type": "traction", "value": { "x": "10 MPa" } },
+            { "boundary": "ymax", "type": "pressure", "value": "1 MPa" }
+          ]
+        }
+      ],
+      "x-omsys-catalog": {
+        "name": "linear_elasticity",
+        "summary": "Small deformations of a linear elastic, isotropic solid under static loads.",
+        "equation": "−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε,  ε = (∇u + ∇uᵀ)/2",
+        "assumptions": [
+          "Small displacements and strains: geometry and loads are taken in the undeformed state.",
+          "Hooke's law for an isotropic material: λ = Eν / ((1 + ν)(1 − 2ν)) and μ = E / (2(1 + ν)).",
+          "Static: loads are applied slowly, so inertia is neglected; omsys/v0.1 has no transient elasticity.",
+          "On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.",
+          "Material properties constant (omsys/v0.1)."
+        ],
+        "options": [
+          {
+            "name": "plane",
+            "values": ["stress", "strain"],
+            "description": "Plane stress or plane strain; required on two-dimensional meshes, not allowed on three-dimensional ones."
+          }
+        ],
+        "parameters": [
+          {
+            "name": "body_force",
+            "symbol": "f",
+            "dimension": "force_density",
+            "required_for": [],
+            "description": "Body force per unit volume, by component; default 0."
+          }
+        ],
+        "material_properties": [
+          {
+            "name": "youngs_modulus",
+            "symbol": "E",
+            "dimension": "stress",
+            "required_for": ["steady"],
+            "range": { "exclusive_minimum": 0 }
+          },
+          {
+            "name": "poisson_ratio",
+            "symbol": "ν",
+            "dimension": "dimensionless",
+            "required_for": ["steady"],
+            "range": { "exclusive_minimum": -1, "exclusive_maximum": 0.5 }
+          }
+        ],
+        "boundary_conditions": [
+          {
+            "type": "displacement",
+            "condition": "u_i = value_i for each component given",
+            "description": "Prescribed displacement components `x`, `y`, `z` (Dirichlet); components left out are free, so `x: 0 m` alone is a roller on a plane normal to x."
+          },
+          {
+            "type": "traction",
+            "condition": "σ·n = value",
+            "description": "Force per unit area applied to the boundary, by component; components left out are 0 (Neumann). n is the outward normal."
+          },
+          {
+            "type": "pressure",
+            "condition": "σ·n = −value n",
+            "description": "Pressure pushing on the boundary, along the inward normal; a negative value pulls outward (Neumann)."
+          }
+        ],
+        "fields": [
+          {
+            "name": "displacement",
+            "symbol": "u",
+            "dimension": "length",
+            "rank": "vector",
+            "description": "Primary unknown."
+          },
+          {
+            "name": "stress",
+            "symbol": "σ",
+            "dimension": "stress",
+            "rank": "tensor",
+            "description": "Cauchy stress σ = λ tr(ε) I + 2μ ε; in plane stress σzz = 0, in plane strain σzz = ν(σxx + σyy)."
+          },
+          {
+            "name": "von_mises_stress",
+            "symbol": "σ_vM",
+            "dimension": "stress",
+            "rank": "scalar",
+            "description": "Von Mises equivalent stress, √(3/2 s:s) with s the deviatoric part of σ."
+          }
+        ],
+        "coupling_fields": ["displacement", "stress"],
+        "character": {
+          "steady": {
+            "linearity": "linear",
+            "symmetric": true,
+            "definiteness": "positive_definite",
+            "type": "elliptic",
+            "notes": "Positive semi-definite and singular when the displacement conditions leave a rigid-body motion free."
+          }
+        }
+      }
+    },
+    "linear_elasticity_bc": {
+      "title": "LinearElasticityBoundaryCondition",
+      "oneOf": [
+        { "$ref": "#/$defs/linear_elasticity_displacement" },
+        { "$ref": "#/$defs/linear_elasticity_traction" },
+        { "$ref": "#/$defs/linear_elasticity_pressure" }
+      ]
+    },
+    "linear_elasticity_displacement": {
+      "title": "DisplacementCondition",
+      "description": "At least one of `x`, `y` and `z`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type"],
+      "minProperties": 3,
+      "x-omsys-at-least-one-of": ["x", "y", "z"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "displacement" },
+        "x": {
+          "description": "Prescribed displacement along x; free if left out.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "length"
+        },
+        "y": {
+          "description": "Prescribed displacement along y; free if left out.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "length"
+        },
+        "z": {
+          "description": "Prescribed displacement along z; free if left out.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "length"
+        }
+      }
+    },
+    "linear_elasticity_traction": {
+      "title": "TractionCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "value"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "traction" },
+        "value": {
+          "description": "Force per unit area, by component.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "stress"
+        }
+      }
+    },
+    "linear_elasticity_pressure": {
+      "title": "PressureCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "value"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "pressure" },
+        "value": {
+          "description": "Pressure pushing on the boundary; negative pulls outward.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "stress"
         }
       }
     },

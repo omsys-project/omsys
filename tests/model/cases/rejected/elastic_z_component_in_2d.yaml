@@ -1,0 +1,23 @@
+# issue: model.component_out_of_plane "/physics/plate/boundary_conditions/0/z"
+# issue: model.component_out_of_plane "/physics/plate/body_force/z"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [2, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel: { youngs_modulus: 210 GPa, poisson_ratio: 0.3 }
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: strain
+    body_force: { z: 1 N/m^3 }
+    boundary_conditions:
+      - { boundary: xmin, type: displacement, x: 0 m, y: 0 m, z: 0 m }

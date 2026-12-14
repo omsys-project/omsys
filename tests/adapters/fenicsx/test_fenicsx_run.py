@@ -249,6 +249,8 @@ SWEEP = {
     "unit_square.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
+    "elastic_plate.yaml": ("refused", ["backend.unsupported_physics"]),
+    "elastic_cube.yaml": ("refused", ["backend.unsupported_physics"]),
     "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),
     "existing_mesh.yaml": ("failed", ["mesh.file_not_found"]),
     "plate_step.yaml": ("failed", ["mesh.file_not_found"]),

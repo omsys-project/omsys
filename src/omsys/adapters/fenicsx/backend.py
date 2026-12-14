@@ -22,7 +22,7 @@ from typing import Any, Literal
 from omsys.adapters.environments import environment_python
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.generated import plain
-from omsys.model.generated.omsys_v0_1 import Material
+from omsys.model.generated.omsys_v0_1 import HeatTransfer, Material
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     CheckReport,
@@ -339,6 +339,8 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
     ((name, block),) = case.case.physics.items()
     name = plain(name)
     physics = block.root
+    if not isinstance(physics, HeatTransfer):
+        raise TypeError(f"the FEniCSx backend cannot translate {physics.type!r}")
     base = f"/physics/{name}"
     material_name = plain(physics.material)
     given = (case.case.materials or {})[material_name]

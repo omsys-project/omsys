@@ -1,0 +1,21 @@
+# issue: model.plane_not_allowed "/physics/plate/plane"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: box
+  min: [0, 0, 0]
+  max: [1, 1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel: { youngs_modulus: 210 GPa, poisson_ratio: 0.3 }
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:
+      - { boundary: xmin, type: displacement, x: 0 m, y: 0 m, z: 0 m }

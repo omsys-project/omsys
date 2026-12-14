@@ -1,0 +1,22 @@
+# issue: material.out_of_range "/materials/rubber/poisson_ratio"
+# issue: material.out_of_range "/materials/rubber/youngs_modulus"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [2, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  rubber: { youngs_modulus: -1 MPa, poisson_ratio: 0.5 }
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: rubber
+    plane: strain
+    boundary_conditions:
+      - { boundary: xmin, type: displacement, x: 0 m, y: 0 m }

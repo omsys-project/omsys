@@ -256,6 +256,28 @@ register(
         "Add the parameter named in `expected`.",
     ),
     _e(
+        "model.unsupported_analysis",
+        "The case asks for a transient run of a physics that has only a steady form, or the "
+        "other way round.",
+        "Remove `solver.time` for a steady run, or choose a physics with a transient form.",
+    ),
+    _e(
+        "model.plane_required",
+        "A two-dimensional mesh needs `plane`: plane stress or plane strain.",
+        "Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long "
+        "body.",
+    ),
+    _e(
+        "model.plane_not_allowed",
+        "`plane` is given, but the mesh is three-dimensional.",
+        "Remove `plane`.",
+    ),
+    _e(
+        "model.component_out_of_plane",
+        "A vector has a z component, but the mesh is two-dimensional.",
+        "Remove the `z` component.",
+    ),
+    _e(
         "model.invalid_time_range",
         "The end time is not after the start time.",
         "Make `solver.time.end` greater than `solver.time.start`.",
@@ -306,6 +328,12 @@ register(
         "material.missing_property",
         "A material lacks a property its physics needs.",
         "Add the property named in `expected` to the material.",
+    ),
+    _e(
+        "material.out_of_range",
+        "A material property is outside the range its physics allows, such as a Poisson's "
+        "ratio of 0.5 or more.",
+        "Correct the value; the allowed range is in `expected`.",
     ),
     _e(
         "material.unknown_property",

@@ -96,7 +96,7 @@ def solve(case: SICase, tmp_path: Path) -> BackendRun:
     checked = preflight(remote, case)
     run = BackendRun(issues=list(checked.issues))
     if checked.ok:
-        run.issues += check_mesh(checked.manifest, mesh)
+        run.issues += check_mesh(checked.manifest, case, mesh)
     if run.ok_so_far:
         execute(remote, checked, case, mesh, tmp_path / "native", None, run)
     return run

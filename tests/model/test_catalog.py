@@ -31,8 +31,8 @@ def resolve(schema: dict[str, Any], node: dict[str, Any]) -> dict[str, Any]:
     return resolved
 
 
-def test_catalog_has_heat_transfer() -> None:
-    assert list(catalog_entries()) == ["heat_transfer"]
+def test_catalog_entries() -> None:
+    assert list(catalog_entries()) == ["heat_transfer", "linear_elasticity"]
 
 
 def test_physics_block_branches_are_exactly_the_catalog_entries() -> None:
@@ -73,7 +73,13 @@ def test_catalog_matches_schema_shape(name: str) -> None:
 
     field_names = {f["name"] for f in catalog["fields"]}
     assert set(catalog["coupling_fields"]) <= field_names
-    assert set(catalog["character"]) == {"steady", "transient"}
+    assert "steady" in catalog["character"]
+    assert set(catalog["character"]) <= {"steady", "transient"}
+
+    for option in catalog.get("options", []):
+        assert properties[option["name"]]["enum"] == option["values"]
+    for prop in catalog["material_properties"]:
+        assert set(prop.get("range", {})) <= {"exclusive_minimum", "exclusive_maximum"}
 
 
 @pytest.mark.parametrize("name", list(catalog_entries()))
