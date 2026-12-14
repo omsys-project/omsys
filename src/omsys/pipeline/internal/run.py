@@ -266,7 +266,7 @@ class _Record:
         if mesh is None:
             return
         self.checks.append("mesh")
-        issues = check_mesh(checked.manifest, mesh)
+        issues = check_mesh(checked.manifest, si, mesh)
         self.add(issues)
         if any(i.severity == "error" for i in issues):
             self.status = "refused"

@@ -35,6 +35,27 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
     return lines
 
 
+def _options(options: list[dict[str, Any]]) -> list[str]:
+    """Render the options of an entry: keys taking one of a few words, not a quantity."""
+    if not options:
+        return []
+    rows = [
+        [f"`{o['name']}`", ", ".join(f"`{v}`" for v in o["values"]), o["description"]]
+        for o in options
+    ]
+    return ["## Options", "", *_table(["Key", "Values", "Description"], rows), ""]
+
+
+def _range(limits: dict[str, float] | None) -> str:
+    """Render the range a material property must lie in, as in ``0 < value < 0.5``."""
+    if not limits:
+        return "any"
+    low, high = limits.get("exclusive_minimum"), limits.get("exclusive_maximum")
+    if low is not None and high is not None:
+        return f"{low:g} < value < {high:g}"
+    return f"> {low:g}" if low is not None else f"< {high:g}"
+
+
 def render_entry_markdown(definition: dict[str, Any]) -> str:
     """Render the documentation page of one catalog entry as Markdown."""
     entry: dict[str, Any] = definition[CATALOG_KEY]
@@ -67,12 +88,19 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
         ).rstrip(),
         "```",
         "",
+        *_options(entry.get("options", [])),
         "## Material properties",
         "",
         *_table(
-            ["Property", "Symbol", "SI unit", "Needed for"],
+            ["Property", "Symbol", "SI unit", "Needed for", "Allowed values"],
             [
-                [f"`{p['name']}`", p["symbol"], _unit(p["dimension"]), ", ".join(p["required_for"])]
+                [
+                    f"`{p['name']}`",
+                    p["symbol"],
+                    _unit(p["dimension"]),
+                    ", ".join(p["required_for"]),
+                    _range(p.get("range")),
+                ]
                 for p in entry["material_properties"]
             ],
         ),

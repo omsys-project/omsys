@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from omsys.model.errors import Issue
+from omsys.model.generated import plain
+from omsys.model.validation import mesh_dimension_issues
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     Backend,
@@ -73,7 +75,7 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 )
             )
         for i, condition in enumerate(physics.boundary_conditions or []):
-            kind = condition.root.type
+            kind = plain(condition).type
             if kind not in support.boundary_conditions:
                 issues.append(
                     Issue(
@@ -108,10 +110,11 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
     return issues
 
 
-def check_mesh(manifest: Manifest, mesh: Mesh) -> list[Issue]:
-    """Check that a backend can read a mesh before it is translated."""
+def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
+    """Check that a backend can read a mesh, and that the case fits its dimension."""
     if mesh.format in manifest.mesh_formats:
-        return []
+        data = case.case.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return mesh_dimension_issues(data, mesh.dimension)
     return [
         Issue(
             "backend.unsupported_mesh_format",

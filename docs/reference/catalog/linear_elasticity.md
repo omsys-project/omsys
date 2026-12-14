@@ -1,0 +1,82 @@
+# `linear_elasticity`
+
+<!-- Generated from the omsys/v0.1 schema; do not edit. See ADR 0047. -->
+
+Small deformations of a linear elastic, isotropic solid under static loads.
+
+## Equation
+
+```text
+−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε,  ε = (∇u + ∇uᵀ)/2
+```
+
+## Assumptions
+
+- Small displacements and strains: geometry and loads are taken in the undeformed state.
+- Hooke's law for an isotropic material: λ = Eν / ((1 + ν)(1 − 2ν)) and μ = E / (2(1 + ν)).
+- Static: loads are applied slowly, so inertia is neglected; omsys/v0.1 has no transient elasticity.
+- On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.
+- Material properties constant (omsys/v0.1).
+
+## Example
+
+```yaml
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:
+    - {boundary: xmin, type: displacement, x: 0 m}
+    - {boundary: ymin, type: displacement, y: 0 m}
+    - boundary: xmax
+      type: traction
+      value: {x: 10 MPa}
+    - {boundary: ymax, type: pressure, value: 1 MPa}
+```
+
+## Options
+
+| Key | Values | Description |
+|---|---|---|
+| `plane` | `stress`, `strain` | Plane stress or plane strain; required on two-dimensional meshes, not allowed on three-dimensional ones. |
+
+## Material properties
+
+| Property | Symbol | SI unit | Needed for | Allowed values |
+|---|---|---|---|---|
+| `youngs_modulus` | E | `Pa` | steady | > 0 |
+| `poisson_ratio` | ν | `1` | steady | -1 < value < 0.5 |
+
+## Parameters
+
+| Key | Symbol | SI unit | Needed for | Description |
+|---|---|---|---|---|
+| `body_force` | f | `N/m^3` | optional | Body force per unit volume, by component; default 0. |
+
+## Boundary conditions
+
+| `type` | Condition | Description |
+|---|---|---|
+| `displacement` | `u_i = value_i for each component given` | Prescribed displacement components `x`, `y`, `z` (Dirichlet); components left out are free, so `x: 0 m` alone is a roller on a plane normal to x. |
+| `traction` | `σ·n = value` | Force per unit area applied to the boundary, by component; components left out are 0 (Neumann). n is the outward normal. |
+| `pressure` | `σ·n = −value n` | Pressure pushing on the boundary, along the inward normal; a negative value pulls outward (Neumann). |
+
+## Result fields
+
+| Field | Symbol | Rank | SI unit | Description |
+|---|---|---|---|---|
+| `displacement` | u | vector | `m` | Primary unknown. |
+| `stress` | σ | tensor | `Pa` | Cauchy stress σ = λ tr(ε) I + 2μ ε; in plane stress σzz = 0, in plane strain σzz = ν(σxx + σyy). |
+| `von_mises_stress` | σ_vM | scalar | `Pa` | Von Mises equivalent stress, √(3/2 s:s) with s the deviatoric part of σ. |
+
+## Coupling fields
+
+`displacement`, `stress`
+
+## Mathematical character
+
+| Run | Type | Linearity | Symmetric | Definiteness | Notes |
+|---|---|---|---|---|---|
+| steady | elliptic | linear | yes | positive definite | Positive semi-definite and singular when the displacement conditions leave a rigid-body motion free. |

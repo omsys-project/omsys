@@ -7,3 +7,4 @@ Physics available in case files under `physics.<name>.type` (ADR 0011).
 | Entry | Summary |
 |---|---|
 | [`heat_transfer`](heat_transfer.md) | Heat conduction in a solid. |
+| [`linear_elasticity`](linear_elasticity.md) | Small deformations of a linear elastic, isotropic solid under static loads. |

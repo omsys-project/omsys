@@ -47,6 +47,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Fixed: `disk` limits in `KiB`, `MiB`, `GiB` and `TiB` were refused; the units in the configuration page are now the ones accepted.
 - Fixed: `omsys backends` and `omsys check --backend` could wait forever on a backend that did not answer.
 - Fixed: the JSON pointer of an error at the root of a benchmark file was `/`; it is now the empty pointer.
+- `linear_elasticity` catalog entry in schema `omsys/v0.1`: static small-strain elasticity of an isotropic solid with plane stress or plane strain on two-dimensional meshes, displacement (per component), traction and pressure conditions, a body force, and displacement, stress and von Mises stress results; vector values are written by component (`{x, y, z}`). Catalog entries give allowed ranges to material properties (`material.out_of_range`), and a case is checked against its mesh's dimension (`model.plane_required`, `model.plane_not_allowed`, `model.component_out_of_plane`) and against the analyses its physics has (`model.unsupported_analysis`) (ADR 0066).
 
 ### Changed
 

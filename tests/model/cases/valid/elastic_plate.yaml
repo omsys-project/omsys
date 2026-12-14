@@ -1,0 +1,27 @@
+# A plate in plane stress: rollers on two edges, a traction, a pressure and gravity.
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [2, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    youngs_modulus: 210 GPa
+    poisson_ratio: 0.3
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    body_force: { y: -77 kN/m^3 }
+    boundary_conditions:
+      - { boundary: xmin, type: displacement, x: 0 m }
+      - { boundary: ymin, type: displacement, y: 0 m }
+      - { boundary: xmax, type: traction, value: { x: 10 MPa, y: { expression: "y", unit: MPa } } }
+      - { boundary: ymax, type: pressure, value: -1 MPa }

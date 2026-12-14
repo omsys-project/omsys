@@ -69,7 +69,7 @@ def run_steps(backend: Backend, case: SICase, mesh: Mesh, directory: Path) -> Ba
     checked = preflight(backend, case)
     run = BackendRun(issues=list(checked.issues))
     if checked.ok:
-        run.issues += check_mesh(checked.manifest, mesh)
+        run.issues += check_mesh(checked.manifest, case, mesh)
     if run.ok_so_far:
         execute(backend, checked, case, mesh, directory, None, run)
     return run
@@ -305,6 +305,39 @@ def test_mesh_format_is_checked_before_translate(tmp_path: Path) -> None:
         ("backend.unsupported_mesh_format", "/mesh", ("msh4",))
     ]
     assert run.native is None
+
+
+def test_heat_only_backend_rejects_elasticity() -> None:
+    issues = check_capabilities(manifest(), si_case("elastic_plate.yaml"))
+    assert [(i.code, i.pointer, i.alternatives) for i in issues] == [
+        ("backend.unsupported_physics", "/physics/plate/type", ("heat_transfer",))
+    ]
+
+
+def _without_plane(data: Any) -> None:
+    # A .geo file: the dimension is known only once meshed, so validation cannot check it.
+    data["geometry"] = {"file": "plate.geo"}
+    del data["physics"]["plate"]["plane"]
+
+
+@pytest.mark.parametrize(
+    ("change", "dimension", "expected"),
+    [
+        (_without_plane, 2, [("model.plane_required", "/physics/plate")]),
+        (lambda d: d.update(geometry={"file": "plate.geo"}), 2, []),
+        (
+            lambda d: d.update(geometry={"file": "plate.geo"}),
+            3,
+            [("model.plane_not_allowed", "/physics/plate/plane")],
+        ),
+    ],
+)
+def test_case_is_checked_against_the_mesh_dimension(
+    tmp_path: Path, change: Callable[[Any], None], dimension: int, expected: list[tuple[str, str]]
+) -> None:
+    mesh = square_mesh(tmp_path).model_copy(update={"dimension": dimension})
+    issues = check_mesh(manifest(), si_case("elastic_plate.yaml", change), mesh)
+    assert [(i.code, i.pointer) for i in issues] == expected
 
 
 def test_issues_in_messages_are_written_as_in_the_output_schema() -> None:

@@ -152,7 +152,10 @@ def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
 def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
     code, document = call(capsys, "catalog")
     assert code == 0
-    assert [e["name"] for e in document["result"]["entries"]] == ["heat_transfer"]
+    assert [e["name"] for e in document["result"]["entries"]] == [
+        "heat_transfer",
+        "linear_elasticity",
+    ]
     code, document = call(capsys, "catalog", "heat_transfer")
     assert code == 0
     assert document["result"]["entry"]["name"] == "heat_transfer"
@@ -160,7 +163,7 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
     code, document = call(capsys, "catalog", "heat")
     assert code == 1
     assert codes(document) == ["cli.unknown_physics"]
-    assert document["issues"][0]["alternatives"] == ["heat_transfer"]
+    assert document["issues"][0]["alternatives"] == ["heat_transfer", "linear_elasticity"]
 
 
 def test_backends_command(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:

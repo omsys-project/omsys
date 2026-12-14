@@ -53,6 +53,7 @@ returns this list.
 | `material.file_not_found` | error | A material's `$ref` names a file that does not exist or cannot be read. | Give the path of a material file, relative to the case file. |
 | `material.invalid_file` | error | A material file is not valid YAML or JSON, is not a map of properties, or holds a `$ref` or placeholder of its own. Its properties are checked as an inline material's are, and those issues point at the case's `$ref`. | Fix the material file at the place the message names. |
 | `material.missing_property` | error | A material lacks a property its physics needs. | Add the property named in `expected` to the material. |
+| `material.out_of_range` | error | A material property is outside the range its physics allows, such as a Poisson's ratio of 0.5 or more. | Correct the value; the allowed range is in `expected`. |
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
 | `mesh.empty_selection` | error | A region's box or plane selects nothing in the geometry. | Check the coordinates against the geometry. |
@@ -60,6 +61,7 @@ returns this list.
 | `mesh.file_not_found` | error | A geometry or mesh file named in the case does not exist. | Give the path relative to the case file. |
 | `mesh.no_domain` | error | The geometry has no surface or volume to mesh. | Check that the geometry file holds a 2D or 3D body. |
 | `mesh.unknown_tag` | error | A region names entity tags the geometry does not have. | Use tags from `alternatives`; the Gmsh GUI shows them. |
+| `model.component_out_of_plane` | error | A vector has a z component, but the mesh is two-dimensional. | Remove the `z` component. |
 | `model.conflicting_solver_settings` | error | Solver settings contradict each other, e.g. a preconditioner for a direct solver. | Remove one of the two settings. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
 | `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |
@@ -67,6 +69,9 @@ returns this list.
 | `model.invalid_time_step` | error | The time step is not positive or is longer than the whole run. | Give a step between 0 and `end - start`. |
 | `model.missing_parameter` | error | A physics block lacks a parameter the run needs, e.g. an initial value for a transient run. | Add the parameter named in `expected`. |
 | `model.not_portable` | warning | The case uses backend options, which other backends ignore or read differently. | Keep them if the case is meant for that backend only; otherwise use the common `solver` settings. |
+| `model.plane_not_allowed` | error | `plane` is given, but the mesh is three-dimensional. | Remove `plane`. |
+| `model.plane_required` | error | A two-dimensional mesh needs `plane`: plane stress or plane strain. | Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long body. |
+| `model.unsupported_analysis` | error | The case asks for a transient run of a physics that has only a steady form, or the other way round. | Remove `solver.time` for a steady run, or choose a physics with a transient form. |
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |

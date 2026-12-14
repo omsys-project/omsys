@@ -258,6 +258,21 @@ def test_expressions_get_an_affine_conversion() -> None:
     assert by_pointer["/physics/body/boundary_conditions/0/value"].conversion == Conversion(1.0)
 
 
+def test_vector_components_take_the_dimension_of_their_property() -> None:
+    result = case_to_si(load("elastic_plate.yaml"), strict=True)
+    plate = result.data["physics"]["plate"]
+    assert plate["body_force"] == {"y": pytest.approx(-77e3)}
+    traction = plate["boundary_conditions"][2]["value"]
+    assert traction["x"] == pytest.approx(1e7)
+    by_pointer = {c.pointer: c for c in result.conversions}
+    assert by_pointer["/physics/plate/boundary_conditions/2/value/y"].conversion == Conversion(1e6)
+    assert by_pointer["/physics/plate/boundary_conditions/2/value/y"].dimension == "stress"
+    assert result.data["materials"]["steel"]["youngs_modulus"] == pytest.approx(2.1e11)
+    # A ratio needs no unit, so strict mode does not warn about a bare Poisson's ratio.
+    warned = {issue.pointer for issue in result.issues}
+    assert warned and all(p.startswith(("/geometry", "/mesh")) for p in warned)
+
+
 def test_conversions_are_recorded_for_the_report() -> None:
     result = case_to_si(load("plate_step.yaml"))
     by_pointer = {c.pointer: c for c in result.conversions}

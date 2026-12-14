@@ -372,7 +372,7 @@ class _Builder:
             uses += [
                 (
                     f"/physics/{name}/boundary_conditions/{i}/boundary",
-                    plain(c.root.boundary),
+                    plain(plain(c).boundary),
                     "boundary",
                 )
                 for i, c in enumerate(physics.boundary_conditions or [])

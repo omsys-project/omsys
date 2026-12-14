@@ -34,6 +34,9 @@ DIMENSIONS: dict[str, Dimension] = {
     "heat_flux": Dimension("[mass] / [time] ** 3", "W/m^2"),
     "heat_transfer_coefficient": Dimension("[mass] / [time] ** 3 / [temperature]", "W/(m^2*K)"),
     "power_density": Dimension("[mass] / [length] / [time] ** 3", "W/m^3"),
+    "stress": Dimension("[mass] / [length] / [time] ** 2", "Pa"),
+    "force_density": Dimension("[mass] / [length] ** 2 / [time] ** 2", "N/m^3"),
+    "dimensionless": Dimension("dimensionless", "1"),
 }
 """Dimension names and their meaning. ``temperature`` is an absolute temperature;
 ``temperature_difference`` has the same dimensionality but no offset (ADR 0013)."""

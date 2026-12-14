@@ -23,6 +23,8 @@ KNOWN_GAPS = {
     # Optional keys without a default accept null in the classes and mean "not given".
     "geometry_null.yaml",
     "physics_source_blank.yaml",
+    # `minProperties` (at least one displacement component) is not checked by the classes.
+    "elastic_displacement_without_component.yaml",
 }
 """Invalid examples the generated classes accept. The JSON Schema rejects them, and
 case files are validated against the schema, so these are gaps in the classes only.

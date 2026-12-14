@@ -34,11 +34,11 @@ physics:
 
 ## Material properties
 
-| Property | Symbol | SI unit | Needed for |
-|---|---|---|---|
-| `conductivity` | k | `W/(m*K)` | steady, transient |
-| `density` | ρ | `kg/m^3` | transient |
-| `specific_heat` | c_p | `J/(kg*K)` | transient |
+| Property | Symbol | SI unit | Needed for | Allowed values |
+|---|---|---|---|---|
+| `conductivity` | k | `W/(m*K)` | steady, transient | > 0 |
+| `density` | ρ | `kg/m^3` | transient | > 0 |
+| `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 |
 
 ## Parameters
 

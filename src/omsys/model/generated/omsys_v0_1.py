@@ -161,6 +161,13 @@ class Expression(BaseModel):
     """
 
 
+class PlaneModel(RootModel[Literal["stress", "strain"]]):
+    root: Annotated[Literal["stress", "strain"], Field(title="PlaneModel")]
+    """
+    On a two-dimensional mesh, required: `stress` for a thin plate loaded in its plane (no out-of-plane stress), `strain` for a long body (no out-of-plane strain). Not allowed on a three-dimensional mesh.
+    """
+
+
 class Resources(BaseModel):
     """Resource hints for the run (ADR 0009). User-level limits are enforced separately (ADR 0028)."""
 
@@ -367,6 +374,17 @@ class ScalarField(RootModel[Quantity | Expression]):
     """
 
 
+class VectorField(BaseModel):
+    """A vector by its components along the axes x, y and z, each a constant quantity or an expression. Components left out are not given: zero for loads, free for displacements. The property holding the vector names the dimension of its components."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    x: ScalarField | None = None
+    y: ScalarField | None = None
+    z: ScalarField | None = None
+
+
 class TemperatureCondition(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -406,6 +424,58 @@ class ConvectionCondition(BaseModel):
     ambient: Annotated[ScalarField, Field(json_schema_extra={"x-omsys-dimension": "temperature"})]
     """
     Ambient temperature T∞.
+    """
+
+
+class DisplacementCondition(BaseModel):
+    """At least one of `x`, `y` and `z`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["displacement"]
+    x: Annotated[ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "length"})] = (
+        None
+    )
+    """
+    Prescribed displacement along x; free if left out.
+    """
+    y: Annotated[ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "length"})] = (
+        None
+    )
+    """
+    Prescribed displacement along y; free if left out.
+    """
+    z: Annotated[ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "length"})] = (
+        None
+    )
+    """
+    Prescribed displacement along z; free if left out.
+    """
+
+
+class TractionCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["traction"]
+    value: Annotated[VectorField, Field(json_schema_extra={"x-omsys-dimension": "stress"})]
+    """
+    Force per unit area, by component.
+    """
+
+
+class PressureCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["pressure"]
+    value: Annotated[ScalarField, Field(json_schema_extra={"x-omsys-dimension": "stress"})]
+    """
+    Pressure pushing on the boundary; negative pulls outward.
     """
 
 
@@ -460,6 +530,13 @@ class HeatTransferBc(RootModel[TemperatureCondition | HeatFluxCondition | Convec
     root: Annotated[
         TemperatureCondition | HeatFluxCondition | ConvectionCondition,
         Field(title="HeatTransferBoundaryCondition"),
+    ]
+
+
+class LinearElasticityBc(RootModel[DisplacementCondition | TractionCondition | PressureCondition]):
+    root: Annotated[
+        DisplacementCondition | TractionCondition | PressureCondition,
+        Field(title="LinearElasticityBoundaryCondition"),
     ]
 
 
@@ -522,8 +599,39 @@ class HeatTransfer(BaseModel):
     """
 
 
-class PhysicsBlock(RootModel[HeatTransfer]):
-    root: Annotated[HeatTransfer, Field(title="PhysicsBlock")]
+class LinearElasticity(BaseModel):
+    """Small deformations of a linear elastic, isotropic solid at rest (catalog entry `linear_elasticity`)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["linear_elasticity"]
+    region: Name
+    """
+    The domain region the physics applies to.
+    """
+    material: Name
+    """
+    Name of a material in `materials`.
+    """
+    plane: Annotated[PlaneModel | None, Field(title="PlaneModel")] = None
+    """
+    On a two-dimensional mesh, required: `stress` for a thin plate loaded in its plane (no out-of-plane stress), `strain` for a long body (no out-of-plane strain). Not allowed on a three-dimensional mesh.
+    """
+    body_force: Annotated[
+        VectorField | None, Field(json_schema_extra={"x-omsys-dimension": "force_density"})
+    ] = None
+    """
+    Body force per unit volume f, such as density times gravity. Default 0.
+    """
+    boundary_conditions: list[LinearElasticityBc] | None = None
+    """
+    Conditions on boundary regions. Boundaries without a condition are free of traction.
+    """
+
+
+class PhysicsBlock(RootModel[HeatTransfer | LinearElasticity]):
+    root: Annotated[HeatTransfer | LinearElasticity, Field(title="PhysicsBlock")]
     """
     One physics from the catalog, selected by `type`.
     """
