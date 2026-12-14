@@ -239,6 +239,59 @@ def test_check_against_a_backend_applies_the_limits(
     assert codes(document) == ["config.invalid_toml"]
 
 
+def test_requested_wall_time_is_checked_against_the_limits(
+    fakes: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (fakes / "no-config.toml").write_text('[limits]\nwall_time = "1 h"\n', "utf-8")
+    code, document = call(capsys, "check", "case.yaml", "--backend", "fake", "--wall-time", "2 h")
+    assert code == 1
+    assert codes(document) == ["limits.wall_time_exceeded"]
+    code, document = call(capsys, "check", "case.yaml", "--backend", "fake", "--wall-time", "5 min")
+    assert code == 0, document
+    code, document = call(capsys, "run", "case.yaml", "--wall-time", "2 h")
+    assert codes(document) == ["limits.wall_time_exceeded"]
+    assert document["result"]["status"] == "refused"
+    code, document = call(capsys, "run", "case.yaml", "--wall-time", "-3 s")
+    assert codes(document) == ["cli.invalid_wall_time"]
+    code, document = call(capsys, "run", "case.yaml", "--wall-time", "3 m")
+    assert codes(document) == ["cli.invalid_wall_time"]  # metres are not a time
+    code, document = call(capsys, "run", "case.yaml", "--wall-time", "7200")
+    assert codes(document) == ["limits.wall_time_exceeded"]  # a plain number is seconds
+    code, document = call(capsys, "run", "case.yaml", "--wall-time", "600")
+    assert code == 0, document
+    code, document = call(capsys, "check", "case.yaml", "--wall-time", "soon")
+    assert codes(document) == ["cli.invalid_wall_time"]  # checked without --backend too
+
+
+def test_failed_verify_leaves_no_default_directory(
+    fakes: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (fakes / "bench.yaml").write_text("benchmark: nope\n", "utf-8")
+    code, document = call(capsys, "verify", "bench.yaml")
+    assert code == 1
+    assert set(codes(document)) == {"verify.invalid_benchmark"}
+    assert not (fakes / "runs" / "bench-1").exists()
+
+
+def test_backends_that_do_not_answer_are_timed_out(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    silent = {"silent": Component("fake_backend:SilentBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(silent))
+    monkeypatch.setattr(commands, "QUERY_TIMEOUT", 1.0)
+    code, document = call(capsys, "check", "case.yaml", "--backend", "silent")
+    assert code == 1
+    assert codes(document) == ["cli.backend_unavailable"]
+    assert "stopped" in document["issues"][0]["message"]
+
+
+def test_default_run_directories_are_claimed_once(fakes: Path) -> None:
+    first = commands.default_run_directory(Path("case.yaml"))
+    second = commands.default_run_directory(Path("case.yaml"))
+    assert (first.name, second.name) == ("case-1", "case-2")
+    assert first.is_dir() and second.is_dir()
+
+
 def test_unknown_backend(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:
     for command in ("check", "run"):
         code, document = call(capsys, command, "case.yaml", "--backend", "nope")
@@ -397,8 +450,8 @@ def test_output_schema_is_closed_for_every_command() -> None:
     assert not validator.is_valid({**base, "command": "frobnicate", "result": None})
     assert not validator.is_valid({**base, "command": "run", "result": {"status": "done"}})
     assert not validator.is_valid({**base, "command": "omsys", "result": {}})
-    assert not validator.is_valid({**base, "command": "errors", "result": None})
-    for command in ("schema", "catalog", "backends", "check", "run", "report"):
+    # Every command's result is null when it stopped on an unexpected error.
+    for command in ("errors", "schema", "catalog", "backends", "check", "run", "report"):
         assert validator.is_valid({**base, "command": command, "result": None})
         assert not validator.is_valid({**base, "command": command, "result": {"x": 1}})
 
@@ -459,6 +512,7 @@ def test_every_cli_code_is_produced_by_a_test() -> None:
         "cli.unexpected_error",
         "cli.mcp_unavailable",
         "cli.usage",
+        "cli.invalid_wall_time",
     }
     assert {c.code for c in registered_codes() if c.code.startswith("cli.")} == tested
 

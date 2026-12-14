@@ -76,12 +76,13 @@ def state_dir() -> Path:
     return Path(base) / "omsys"
 
 
-_BYTES = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([kMGT]i?B|B)\s*$")
 _BYTE_UNITS = {"B": 1} | {
-    f"{prefix}{suffix}": base**power
-    for power, prefix in enumerate("kMGT", start=1)
-    for suffix, base in (("B", 1000), ("iB", 1024))
+    unit: base**power
+    for power, (si, iec) in enumerate(zip("kMGT", "KMGT", strict=True), start=1)
+    for unit, base in ((f"{si}B", 1000), (f"{iec}iB", 1024))
 }
+"""SI sizes (kB, MB, GB, TB) and IEC sizes (KiB, MiB, GiB, TiB), as documented."""
+_BYTES = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(" + "|".join(_BYTE_UNITS) + r")\s*$")
 
 
 def _invalid(key: str, message: str, expected: str, found: Any) -> Issue:
@@ -99,8 +100,6 @@ def _bytes(value: Any) -> int:
         return int(value)
     if isinstance(value, str) and (match := _BYTES.match(value)):
         number, unit = match.groups()
-        if unit[0] == "k" and unit.endswith("iB"):
-            unit = "kiB"
         result: float = float(number) * _BYTE_UNITS[unit]
         if result >= 1:
             return math.floor(result)

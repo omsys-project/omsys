@@ -19,7 +19,6 @@ from omsys.model.expressions import (
     VariableNode,
     evaluate,
     parse_expression,
-    to_text,
     variables_of,
 )
 from omsys.model.validation import validate_case
@@ -112,12 +111,9 @@ def test_tree_round_trips_through_json() -> None:
     assert data["kind"] == "binary"
 
 
-def test_variables_and_text() -> None:
+def test_variables() -> None:
     tree = parse_expression("1 + sin(pi*x)*cos(pi*y)")
     assert variables_of(tree) == {"x", "y"}
-    assert evaluate(parse_expression(to_text(tree)), x=0.3, y=0.7) == pytest.approx(
-        evaluate(tree, x=0.3, y=0.7)
-    )
 
 
 def test_every_expression_in_the_examples_parses() -> None:

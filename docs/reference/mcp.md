@@ -20,10 +20,10 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `check` | `case`, `backend`, `strict` | Validates a case file without meshing or solving; with `backend`, also checks it against that backend and the limits |
-| `run` | `case`, `output`, `backend` | Runs a case into a new run directory, with `run.json` and the report |
+| `check` | `case`, `backend`, `strict`, `wall_time` | Validates a case file without meshing or solving; with `backend`, also checks it against that backend and the limits |
+| `run` | `case`, `output`, `backend`, `wall_time` | Runs a case into a new run directory, with `run.json` and the report |
 | `report` | `directory` | Writes a run's report again from its `run.json` |
-| `verify` | `benchmark`, `output`, `backend` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |
+| `verify` | `benchmark`, `output`, `backend`, `wall_time` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |
 | `schema` | `name`: `case`, `run`, `output` or `benchmark` | Returns a published schema |
 | `catalog` | `name` | Lists the physics catalog, or returns one entry |
 | `backends` | | Lists the backends and the mesher, with their manifests |
@@ -35,8 +35,10 @@ Each tool returns the same `omsys-output/v1` document as the matching [command](
 - the command's `result`;
 - `issues`, each with a stable [error code](errors.md).
 
-A failed command is still a document, with `ok: false`, so the codes, pointers and fixes reach the agent.
+A failed command is still a document, with `ok: false`, so the codes, pointers and fixes reach the agent. An error omsys did not expect is a document too, with `cli.unexpected_error`.
 
 ## Paths and limits
 
-Paths are files on the machine running omsys; give absolute paths. Every run is bounded by the same [limits](configuration.md) as the command line.
+Paths are files on the machine running omsys; give absolute paths. Every run is bounded by the same [limits](configuration.md) as the command line. `wall_time`, such as `"10 min"` or a number of seconds, asks for less time than the limit; for `verify` it bounds each level's run.
+
+An agent's case file can name any file the user can read: a [material file](materials.md) by `$ref` is read as data, and a `.geo` geometry or `mesh.file` is opened by Gmsh, which runs the Gmsh script in it, including commands, with the user's rights ([ADR 0065](../adr/0065-trusted-input-files-and-whole-run-limits.md)). Give an agent this server only where it may read those files and run Gmsh scripts, or run omsys inside a container.

@@ -123,7 +123,9 @@ class Solver:
         assert data.cell_tags is not None and data.facet_tags is not None
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
-        degree = self.problem.degree or self.mesh.geometry.cmap.degree
+        # The degree of the mesh's geometry, so the nodes of the result file are the
+        # degrees of freedom (see ``write``).
+        degree = self.mesh.geometry.cmap.degree
         self.V = fem.functionspace(self.mesh, ("Lagrange", degree))
         self.x = ufl.SpatialCoordinate(self.mesh)
         self.dx = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)(
@@ -205,13 +207,13 @@ class Solver:
         """Return each temperature condition with a function that updates it to ``t``."""
         tdim = self.mesh.topology.dim
         conditions: list[tuple[fem.DirichletBC, Callable[[], None]]] = []
-        for i, condition in enumerate(self.problem.conditions):
+        for condition in self.problem.conditions:
             if condition.type != "temperature":
                 continue
             facets = self.facet_tags.find(condition.tag)
             dofs = fem.locate_dofs_topological(self.V, tdim - 1, facets)
             target = fem.Function(self.V)
-            pointer = self.problem.pointers.get(f"condition {i}", "") + "/value"
+            pointer = condition.pointer + "/value"
 
             update = functools.partial(self.interpolate, condition.value, t, pointer, target, dofs)
             update()
@@ -226,12 +228,12 @@ class Solver:
         """
         tdim = self.mesh.topology.dim
         checks: list[Callable[[], None]] = []
-        for i, condition in enumerate(self.problem.conditions):
+        for condition in self.problem.conditions:
             if condition.type != "convection" or isinstance(condition.ambient, float):
                 continue
             facets = self.facet_tags.find(condition.tag)
             dofs = fem.locate_dofs_topological(self.V, tdim - 1, facets)
-            pointer = self.problem.pointers.get(f"condition {i}", "") + "/ambient"
+            pointer = condition.pointer + "/ambient"
             check = functools.partial(
                 self.interpolate, condition.ambient, t, pointer, fem.Function(self.V), dofs
             )
@@ -315,7 +317,7 @@ class Solver:
         self.interpolate(
             p.initial_temperature,
             t_old,
-            p.pointers.get("initial_temperature", ""),
+            f"{p.physics}/initial_temperature",
             u_old,
         )
         self.write(output, u_old, p.time.start)

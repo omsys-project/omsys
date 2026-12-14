@@ -38,6 +38,15 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - MCP server: `omsys mcp` serves `check`, `run`, `report`, `schema`, `catalog`, `backends` and `errors` as MCP tools over stdio, each returning the same `omsys-output/v1` document as the command line; needs the `mcp` extra (ADR 0061).
 - Fixed: a run into a relative directory failed in the engine; FEniCSx failed on cases with no source and no flux or convection boundary.
 - Diagnostics carry coded issues from the run, a time step must divide the run into whole steps, and a step that passes its wall time is stopped with every process it started (ADR 0057).
+- `omsys run`, `verify` and `check --backend` take `--wall-time`, and the MCP `run`, `verify` and `check` tools `wall_time`, a shorter wall time than the limit; an invalid one is `cli.invalid_wall_time` (ADR 0065).
+- ADR 0065: Gmsh files and material files a case names are trusted input, documented on the command-line, MCP and materials pages.
+- Fixed: the wall-time limit bounded only the engine; it now runs from the start of the run over every step, meshing included. The disk limit counts the whole run directory and is checked while each step runs, not only after it (ADR 0065).
+- Fixed: an issue from a backend with an error code omsys does not know crashed the run; backend codes need not be registered in the core (ADR 0065).
+- Fixed: two runs started at once could pick the same `runs/<case>-<n>` directory.
+- Fixed: the MCP tools returned a bare tool error, not a `cli.unexpected_error` document, on an error omsys did not expect.
+- Fixed: `disk` limits in `KiB`, `MiB`, `GiB` and `TiB` were refused; the units in the configuration page are now the ones accepted.
+- Fixed: `omsys backends` and `omsys check --backend` could wait forever on a backend that did not answer.
+- Fixed: the JSON pointer of an error at the root of a benchmark file was `/`; it is now the empty pointer.
 
 ### Changed
 

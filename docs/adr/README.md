@@ -71,3 +71,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0062](0062-verification-harness.md) | The verification harness | Accepted |
 | [0063](0063-parameters-and-placeholders.md) | Parameters and `${name}` placeholders | Accepted |
 | [0064](0064-material-files.md) | Material files by `$ref` | Accepted |
+| [0065](0065-trusted-input-files-and-whole-run-limits.md) | Gmsh files and material paths are trusted input; limits bound the whole run | Accepted |

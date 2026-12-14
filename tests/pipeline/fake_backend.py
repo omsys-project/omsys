@@ -142,6 +142,23 @@ class SlowBackend(FakeBackend):
         return super().run(native, resources)
 
 
+class SilentBackend(FakeBackend):
+    """Never answers when asked what it can do."""
+
+    def capabilities(self) -> Manifest:
+        time.sleep(60)
+        return super().capabilities()
+
+
+class FillingBackend(FakeBackend):
+    """Writes 2 MB while its engine runs, then takes far longer than any test allows."""
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        (native.directory / "filling.bin").write_bytes(bytes(2_000_000))
+        time.sleep(60)
+        return super().run(native, resources)
+
+
 def process_id() -> int:
     """Not a backend: a factory that makes an int."""
     return os.getpid()
@@ -198,6 +215,14 @@ class FakeMesher:
         return MeshOutcome(
             mesh=Mesh(path=path, format="msh4", dimension=2, regions=regions, nodes=4, cells=2)
         )
+
+
+class SlowMesher(FakeMesher):
+    """Takes far longer than any test's wall time to mesh."""
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        time.sleep(60)
+        return super().mesh(case, directory)
 
 
 class BigResultBackend(FakeBackend):

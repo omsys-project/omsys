@@ -5,8 +5,11 @@ single source of truth for the problem model; nothing here changes them.
 """
 
 import json
+from functools import cache
 from importlib.resources import files
 from typing import Any
+
+from jsonschema import Draft202012Validator
 
 SCHEMA_VERSIONS: tuple[str, ...] = ("omsys/v0.1",)
 """Schema versions this release reads, oldest first."""
@@ -27,3 +30,9 @@ def load_schema(version: str = CURRENT_SCHEMA_VERSION) -> dict[str, Any]:
     text = files("omsys.model").joinpath("schemas", schema_filename(version)).read_text("utf-8")
     schema: dict[str, Any] = json.loads(text)
     return schema
+
+
+@cache
+def case_validator() -> Draft202012Validator:
+    """Return the JSON Schema validator of the current case-file schema."""
+    return Draft202012Validator(load_schema())

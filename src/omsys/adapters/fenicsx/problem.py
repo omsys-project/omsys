@@ -20,6 +20,8 @@ Value = float | ExpressionConversion
 class Condition(Message):
     """A boundary condition on the facets with one physical-group tag."""
 
+    pointer: str
+    """JSON pointer of the condition in the case, for error messages."""
     region: str
     tag: int
     type: Literal["temperature", "heat_flux", "convection"]
@@ -58,8 +60,8 @@ class FenicsxProblem(Message):
     mesh: str
     """Mesh file name, relative to the native case directory."""
     dimension: Literal[2, 3]
-    degree: int | None = Field(default=None, ge=1, le=2)
-    """Degree of the Lagrange elements; None for the order of the mesh's geometry."""
+    physics: str
+    """JSON pointer of the physics block in the case, for error messages."""
     domain_region: str
     domain_tag: int
     conductivity: float
@@ -72,8 +74,6 @@ class FenicsxProblem(Message):
     linear: LinearSolverSettings
     petsc_options: dict[str, str | int | float | bool] = Field(default_factory=dict)
     """``solver.backend_options.fenicsx.petsc_options``, applied after omsys's own options."""
-    pointers: dict[str, str] = Field(default_factory=dict)
-    """JSON pointer in the case of each value above, for error messages."""
 
 
 def petsc_options(linear: LinearSolverSettings, ranks: int) -> dict[str, Any]:

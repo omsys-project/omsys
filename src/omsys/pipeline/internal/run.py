@@ -21,6 +21,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,9 +46,10 @@ from omsys.pipeline.internal.environments import (
     EnvironmentRecord,
     describe_environment,
 )
-from omsys.pipeline.internal.limits import Limits, TooManyJobs, job_slot
+from omsys.pipeline.internal.limits import Limits, TooManyJobs, check_disk, job_slot
 from omsys.pipeline.internal.report import read_record, remove_report, write_report
 from omsys.pipeline.internal.runner import (
+    RUN_GRACE,
     Environment,
     RemoteBackend,
     RemoteMesher,
@@ -57,7 +59,6 @@ from omsys.pipeline.internal.runner import (
 from omsys.pipeline.internal.steps import (
     BackendRun,
     Preflight,
-    analysis_of,
     check_mesh,
     execute,
     preflight,
@@ -114,15 +115,7 @@ def run_case(
     file's own directory: a case written elsewhere from another keeps that one's files.
     """
     case_file, directory = case_file.absolute(), directory.absolute()  # steps run elsewhere
-    if directory.exists() and any(directory.iterdir()):
-        issue = Issue(
-            "run.directory_not_empty",
-            "",
-            f"the run directory {directory} is not empty",
-            fix="choose a new directory; a run never overwrites another",
-        )
-        raise RunDirectoryNotEmpty(issue)
-    directory.mkdir(parents=True, exist_ok=True)
+    claim(directory, "run")
     builder = _Record(directory, case_file, source_directory)
     try:
         builder.run(mesher, backend, limits, requested_wall_time, jobs_directory)
@@ -156,6 +149,32 @@ class RunDirectoryNotEmpty(Exception):
         self.issue = issue
 
 
+CLAIM = "case"
+"""The folder whose creation claims a run directory: only one run can create it."""
+
+
+def claim(directory: Path, what: str = "run", folder: str = CLAIM) -> None:
+    """Make ``directory`` this run's own, or raise RunDirectoryNotEmpty.
+
+    The directory must be new or empty. Creating ``CLAIM`` in it is atomic, so of two
+    runs started into the same directory at once, only one gets it. ``folder`` is the
+    folder created, ``case`` for a run.
+    """
+    issue = Issue(
+        "run.directory_not_empty",
+        "",
+        f"the {what} directory {directory} is not empty",
+        fix="choose a new directory; a run never overwrites another",
+    )
+    if directory.exists() and any(directory.iterdir()):
+        raise RunDirectoryNotEmpty(issue)
+    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        (directory / folder).mkdir()
+    except FileExistsError:
+        raise RunDirectoryNotEmpty(issue) from None
+
+
 class _Record:
     """Builds the run record step by step; ``finish`` writes it."""
 
@@ -182,6 +201,9 @@ class _Record:
         self.diagnostics: dict[str, Any] | None = None
         self.timings: dict[str, float] = {}
         self.checks: list[str] = []
+        self.deadline: float | None = None
+        """When the run's wall time ends, as a ``time.monotonic()`` value (ADR 0053)."""
+        self.limits: Limits | None = None
 
     # --- the run ---------------------------------------------------------------------
 
@@ -193,6 +215,12 @@ class _Record:
         requested_wall_time: float | None,
         jobs_directory: Path | None,
     ) -> None:
+        self.limits = limits
+        if limits is not None:
+            wall_time = limits.wall_time
+            if requested_wall_time is not None:
+                wall_time = min(wall_time, requested_wall_time)
+            self.deadline = self.clock + wall_time
         if not self.validate():
             return
         self.environment(Environment("omsys", python=(sys.executable,)))
@@ -243,7 +271,24 @@ class _Record:
         if any(i.severity == "error" for i in issues):
             self.status = "refused"
             return
-        run = execute(backend, checked, si, mesh, self.directory / "native", limits, BackendRun())
+        if self.deadline is not None:
+            # The engine gets what is left of the run's wall time (ADR 0053).
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                self.add([_out_of_time(self.limits)])
+                return
+            resources = checked.resources.model_copy(update={"wall_time": left})
+            checked = dataclasses.replace(checked, resources=resources)
+        run = execute(
+            backend,
+            checked,
+            si,
+            mesh,
+            self.directory / "native",
+            limits,
+            BackendRun(),
+            disk_root=self.directory,
+        )
         self.record_backend_run(run)
         if run.results is None or not self.ok_so_far():
             return
@@ -266,11 +311,8 @@ class _Record:
         self.status = "failed"
 
     def validate(self) -> bool:
-        copy = Path("case") / self.case_file.name
-        (self.directory / "case").mkdir()
-        shutil.copyfile(self.case_file, self.directory / copy)
-        self.case_bytes = (self.directory / copy).read_bytes()
-        self.case_copy = copy
+        shutil.copyfile(self.case_file, self.directory / self.case_copy)  # case/ is the claim
+        self.case_bytes = (self.directory / self.case_copy).read_bytes()
         self.checks.append("case")
         try:
             text = self.case_bytes.decode("utf-8")
@@ -310,7 +352,19 @@ class _Record:
         return True
 
     def runner(self, role: str, environment: Environment) -> SubprocessRunner:
-        runner = SubprocessRunner(environment, self.directory / "steps" / role)
+        # No step runs past the run's wall time; the engine run, which stops itself at
+        # the wall time, is given a grace period to report it (ADR 0052, ADR 0053).
+        deadline = None if self.deadline is None else self.deadline + RUN_GRACE
+        watch = None
+        if self.limits is not None and self.limits.disk is not None:
+            limits = self.limits
+
+            def watch() -> Issue | None:
+                return next(iter(check_disk(self.directory, limits)), None)
+
+        runner = SubprocessRunner(
+            environment, self.directory / "steps" / role, deadline=deadline, watch=watch
+        )
         self.runners.append((role, runner))
         return runner
 
@@ -452,7 +506,7 @@ class _Record:
         return record
 
     def record(self) -> dict[str, Any]:
-        analysis = analysis_of(self.si) if self.si is not None else None
+        analysis = self.si.analysis if self.si is not None else None
         steps: list[dict[str, Any]] = []
         seconds: list[float] = []
         for role, runner in self.runners:
@@ -537,7 +591,7 @@ class _Record:
         for name, block in self.si.case.physics.items():
             physics = block.root.type
             entry = entries[physics]["x-omsys-catalog"]
-            result[_name(name)] = {
+            result[name] = {
                 "physics": physics,
                 "summary": entry["summary"],
                 "equation": entry["equation"],
@@ -553,14 +607,8 @@ class _Record:
         for name, block in self.si.case.physics.items():
             physics = block.root.type
             character = entries[physics]["x-omsys-catalog"]["character"][analysis]
-            result[_name(name)] = {"physics": physics, **character}
+            result[name] = {"physics": physics, **character}
         return result
-
-
-def _name(value: Any) -> str:
-    while hasattr(value, "root"):
-        value = value.root
-    return str(value)
 
 
 def _catalog_fields(si: SICase) -> dict[str, tuple[str, str]]:
@@ -588,15 +636,16 @@ def _relative(issue: Issue, directory: Path, case_directory: Path) -> Issue:
         (f"{directory.resolve()}{os.sep}", ""),
         (f"{directory}{os.sep}", ""),
         (f"{case_directory}{os.sep}", ""),
-        (str(Path.home()), "~"),
     ]
+    # The home folder only as a whole path segment: /home/ann, not /home/anna.
+    home = re.compile(re.escape(str(Path.home())) + rf"(?=$|{re.escape(os.sep)})")
 
     def strip(text: str | None) -> str | None:
         if text is None:
             return None
         for prefix, replacement in replacements:
             text = text.replace(prefix, replacement)
-        return text
+        return home.sub("~", text)
 
     return dataclasses.replace(
         issue,
@@ -604,6 +653,16 @@ def _relative(issue: Issue, directory: Path, case_directory: Path) -> Issue:
         expected=strip(issue.expected),
         found=strip(issue.found),
         fix=strip(issue.fix),
+    )
+
+
+def _out_of_time(limits: Limits | None) -> Issue:
+    wall_time = "" if limits is None else f" of {limits.wall_time:g} s"
+    return Issue(
+        "backend.timed_out",
+        "",
+        f"the run's wall time{wall_time} ended before the engine could start",
+        fix="raise `wall_time` under [limits], or make the case smaller",
     )
 
 
@@ -658,6 +717,7 @@ __all__ = [
     "Component",
     "RunDirectoryNotEmpty",
     "RunResult",
+    "claim",
     "run_case",
     "run_record_schema",
     "write_run_report",

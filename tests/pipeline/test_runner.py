@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
-from test_interfaces import si_case, square_mesh
+from test_interfaces import run_steps, si_case, square_mesh
 
 from omsys.pipeline.interfaces import Backend, Manifest, Resources
 from omsys.pipeline.internal.runner import (
@@ -18,7 +18,6 @@ from omsys.pipeline.internal.runner import (
     decode_arguments,
     encode_arguments,
 )
-from omsys.pipeline.internal.steps import run_backend
 
 HERE = Path(__file__).parent
 ENVIRONMENT = Environment("test", variables={"PYTHONPATH": str(HERE)})
@@ -36,7 +35,7 @@ def test_steps_cover_the_contract() -> None:
 def test_fake_backend_runs_out_of_process(tmp_path: Path) -> None:
     backend, runner = remote("FakeBackend", tmp_path)
     assert isinstance(backend, Backend)
-    run = run_backend(backend, si_case(), square_mesh(tmp_path), tmp_path / "native")
+    run = run_steps(backend, si_case(), square_mesh(tmp_path), tmp_path / "native")
     assert run.ok, run.issues
     assert [r.step for r in runner.records] == [
         "capabilities",
@@ -73,7 +72,7 @@ def test_worker_is_another_process(tmp_path: Path) -> None:
 
 def test_engine_failure_is_a_result_not_a_runner_error(tmp_path: Path) -> None:
     backend, _ = remote("FailingBackend", tmp_path)
-    run = run_backend(backend, si_case(), square_mesh(tmp_path), tmp_path / "native")
+    run = run_steps(backend, si_case(), square_mesh(tmp_path), tmp_path / "native")
     assert [i.code for i in run.issues] == ["backend.run_failed"]
 
 

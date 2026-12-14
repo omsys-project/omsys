@@ -164,7 +164,7 @@ def test_nulls_and_long_histories(succeeded: dict[str, Any]) -> None:
     assert f"| {CONVERGENCE_ROWS - 1} | {0.5 ** (CONVERGENCE_ROWS - 1)!r} |" in markdown
     assert f"| 249 | {0.5**249!r} |" in markdown
     assert f"| {CONVERGENCE_ROWS} |" not in markdown
-    assert "stopped: ran too long" in markdown
+    assert "stopped by omsys; see Issues" in markdown
 
 
 def test_report_is_written_again_from_run_json(tmp_path: Path) -> None:

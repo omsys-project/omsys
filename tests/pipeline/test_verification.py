@@ -246,7 +246,7 @@ RULE = {"rule": "convergence_rate", "norm": "l2", "expected": 2, "tolerance": 0.
 @pytest.mark.parametrize(
     ("changes", "pointer", "words"),
     [
-        ({"rules": None}, "/", "'rules' is a required property"),
+        ({"rules": None}, "", "'rules' is a required property"),
         (
             {"rules": [{**RULE, "field": "temperature", "rule": "peak"}]},
             "/rules/0/rule",

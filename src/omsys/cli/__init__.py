@@ -165,13 +165,19 @@ def _call(args: argparse.Namespace) -> Outcome:
     if command == "backends":
         return commands.backends()
     if command == "check":
-        return commands.check(Path(args.case), backend=args.backend, strict=args.strict)
+        return commands.check(
+            Path(args.case), backend=args.backend, strict=args.strict, wall_time=args.wall_time
+        )
     if command == "run":
         output = None if args.output is None else Path(args.output)
-        return commands.run(Path(args.case), output=output, backend=args.backend)
+        return commands.run(
+            Path(args.case), output=output, backend=args.backend, wall_time=args.wall_time
+        )
     if command == "verify":
         output = None if args.output is None else Path(args.output)
-        return commands.verify(Path(args.benchmark), output=output, backend=args.backend)
+        return commands.verify(
+            Path(args.benchmark), output=output, backend=args.backend, wall_time=args.wall_time
+        )
     assert command == "report"
     return commands.report(Path(args.directory))
 
@@ -199,10 +205,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("case", help="the case file")
     p.add_argument("--backend", help="also check the case against this backend and the limits")
     p.add_argument("--strict", action="store_true", help="warn about numbers without units")
+    p.add_argument("--wall-time", help="with --backend: the wall time a run would ask for")
     p = command("run", "run a case into a new run directory, with its run.json and report")
     p.add_argument("case", help="the case file")
     p.add_argument("--backend", help="the backend to use; needed when several are installed")
     p.add_argument("--output", "-o", help="the new run directory (default: runs/<case name>-<n>)")
+    p.add_argument(
+        "--wall-time",
+        help='the run\'s wall time, at most the limit, e.g. "10 min" (default: the limit)',
+    )
     p = command("report", "write the report of a run again from its run.json")
     p.add_argument("directory", help="the run directory")
     p = command("verify", "run a verification benchmark and report each of its rules")
@@ -211,6 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--output", "-o", help="the new directory for its runs (default: runs/<benchmark>-<n>)"
     )
+    p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
     sub.add_parser(
         "mcp",
         help="serve these commands as MCP tools over standard input and output",
@@ -273,10 +285,5 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(output_document(args.command, None, [issue]), indent=2))
         return EXIT_INTERRUPTED
     except Exception as err:  # reported as a coded document, never as a traceback
-        issue = Issue(
-            "cli.unexpected_error",
-            "",
-            f"omsys {args.command} stopped on an unexpected error: {type(err).__name__}: {err}",
-        )
-        outcome = Outcome(None, [issue])
+        outcome = Outcome(None, [commands.unexpected(args.command, err)])
     return _emit(args.command, outcome, args.json)

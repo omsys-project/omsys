@@ -24,7 +24,7 @@ conductivity: 45 W/(m*K)
 
 ### The reference
 
-- **Path:** relative to the case file; it may also be absolute. The file ends in `.yaml`, `.yml` or `.json`.
+- **Path:** relative to the case file; it may also be absolute or go up with `..`, to any file you can read ([ADR 0065](../adr/0065-trusted-input-files-and-whole-run-limits.md)). The file ends in `.yaml`, `.yml` or `.json`. It is read as data, never run, and its values are written to the run record.
 - **Local only:** never a URL, and no `#` fragment.
 - **Nothing beside `$ref`:** `{ $ref: lib/steel.yaml, density: 7850 kg/m^3 }` is refused. Properties are not merged.
 - **No placeholder:** a `${name}` cannot name the file ([parameters](parameters.md)).

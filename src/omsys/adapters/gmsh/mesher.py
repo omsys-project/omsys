@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import importlib.metadata
 import math
-import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from omsys.adapters.environments import environment_python
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.generated import plain
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     Mesh,
@@ -32,21 +33,11 @@ Kind = Literal["domain", "boundary"]
 def gmsh_environment_python() -> list[str]:
     """Return the command that starts Python in Gmsh's environment.
 
-    ``OMSYS_GMSH_PYTHON`` names it (a path, or a command such as
-    ``pixi run -e gmsh python``); otherwise the ``gmsh`` pixi environment of this
+    ``OMSYS_GMSH_PYTHON`` names it; otherwise the ``gmsh`` pixi environment of this
     checkout, if installed; otherwise the current interpreter, which is a separate
     process from omsys's own and so keeps Gmsh out of it.
     """
-    explicit = os.environ.get("OMSYS_GMSH_PYTHON")
-    if explicit:
-        return explicit.split()
-    for parent in Path(__file__).resolve().parents:
-        candidate = parent / ".pixi" / "envs" / "gmsh" / "bin" / "python"
-        if candidate.exists():
-            return [str(candidate)]
-    import sys
-
-    return [sys.executable]
+    return environment_python("gmsh", "OMSYS_GMSH_PYTHON")
 
 
 @dataclass
@@ -111,7 +102,7 @@ class _Builder:
         if generate:
             self._geometry()
         else:
-            path = self.case.resolve(_v(mesh_section.file))  # type: ignore[union-attr]
+            path = self.case.resolve(plain(mesh_section.file))  # type: ignore[union-attr]
             if not path.is_file():
                 return self._missing_file(path, "/mesh/file")
             gmsh.open(str(path))
@@ -130,7 +121,7 @@ class _Builder:
             return MeshOutcome(mesh=None, issues=self.issues)
         tags = self._physical_groups(regions)
         if generate:
-            size = float(_v(mesh_section.size))  # type: ignore[union-attr]
+            size = float(plain(mesh_section.size))  # type: ignore[union-attr]
             gmsh.option.setNumber("Mesh.MeshSizeMax", size)
             gmsh.option.setNumber("Mesh.MeshSizeMin", 0.0)
             gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
@@ -189,7 +180,7 @@ class _Builder:
             gmsh.model.occ.synchronize()
             self.sized_points = True
             return
-        path = self.case.resolve(_v(geometry.file))  # type: ignore[union-attr]
+        path = self.case.resolve(plain(geometry.file))  # type: ignore[union-attr]
         if not path.is_file():
             self._missing_file(path, "/geometry/file")
             return
@@ -247,7 +238,7 @@ class _Builder:
         if geometry is not None and hasattr(geometry, "shape"):
             regions.update(self._builtin_regions())
         for key, region in (self.case.case.regions or {}).items():
-            name = _v(key)
+            name = plain(key)
             kind: Kind = region.dim
             selected = self._select(name, kind, region.select.root)
             if selected is not None:
@@ -284,7 +275,7 @@ class _Builder:
         dim = self._dim(kind)
         existing = {t for _, t in gmsh.model.getEntities(dim)}
         if hasattr(selector, "physical_group"):
-            wanted = _v(selector.physical_group)
+            wanted = plain(selector.physical_group)
             group = self.file_groups.get(wanted)
             if group is None:
                 self.issues.append(
@@ -310,7 +301,7 @@ class _Builder:
                 return None
             return group[1]
         if hasattr(selector, "tags"):
-            tags = [int(_v(t)) for t in selector.tags]
+            tags = [int(plain(t)) for t in selector.tags]
             missing = [t for t in tags if t not in existing]
             if missing:
                 self.issues.append(
@@ -375,13 +366,13 @@ class _Builder:
 
     def _check_references(self, regions: dict[str, _Region]) -> None:
         for key, block in self.case.case.physics.items():
-            name = _v(key)
+            name = plain(key)
             physics = block.root
-            uses = [(f"/physics/{name}/region", _v(physics.region), "domain")]
+            uses = [(f"/physics/{name}/region", plain(physics.region), "domain")]
             uses += [
                 (
                     f"/physics/{name}/boundary_conditions/{i}/boundary",
-                    _v(c.root.boundary),
+                    plain(c.root.boundary),
                     "boundary",
                 )
                 for i, c in enumerate(physics.boundary_conditions or [])
@@ -423,18 +414,9 @@ class _Builder:
         return tags
 
 
-def _v(value: Any) -> Any:
-    """Return the plain value inside a generated root model (names, tags)."""
-    while hasattr(value, "root"):
-        value = value.root
-    return value
-
-
 def _point(values: Any) -> list[float]:
     """Return a point of the case (any nesting of generated root models) as x, y, z."""
-    while hasattr(values, "root"):
-        values = values.root
-    coords = [float(v.root if hasattr(v, "root") else v) for v in values]
+    coords = [float(plain(v)) for v in plain(values)]
     return coords + [0.0] * (3 - len(coords))
 
 

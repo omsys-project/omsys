@@ -10,7 +10,7 @@ A missing file means every setting takes its default. An invalid file stops omsy
 
 ## Limits
 
-The `[limits]` table bounds every run this user starts, whether from the command line, the Python API or the MCP server ([ADR 0028](../adr/0028-resource-limits-and-no-command-execution.md), [ADR 0053](../adr/0053-limits-configuration.md)).
+The `[limits]` table bounds every run this user starts, whether from the command line, the Python API or the MCP server ([ADR 0028](../adr/0028-resource-limits-and-no-command-execution.md), [ADR 0053](../adr/0053-limits-configuration.md), [ADR 0065](../adr/0065-trusted-input-files-and-whole-run-limits.md)).
 
 ```toml
 [limits]
@@ -23,8 +23,8 @@ jobs = 1             # runs going at the same time
 | Setting | Default | Enforced |
 |---|---|---|
 | `ranks` | the number of CPUs | Before the run: a case asking for more ranks is rejected (`limits.ranks_exceeded`). |
-| `wall_time` | `"24 h"` | The engine run is stopped when it passes the limit (`runner.timeout`). Asking for more is rejected before the run (`limits.wall_time_exceeded`). |
-| `disk` | no limit | After each step: a run that has written more is stopped (`limits.disk_exceeded`). |
+| `wall_time` | `"24 h"` | From the start of the run, over every step: meshing, the engine and the steps around it. A step still going when the time is up is stopped (`runner.timeout`). A run may ask for less with `--wall-time`; asking for more is rejected before the run (`limits.wall_time_exceeded`). |
+| `disk` | no limit | Everything in the run directory, measured about once a second while each step runs and after it ends: a step that passes the limit is stopped (`limits.disk_exceeded`). |
 | `jobs` | `1` | Before the run: when as many runs are already going, it is rejected (`limits.too_many_jobs`). |
 
 Sizes take the units `B`, `kB`, `MB`, `GB`, `TB` (powers of 1000) and `KiB`, `MiB`, `GiB`, `TiB` (powers of 1024). Times take any time unit, such as `s`, `min` or `h`.
