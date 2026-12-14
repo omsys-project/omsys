@@ -17,7 +17,7 @@ import yaml
 from jsonschema import ValidationError
 
 from omsys.model.case_text import CaseTextError, parse_case_text
-from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.catalog import CATALOG_KEY, catalog_entries, in_range, range_text
 from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import Issue
 from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression, variables_of
@@ -50,6 +50,9 @@ _FORMATS = {
     "material_file": "a local path ending in .yaml, .yml or .json, not a URL and without #",
     "expression": "a formula of numbers, x, y, z, t, pi, + - * / ^, parentheses and functions",
 }
+
+ONE_OF_KEYS = "x-omsys-at-least-one-of"
+"""Schema annotation naming the keys of which a `minProperties` object needs one."""
 
 _BOX_BOUNDARIES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
 
@@ -275,13 +278,6 @@ def schema_issues(data: Any) -> list[Issue]:
     return issues
 
 
-def _description(error: ValidationError) -> str | None:
-    """Return the description of the schema node an error is about, if it has one."""
-    node = error.schema
-    found = node.get("description") if isinstance(node, dict) else None
-    return found if isinstance(found, str) else None
-
-
 def _from_error(error: ValidationError, base: str) -> list[Issue]:
     """Translate one jsonschema error, found under ``base``, into coded issues."""
     pointer = join(base, error.absolute_path)
@@ -364,6 +360,18 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
                 found=str(instance),
             )
         ]
+    one_of_keys = error.schema.get(ONE_OF_KEYS) if isinstance(error.schema, dict) else None
+    if keyword == "minProperties" and isinstance(one_of_keys, list):
+        named = ", ".join(f"`{k}`" for k in one_of_keys)
+        return [
+            Issue(
+                "schema.out_of_range",
+                pointer,
+                f"needs at least one of {named}",
+                expected=f"at least one of {', '.join(one_of_keys)}",
+                found=_short(instance),
+            )
+        ]
     if keyword in (
         "minimum",
         "maximum",
@@ -394,7 +402,6 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
                 expected=bound,
                 found=_short(instance),
                 # A count of entries says little; the schema's description says which.
-                fix=_description(error) if keyword == "minProperties" else None,
             )
         ]
     if keyword == "uniqueItems":
@@ -687,11 +694,13 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
             issues.append(
                 Issue(
                     "model.unsupported_analysis",
-                    "/solver/time",
+                    "/solver/time" if analysis == "transient" else "/solver",
                     f"{block['type']} has no {analysis} form in this schema version",
                     expected=", ".join(character),
                     found=analysis,
-                    fix="remove `solver.time` for a steady run",
+                    fix="remove `solver.time` for a steady run"
+                    if analysis == "transient"
+                    else "add `solver.time` for a transient run",
                 )
             )
         region(block["region"], "domain", f"{base}/region")
@@ -838,24 +847,16 @@ def _range_issues(si: dict[str, Any]) -> list[Issue]:
                 continue
             checked.add(key)
             value = float(material[name])
-            low, high = limits.get("exclusive_minimum"), limits.get("exclusive_maximum")
-            if (low is None or value > low) and (high is None or value < high):
+            if in_range(value, limits):
                 continue
-            bounds = " and ".join(
-                text
-                for text in (
-                    f"greater than {low:g}" if low is not None else None,
-                    f"less than {high:g}" if high is not None else None,
-                )
-                if text
-            )
+            unit = DIMENSIONS[prop["dimension"]].si_unit
             issues.append(
                 Issue(
                     "material.out_of_range",
                     f"/materials/{escape(block['material'])}/{escape(name)}",
-                    f"{name} must be {bounds} ({DIMENSIONS[prop['dimension']].si_unit}); "
-                    f"it is {value:g}",
-                    expected=bounds,
+                    f"{name} must be {range_text(limits)}; it is {value:g}"
+                    + (f" {unit}" if prop["dimension"] != "dimensionless" else ""),
+                    expected=range_text(limits),
                     found=f"{value:g}",
                 )
             )

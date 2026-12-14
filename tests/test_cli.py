@@ -134,6 +134,29 @@ def codes(document: dict[str, Any]) -> list[str]:
     return [issue["code"] for issue in document["issues"]]
 
 
+ELASTIC = [
+    ("elastic_without_plane.yaml", [("model.plane_required", "/physics/plate")]),
+    (
+        "elastic_poisson_ratio_out_of_range.yaml",
+        [
+            ("material.out_of_range", "/materials/rubber/poisson_ratio"),
+            ("material.out_of_range", "/materials/rubber/youngs_modulus"),
+        ],
+    ),
+    ("elastic_transient.yaml", [("model.unsupported_analysis", "/solver/time")]),
+]
+
+
+@pytest.mark.parametrize(("name", "expected"), ELASTIC)
+def test_check_reports_elasticity_codes(
+    capsys: pytest.CaptureFixture[str], name: str, expected: list[tuple[str, str]]
+) -> None:
+    path = Path(__file__).parent / "model" / "cases" / "rejected" / name
+    code, document = call(capsys, "check", str(path))
+    assert code == 1
+    assert [(i["code"], i["pointer"]) for i in document["issues"]] == expected
+
+
 def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
     for name in ("case", "run", "output", "benchmark"):
         code, document = call(capsys, "schema", name)

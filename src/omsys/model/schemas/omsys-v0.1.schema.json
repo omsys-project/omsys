@@ -349,10 +349,11 @@
     },
     "vector_field": {
       "title": "VectorField",
-      "description": "A vector by its components along the axes x, y and z, each a constant quantity or an expression. Components left out are not given: zero for loads, free for displacements. The property holding the vector names the dimension of its components.",
+      "description": "A vector by its components along the axes x, y and z, each a constant quantity or an expression. Components left out are 0. The property holding the vector names the dimension of its components.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
+      "x-omsys-at-least-one-of": ["x", "y", "z"],
       "properties": {
         "x": { "$ref": "#/$defs/scalar_field" },
         "y": { "$ref": "#/$defs/scalar_field" },
@@ -674,6 +675,7 @@
       "additionalProperties": false,
       "required": ["boundary", "type"],
       "minProperties": 3,
+      "x-omsys-at-least-one-of": ["x", "y", "z"],
       "properties": {
         "boundary": { "$ref": "#/$defs/name" },
         "type": { "const": "displacement" },

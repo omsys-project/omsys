@@ -104,6 +104,23 @@ def test_failures_are_documents_with_codes(fakes: Path) -> None:
         assert document["ok"] is False
 
 
+def test_check_reports_elasticity_codes() -> None:
+    rejected = Path(__file__).parent / "model" / "cases" / "rejected"
+    _, documents = session(
+        [
+            ("check", {"case": str(rejected / "elastic_z_component_in_2d.yaml")}),
+            ("check", {"case": str(rejected / "elastic_plane_in_3d.yaml")}),
+        ]
+    )
+    assert [[(i["code"], i["pointer"]) for i in d["issues"]] for d in documents] == [
+        [
+            ("model.component_out_of_plane", "/physics/plate/body_force/z"),
+            ("model.component_out_of_plane", "/physics/plate/boundary_conditions/0/z"),
+        ],
+        [("model.plane_not_allowed", "/physics/plate/plane")],
+    ]
+
+
 def test_check_reads_material_files_beside_the_case(fakes: Path) -> None:
     text = (fakes / "case.yaml").read_text("utf-8")
     materials = [line for line in text.splitlines() if line.startswith("materials:")]

@@ -46,14 +46,21 @@ def _options(options: list[dict[str, Any]]) -> list[str]:
     return ["## Options", "", *_table(["Key", "Values", "Description"], rows), ""]
 
 
-def _range(limits: dict[str, float] | None) -> str:
-    """Render the range a material property must lie in, as in ``0 < value < 0.5``."""
+def range_text(limits: dict[str, float] | None) -> str:
+    """Render the range a material property must lie in, as in ``-1 < value < 0.5``."""
     if not limits:
         return "any"
     low, high = limits.get("exclusive_minimum"), limits.get("exclusive_maximum")
     if low is not None and high is not None:
         return f"{low:g} < value < {high:g}"
     return f"> {low:g}" if low is not None else f"< {high:g}"
+
+
+def in_range(value: float, limits: dict[str, float] | None) -> bool:
+    """Return whether ``value`` lies in a property's range (bounds excluded)."""
+    limits = limits or {}
+    low, high = limits.get("exclusive_minimum"), limits.get("exclusive_maximum")
+    return (low is None or value > low) and (high is None or value < high)
 
 
 def render_entry_markdown(definition: dict[str, Any]) -> str:
@@ -99,7 +106,7 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
                     p["symbol"],
                     _unit(p["dimension"]),
                     ", ".join(p["required_for"]),
-                    _range(p.get("range")),
+                    range_text(p.get("range")),
                 ]
                 for p in entry["material_properties"]
             ],

@@ -68,8 +68,8 @@ physics:
 A vector is written by its components: `{x: ..., y: ..., z: ...}`, the schema's `vector_field`.
 
 - Each component is a `scalar_field`, a quantity or an expression, so loads can vary in space.
-- The property holding the vector names the dimension of its components. The unit converter passes a property's dimension down into the vector's components, and records each one by its own pointer (`.../value/x`).
-- Components left out mean 0 for loads and free for displacements. A displacement condition must give at least one component.
+- The property holding the vector names the dimension of its components. The unit converter passes a property's dimension down into a `vector_field`'s components, and into nothing else, and records each one by its own pointer (`.../value/x`).
+- Components left out mean 0. A displacement condition has its components `x`, `y` and `z` on the condition itself, and those left out are free. Both need at least one component; the schema annotation `x-omsys-at-least-one-of` names them, so the error says which keys are missing rather than counting entries.
 - A `z` component on a two-dimensional mesh is an error, `model.component_out_of_plane`. A list (`[0, 0]`) was rejected because it cannot leave a component out of a displacement.
 
 ### Options

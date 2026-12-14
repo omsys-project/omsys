@@ -375,7 +375,7 @@ class ScalarField(RootModel[Quantity | Expression]):
 
 
 class VectorField(BaseModel):
-    """A vector by its components along the axes x, y and z, each a constant quantity or an expression. Components left out are not given: zero for loads, free for displacements. The property holding the vector names the dimension of its components."""
+    """A vector by its components along the axes x, y and z, each a constant quantity or an expression. Components left out are 0. The property holding the vector names the dimension of its components."""
 
     model_config = ConfigDict(
         extra="forbid",
