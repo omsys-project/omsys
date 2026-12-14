@@ -24,7 +24,7 @@ Acceptance: foundation PRs merged with green CI; `main` and release tags protect
 
 ## M1 — First solve
 
-Acceptance: heat conduction with a manufactured solution on FEniCSx; convergence rate within ±0.1 of theory, run through the CLI and through a scripted MCP session.
+Acceptance: heat conduction with a manufactured solution on FEniCSx; convergence rate within ±0.1 of theory, run through the CLI and through a scripted MCP session. Tested by [`tests/acceptance/test_first_solve.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_first_solve.py), which runs the shipped benchmark both ways in CI.
 
 | # | Task | Labels | Done when |
 |---|---|---|---|
