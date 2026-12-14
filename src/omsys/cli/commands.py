@@ -89,7 +89,7 @@ def errors() -> Outcome:
 
 
 def schema(name: str = "case") -> Outcome:
-    """Return a published schema: case files, run records, command output or benchmarks."""
+    """Return a published schema: case files, runs, output, benchmarks or manifests."""
     if name not in SCHEMAS:
         return Outcome(None, [_unknown("cli.unknown_schema", "schema", name, list(SCHEMAS))])
     document = SCHEMAS[name]()

@@ -268,3 +268,21 @@ class MaterialRefusingBackend(FakeBackend):
         return CheckReport(
             issues=[Issue("backend.not_well_posed", pointer, "not this conductivity")]
         )
+
+
+class ElsewhereBackend(FakeBackend):
+    """A fake backend that runs on another platform only."""
+
+    def __init__(self) -> None:
+        other = "linux-64" if sys.platform == "win32" else "win-64"
+        super().__init__(manifest=FakeBackend().manifest.model_copy(update={"platforms": [other]}))
+
+
+class HyperbolicBackend(FakeBackend):
+    """A fake backend that solves nonlinear, hyperbolic problems only."""
+
+    def __init__(self) -> None:
+        characters = CharacterSupport(linearity=["nonlinear"], types=["hyperbolic"])
+        super().__init__(
+            manifest=FakeBackend().manifest.model_copy(update={"characters": characters})
+        )

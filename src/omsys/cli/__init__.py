@@ -98,7 +98,13 @@ def _text_backends(result: dict[str, Any]) -> None:
             continue
         physics = ", ".join(manifest["physics"])
         parallel = "parallel" if manifest["parallel"] else "serial"
-        print(f"{backend['name']}  {manifest['engine']}  {parallel}  physics: {physics}")
+        platforms = ", ".join(manifest["platforms"])
+        characters = manifest["characters"]
+        character = f"{', '.join(characters['linearity'])}; {', '.join(characters['types'])}"
+        print(
+            f"{backend['name']}  {manifest['engine']}  {parallel}  physics: {physics}  "
+            f"platforms: {platforms}  characters: {character}"
+        )
     for mesher in result["meshers"]:
         print(f"{mesher['name']}  mesher (environment {mesher['environment']})")
 

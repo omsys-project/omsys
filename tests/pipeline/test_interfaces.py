@@ -173,10 +173,12 @@ def manifest(**changes: Any) -> Manifest:
     ],
 )
 def test_capability_check(
+    monkeypatch: pytest.MonkeyPatch,
     changed: dict[str, Any],
     case_change: Callable[[Any], None] | None,
     expected: list[tuple[str, str]],
 ) -> None:
+    monkeypatch.setattr("omsys.pipeline.internal.steps.current_platform", lambda: "linux-64")
     issues = check_capabilities(manifest(**changed), si_case(change=case_change))
     assert [(i.code, i.pointer) for i in issues] == expected
 
@@ -387,6 +389,17 @@ def test_manifest_json_schema_is_valid() -> None:
     assert not Draft202012Validator(schema).is_valid(without_platforms)
 
 
+def test_catalog_characters_are_ones_a_manifest_can_list() -> None:
+    from typing import get_args
+
+    from omsys.model.catalog import CATALOG_KEY, catalog_entries
+
+    for entry in catalog_entries().values():
+        for character in entry[CATALOG_KEY]["character"].values():
+            assert character["linearity"] in get_args(interfaces.Linearity)
+            assert character["type"] in get_args(interfaces.EquationType)
+
+
 @pytest.mark.parametrize(
     ("system", "machine", "expected"),
     [
@@ -403,6 +416,7 @@ def test_current_platform(
 ) -> None:
     monkeypatch.setattr("sys.platform", system)
     monkeypatch.setattr("platform.machine", lambda: machine)
+    monkeypatch.setattr("omsys.pipeline.internal.steps._translated", lambda: False)
     assert current_platform() == expected
 
 

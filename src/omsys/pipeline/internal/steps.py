@@ -6,11 +6,12 @@ Not part of the public surface: adapters must not import this module.
 from __future__ import annotations
 
 import platform
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.catalog import character_of
 from omsys.model.errors import Issue
 from omsys.model.generated import plain
 from omsys.model.validation import mesh_dimension_issues
@@ -37,10 +38,27 @@ def resources_of(case: SICase) -> Resources:
     return Resources(ranks=hints.ranks, gpu=hints.gpu)
 
 
+def _translated() -> bool:
+    """Return whether this process runs translated by Rosetta."""
+    try:
+        found = subprocess.run(
+            ["sysctl", "-n", "sysctl.proc_translated"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return found.stdout.strip() == "1"
+
+
 def current_platform() -> str:
     """Return this machine's platform as conda names it, such as ``linux-64``."""
     system = {"linux": "linux", "darwin": "osx", "win32": "win"}.get(sys.platform, sys.platform)
     machine = platform.machine().lower()
+    if system == "osx" and machine == "x86_64" and _translated():
+        machine = "arm64"  # an x86_64 Python under Rosetta on Apple silicon
     arch = {"x86_64": "64", "amd64": "64", "arm64": "arm64", "aarch64": "aarch64"}
     if system == "linux" and machine == "arm64":
         machine = "aarch64"
@@ -73,7 +91,6 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
             )
         )
     analysis = case.analysis
-    entries = catalog_entries()
     for name, block in case.case.physics.items():
         physics = block.root
         pointer = f"/physics/{name}"
@@ -89,7 +106,9 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 )
             )
             continue
+        character = character_of(physics.type, analysis)
         if analysis not in support.analyses:
+            character = None  # one problem, reported once
             issues.append(
                 Issue(
                     "backend.unsupported_analysis",
@@ -99,7 +118,6 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                     alternatives=tuple(support.analyses),
                 )
             )
-        character = entries[physics.type][CATALOG_KEY]["character"].get(analysis)
         if character is not None:
             for key, supported in (
                 ("linearity", manifest.characters.linearity),

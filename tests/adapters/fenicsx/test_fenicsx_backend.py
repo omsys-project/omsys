@@ -10,6 +10,7 @@ import json
 import math
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -151,6 +152,9 @@ def test_capabilities(tmp_path: Path) -> None:
     assert manifest.physics["heat_transfer"].analyses == ["steady", "transient"]
     # The published manifest schema accepts what the backend publishes (M2-2).
     Draft202012Validator(manifest_schema()).validate(json.loads(manifest.to_json()))
+    # It runs where its pixi environment installs.
+    pixi = tomllib.loads((Path(__file__).parents[3] / "pixi.toml").read_text("utf-8"))
+    assert sorted(manifest.platforms) == sorted(pixi["workspace"]["platforms"])
 
 
 # Exact for linear elements: T = 300 + 100 x, with k = 45 W/(m K).

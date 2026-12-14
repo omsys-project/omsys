@@ -61,6 +61,7 @@ MeshFormat = Literal["msh4", "xdmf"]
 Platform = Literal["linux-64", "linux-aarch64", "osx-64", "osx-arm64", "win-64"]
 """Operating system and processor, named as conda names its platforms."""
 Linearity = Literal["linear", "nonlinear"]
+"""Whether a problem is linear in its unknowns (ADR 0036)."""
 EquationType = Literal["elliptic", "parabolic", "hyperbolic"]
 """The kinds of equation in a catalog entry's mathematical character (ADR 0036)."""
 
@@ -217,8 +218,8 @@ class PhysicsSupport(Message):
 class CharacterSupport(Message):
     """The mathematical characters a backend can solve (ADR 0036, ADR 0067)."""
 
-    linearity: list[Linearity] = Field(min_length=1)
-    types: list[EquationType] = Field(min_length=1)
+    linearity: list[Linearity] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
+    types: list[EquationType] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
     """Elliptic (steady), parabolic (diffusive transient), hyperbolic (waves)."""
 
 
@@ -241,7 +242,7 @@ class Manifest(Message):
     parallel: bool
     """Whether the backend runs on more than one MPI rank (ADR 0009)."""
     gpu: bool = False
-    platforms: list[Platform] = Field(min_length=1)
+    platforms: list[Platform] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
     """Platforms the backend runs on (ADR 0030)."""
     characters: CharacterSupport
     """Mathematical characters it can solve, matched against the case's (ADR 0036)."""

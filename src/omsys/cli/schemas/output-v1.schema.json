@@ -458,7 +458,7 @@
                 "type": "boolean"
               },
               "manifest": {
-                "description": "The backend's capability manifest (ADR 0008); null when its environment could not be started.",
+                "description": "The backend's capability manifest (ADR 0008), following `omsys schema manifest`; null when its environment could not be started.",
                 "type": [
                   "object",
                   "null"

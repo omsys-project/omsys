@@ -27,9 +27,11 @@ The manifest gains two required fields:
 ```
 
 - **`platforms`:** the platforms the backend runs on, named as conda names them (`linux-64`, `linux-aarch64`, `osx-64`, `osx-arm64`, `win-64`), at least one.
-  - The core compares the list with the platform omsys runs on and refuses others with `backend.unsupported_platform`. Backends run on the same machine as omsys; a container runner can map platforms later.
+  - The core compares the list with the machine's platform and refuses others with `backend.unsupported_platform`. An x86_64 Python under Rosetta counts as `osx-arm64`, the machine it runs on.
+  - The manifest is read from the backend's own environment, so the check is reached only when that environment starts. An environment that cannot be installed or started on a platform gives `cli.backend_unavailable` instead. A container runner can map platforms later.
 - **`characters`:** the linearity (`linear`, `nonlinear`) and kinds of equation (`elliptic`, `parabolic`, `hyperbolic`) the backend can solve.
   - Before anything runs, the core looks up each physics block's character for the run's analysis in the catalog ([0036](0036-mathematical-characterisation.md)). It refuses a linearity or a kind of equation the manifest does not list, with `backend.unsupported_character` at the physics block.
+  - A block whose analysis the backend lacks gets `backend.unsupported_analysis` only, not a character issue as well.
   - Symmetry and definiteness are not in the manifest; they choose solvers ([0037](0037-automatic-backend-and-solver-selection.md)) rather than rule a backend out.
 
 **The schema.** The manifest's JSON Schema, `omsys-manifest/v1`, is made from the `Manifest` model, as [0051](0051-backend-contract-v1.md) says.
