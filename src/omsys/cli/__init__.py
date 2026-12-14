@@ -125,6 +125,20 @@ def _text_report(result: dict[str, Any]) -> None:
         print(Path(result["directory"]) / result[key])
 
 
+def _text_verify(result: dict[str, Any]) -> None:
+    print(f"{result['status']}: {result['title']}")
+    for level in result["levels"]:
+        cells = "-" if level["cells"] is None else level["cells"]
+        print(f"  {level['directory']}: {level['status']}, {cells} cells ({level['value']})")
+    for rule in result["rules"]:
+        rates = ", ".join(f"{r:.3f}" for r in rule["rates"]) or "not measured"
+        print(
+            f"  {rule['status']}: {rule['field']} {rule['norm']} rate {rule['expected']}"
+            f" ± {rule['tolerance']}: {rates}"
+        )
+    print(f"runs: {result['directory']}")
+
+
 _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "errors": _text_errors,
     "schema": _text_schema,
@@ -133,6 +147,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "check": _text_check,
     "run": _text_run,
     "report": _text_report,
+    "verify": _text_verify,
 }
 
 
@@ -154,6 +169,9 @@ def _call(args: argparse.Namespace) -> Outcome:
     if command == "run":
         output = None if args.output is None else Path(args.output)
         return commands.run(Path(args.case), output=output, backend=args.backend)
+    if command == "verify":
+        output = None if args.output is None else Path(args.output)
+        return commands.verify(Path(args.benchmark), output=output, backend=args.backend)
     assert command == "report"
     return commands.report(Path(args.directory))
 
@@ -170,8 +188,10 @@ def build_parser() -> argparse.ArgumentParser:
         return p
 
     command("errors", "list every error code omsys can report, with how to fix it")
-    p = command("schema", "print a published schema: case files, run records or command output")
-    p.add_argument("name", nargs="?", default="case", help="case, run or output")
+    p = command(
+        "schema", "print a published schema: case files, run records, benchmarks or command output"
+    )
+    p.add_argument("name", nargs="?", default="case", help="case, run, output or benchmark")
     p = command("catalog", "list the physics catalog, or show one entry")
     p.add_argument("name", nargs="?", help="a catalog entry, such as heat_transfer")
     command("backends", "list the installed backends and their capabilities")
@@ -185,6 +205,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o", help="the new run directory (default: runs/<case name>-<n>)")
     p = command("report", "write the report of a run again from its run.json")
     p.add_argument("directory", help="the run directory")
+    p = command("verify", "run a verification benchmark and report each of its rules")
+    p.add_argument("benchmark", help="the benchmark file")
+    p.add_argument("--backend", help="the backend to use; needed when several are installed")
+    p.add_argument(
+        "--output", "-o", help="the new directory for its runs (default: runs/<benchmark>-<n>)"
+    )
     sub.add_parser(
         "mcp",
         help="serve these commands as MCP tools over standard input and output",

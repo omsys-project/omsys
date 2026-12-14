@@ -135,7 +135,7 @@ def codes(document: dict[str, Any]) -> list[str]:
 
 
 def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
-    for name in ("case", "run", "output"):
+    for name in ("case", "run", "output", "benchmark"):
         code, document = call(capsys, "schema", name)
         assert code == 0
         assert document["result"]["schema"] == commands.SCHEMAS[name]()
@@ -144,7 +144,7 @@ def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
     code, document = call(capsys, "schema", "mesh")
     assert code == 1
     assert codes(document) == ["cli.unknown_schema"]
-    assert document["issues"][0]["alternatives"] == ["case", "run", "output"]
+    assert document["issues"][0]["alternatives"] == ["case", "run", "output", "benchmark"]
     assert main(["schema", "output"]) == 0
     assert json.loads(capsys.readouterr().out) == output_schema()
 
@@ -286,6 +286,54 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
     code, document = call(capsys, "report", "runs")
     assert code == 1
     assert codes(document) == ["run.record_unreadable"]
+
+
+BENCHMARK = """\
+benchmark: omsys-benchmark/v1
+title: fake
+source: a test
+case: case.yaml
+exact: {temperature: "293.15"}
+refinement: {pointer: /mesh/size, values: [1 cm, 0.5 cm]}
+rules:
+  - {rule: convergence_rate, field: temperature, norm: l2, expected: 2, tolerance: 0.1,
+     reason: a test}
+"""
+
+
+def test_verify_command(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (fakes / "bench.yaml").write_text(BENCHMARK, encoding="utf-8")
+    # The fake mesher does not refine and the fake backend writes no real result: the
+    # rule fails, and the document says why.
+    code, document = call(capsys, "verify", "bench.yaml")
+    assert code == 1
+    result = document["result"]
+    assert result["status"] == "failed"
+    assert result["directory"] == str(fakes / "runs" / "bench-1")
+    assert [level["directory"] for level in result["levels"]] == ["level-1", "level-2"]
+    assert [level["value"] for level in result["levels"]] == ["1 cm", "0.5 cm"]
+    assert result["rules"][0]["status"] == "failed"
+    assert "verify.not_refined" in codes(document)
+    assert codes(document)[-1] == "verify.rule_failed"
+    assert (fakes / "runs" / "bench-1" / "level-2" / "run.json").is_file()
+
+    code, document = call(capsys, "verify", "bench.yaml", "-o", "runs/bench-1")
+    assert code == 1 and codes(document) == ["run.directory_not_empty"]
+    code, document = call(capsys, "verify", "missing.yaml")
+    assert code == 1 and codes(document) == ["cli.file_not_found"]
+    assert "benchmark file" in document["issues"][0]["message"]
+    (fakes / "bad.yaml").write_text("benchmark: omsys-benchmark/v1\n", "utf-8")
+    code, document = call(capsys, "verify", "bad.yaml")
+    assert code == 1 and set(codes(document)) == {"verify.invalid_benchmark"}
+    assert document["result"] is None
+    code, document = call(capsys, "verify", "bench.yaml", "--backend", "nope")
+    assert codes(document) == ["cli.unknown_backend"]
+
+    assert main(["verify", "bench.yaml", "-o", "text"]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("failed: fake\n")
+    assert "level-1: succeeded, 2 cells (1 cm)" in out
+    assert "failed: temperature l2 rate 2 ± 0.1: not measured" in out
 
 
 def test_failed_run_exits_with_issues(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:

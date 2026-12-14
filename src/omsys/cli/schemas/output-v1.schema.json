@@ -30,7 +30,8 @@
         "backends",
         "check",
         "run",
-        "report"
+        "report",
+        "verify"
       ]
     },
     "ok": {
@@ -217,6 +218,29 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "verify"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/verify_result"
+              }
+            ]
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -321,7 +345,8 @@
           "enum": [
             "case",
             "run",
-            "output"
+            "output",
+            "benchmark"
           ]
         },
         "id": {
@@ -646,6 +671,164 @@
         },
         "html": {
           "const": "report.html"
+        }
+      }
+    },
+    "verify_result": {
+      "description": "A benchmark run (ADR 0062): one run per refinement level, and each rule passed or failed. Paths of levels are relative to `directory`. Every error and rate is computed from the runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "benchmark",
+        "title",
+        "source",
+        "directory",
+        "levels",
+        "rules"
+      ],
+      "properties": {
+        "status": {
+          "description": "passed: every rule passed and no error was found.",
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "benchmark": {
+          "description": "Absolute path of the benchmark file.",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "directory": {
+          "description": "Absolute path of the directory holding the runs.",
+          "type": "string"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "directory",
+              "status",
+              "dimension",
+              "cells",
+              "nodes"
+            ],
+            "properties": {
+              "value": {
+                "description": "The value set at the refinement pointer.",
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "directory": {
+                "description": "The level's run directory, holding its run.json.",
+                "type": "string"
+              },
+              "status": {
+                "description": "The run's status, as in run.json.",
+                "enum": [
+                  "invalid",
+                  "refused",
+                  "failed",
+                  "succeeded"
+                ]
+              },
+              "dimension": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "enum": [
+                  2,
+                  3,
+                  null
+                ]
+              },
+              "cells": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "nodes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule",
+              "field",
+              "norm",
+              "expected",
+              "tolerance",
+              "status",
+              "errors",
+              "rates"
+            ],
+            "properties": {
+              "rule": {
+                "const": "convergence_rate"
+              },
+              "field": {
+                "type": "string"
+              },
+              "norm": {
+                "enum": [
+                  "l2"
+                ]
+              },
+              "expected": {
+                "type": "number"
+              },
+              "tolerance": {
+                "type": "number"
+              },
+              "status": {
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              },
+              "errors": {
+                "description": "The error at each level, in the field's SI unit times m^(dimension/2); null where it could not be measured.",
+                "type": "array",
+                "items": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "rates": {
+                "description": "The rate between each two consecutive levels; empty when they could not all be measured.",
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
         }
       }
     }

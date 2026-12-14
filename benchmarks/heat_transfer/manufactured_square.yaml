@@ -1,0 +1,23 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction on the unit square, manufactured solution
+description: >-
+  Linear elements on three Gmsh meshes, each with element size halved. The L2 error of
+  the temperature must fall as h^2.
+source: >-
+  Method of manufactured solutions: P. J. Roache, "Code verification by the method of
+  manufactured solutions", J. Fluids Eng. 124(1), 4-10, 2002. L2 error of linear
+  Lagrange elements of order h^2: S. C. Brenner and L. R. Scott, "The mathematical
+  theory of finite element methods", 3rd ed., Springer, 2008, chapter 5.
+case: manufactured_square.case.yaml
+exact:
+  temperature: "1 + sin(pi*x)*cos(pi*y)"
+refinement:
+  pointer: /mesh/size
+  values: [0.0625, 0.03125, 0.015625]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

@@ -87,6 +87,7 @@ def test_failures_are_documents_with_codes(fakes: Path) -> None:
         ("catalog", {"name": "heat"}),
         ("schema", {"name": "mesh"}),
         ("report", {"directory": str(fakes)}),
+        ("verify", {"benchmark": str(fakes / "missing.yaml")}),
     ]
     _, documents = session(calls)
     codes = [[i["code"] for i in d["issues"]] for d in documents]
@@ -96,6 +97,7 @@ def test_failures_are_documents_with_codes(fakes: Path) -> None:
         ["cli.unknown_physics"],
         ["cli.unknown_schema"],
         ["run.record_unreadable"],
+        ["cli.file_not_found"],
     ]
     for document in documents:
         Draft202012Validator(output_schema()).validate(document)

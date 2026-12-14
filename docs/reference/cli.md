@@ -6,7 +6,9 @@ Every command prints text for people. With `--json`, it prints one JSON document
 omsys check CASE [--backend NAME] [--strict]   validate a case; with --backend, check it against that backend and the limits
 omsys run CASE [--backend NAME] [--output DIR]  run a case into a new run directory
 omsys report DIR                               write a run's report again from its run.json
-omsys schema [case|run|output]                 print a published schema
+omsys verify BENCHMARK [--backend NAME] [--output DIR]
+                                               run a verification benchmark and judge its rules
+omsys schema [case|run|output|benchmark]       print a published schema
 omsys catalog [NAME]                           list the physics catalog, or show one entry
 omsys backends                                 list the installed backends and their capabilities
 omsys errors                                   list every error code, with how to fix it
@@ -22,6 +24,8 @@ omsys run case.yaml --json
 ```
 
 `omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another. The [run directory](run-record.md) holds `run.json` and the report.
+
+`omsys verify` runs a [verification benchmark](verification.md) once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.
 
 `check` never meshes or solves. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 
@@ -59,6 +63,6 @@ Under `--json`, standard output holds only that document.
 | Code | Meaning |
 |---|---|
 | 0 | No issue is an error |
-| 1 | An issue is an error, including a run that did not succeed |
+| 1 | An issue is an error, including a run that did not succeed and a benchmark that failed |
 | 2 | The command line is not valid |
 | 130 | Interrupted |

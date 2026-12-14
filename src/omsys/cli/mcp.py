@@ -29,7 +29,7 @@ case; `check` it before you `run` it. Paths are files on the machine running oms
 give absolute paths. omsys reports only numbers its solvers computed.
 """
 
-TOOL_NAMES = ("check", "run", "report", "schema", "catalog", "backends", "errors")
+TOOL_NAMES = ("check", "run", "report", "verify", "schema", "catalog", "backends", "errors")
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 
@@ -99,10 +99,36 @@ def build_server() -> MCPServer:
         return _document("report", outcome)
 
     @server.tool(
+        title="Run a verification benchmark",
+        description=(
+            "Run a verification benchmark file (omsys-benchmark/v1): run its case once per "
+            "refinement level, measure each result against the exact solution and report "
+            "every rule as passed or failed, with the measured errors and convergence rates. "
+            "`output` names the new or empty directory for the runs; by default "
+            "runs/<benchmark name>-<n>. `backend` is needed when several are installed."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def verify(
+        benchmark: str, output: str | None = None, backend: str | None = None
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        outcome = await anyio.to_thread.run_sync(
+            lambda: commands.verify(Path(benchmark), output=directory, backend=backend)
+        )
+        return _document("verify", outcome)
+
+    @server.tool(
         title="Get a published schema",
         description=(
             "Return a JSON Schema: `case` for case files, `run` for run.json records, "
-            "`output` for the documents these tools return."
+            "`output` for the documents these tools return, `benchmark` for verification "
+            "benchmark files."
         ),
         annotations=_READ_ONLY,
     )

@@ -105,8 +105,13 @@ def run_case(
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
     jobs_directory: Path | None = None,
+    source_directory: Path | None = None,
 ) -> RunResult:
-    """Run ``case_file`` into the new or empty ``directory`` and write ``run.json``."""
+    """Run ``case_file`` into the new or empty ``directory`` and write ``run.json``.
+
+    Relative paths in the case resolve against ``source_directory``, by default the case
+    file's own directory: a case written elsewhere from another keeps that one's files.
+    """
     case_file, directory = case_file.absolute(), directory.absolute()  # steps run elsewhere
     if directory.exists() and any(directory.iterdir()):
         issue = Issue(
@@ -117,7 +122,7 @@ def run_case(
         )
         raise RunDirectoryNotEmpty(issue)
     directory.mkdir(parents=True, exist_ok=True)
-    builder = _Record(directory, case_file)
+    builder = _Record(directory, case_file, source_directory)
     try:
         builder.run(mesher, backend, limits, requested_wall_time, jobs_directory)
     except Exception as err:  # recorded: a run directory always holds its run.json
@@ -153,7 +158,7 @@ class RunDirectoryNotEmpty(Exception):
 class _Record:
     """Builds the run record step by step; ``finish`` writes it."""
 
-    def __init__(self, directory: Path, case_file: Path) -> None:
+    def __init__(self, directory: Path, case_file: Path, source: Path | None = None) -> None:
         self.directory = directory
         self.case_file = case_file
         self.started = dt.datetime.now(dt.UTC)
@@ -164,7 +169,7 @@ class _Record:
         self.data: Any = None
         self.case_bytes = b""
         self.case_copy = Path("case") / case_file.name
-        self.case_directory = case_file.resolve().parent
+        self.case_directory = source.resolve() if source else case_file.resolve().parent
         self.input_files: list[dict[str, Any]] = []
         self.si: SICase | None = None
         self.mesh: dict[str, Any] | None = None
@@ -275,9 +280,7 @@ class _Record:
         self.input_files = self.inputs(self.data if isinstance(self.data, dict) else {})
         if not self.validation.ok:
             return False
-        self.si = SICase.from_validation(
-            self.validation, source_directory=self.case_file.resolve().parent
-        )
+        self.si = SICase.from_validation(self.validation, source_directory=self.case_directory)
         return True
 
     def environment(self, environment: Environment) -> bool:
