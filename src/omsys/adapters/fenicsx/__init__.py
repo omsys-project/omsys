@@ -8,6 +8,12 @@ from omsys.adapters.fenicsx.backend import (
     FENICSX_BACKEND,
     FenicsxBackend,
     fenicsx_environment_python,
+    fenicsx_environment_variables,
 )
 
-__all__ = ["FENICSX_BACKEND", "FenicsxBackend", "fenicsx_environment_python"]
+__all__ = [
+    "FENICSX_BACKEND",
+    "FenicsxBackend",
+    "fenicsx_environment_python",
+    "fenicsx_environment_variables",
+]

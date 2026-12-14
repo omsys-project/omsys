@@ -10,16 +10,21 @@ from __future__ import annotations
 from collections.abc import Callable
 from importlib.metadata import entry_points
 
-from omsys.adapters.fenicsx import FENICSX_BACKEND, fenicsx_environment_python
+from omsys.adapters.fenicsx import (
+    FENICSX_BACKEND,
+    fenicsx_environment_python,
+    fenicsx_environment_variables,
+)
 from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
 from omsys.pipeline.interfaces import BACKENDS_ENTRY_POINT_GROUP
 from omsys.pipeline.internal.run import Component
 from omsys.pipeline.internal.runner import Environment
 
-_KNOWN: dict[str, tuple[str, Callable[[], list[str]]]] = {
-    "fenicsx": (FENICSX_BACKEND, fenicsx_environment_python),
+_KNOWN: dict[str, tuple[str, Callable[[], list[str]], Callable[[], dict[str, str]]]] = {
+    "fenicsx": (FENICSX_BACKEND, fenicsx_environment_python, fenicsx_environment_variables),
 }
-"""Backends with an environment of their own: factory and the command starting its Python."""
+"""Backends with an environment of their own: factory, the command starting its Python, and
+the variables it needs."""
 
 
 def backends() -> dict[str, Component]:
@@ -27,14 +32,18 @@ def backends() -> dict[str, Component]:
     found: dict[str, Component] = {}
     for point in entry_points(group=BACKENDS_ENTRY_POINT_GROUP):
         if point.name in _KNOWN:
-            factory, python = _KNOWN[point.name]
-            found[point.name] = Component(factory, Environment(point.name, python=tuple(python())))
+            found[point.name] = _known(point.name)
         else:
             found[point.name] = Component(point.value, Environment(point.name))
-    for name, (factory, python) in _KNOWN.items():  # a source checkout without metadata
+    for name in _KNOWN:  # a source checkout without metadata
         if name not in found:
-            found[name] = Component(factory, Environment(name, python=tuple(python())))
+            found[name] = _known(name)
     return dict(sorted(found.items()))
+
+
+def _known(name: str) -> Component:
+    factory, python, variables = _KNOWN[name]
+    return Component(factory, Environment(name, python=tuple(python()), variables=variables()))
 
 
 def mesher() -> Component:

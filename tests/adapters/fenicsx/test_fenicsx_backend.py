@@ -15,7 +15,11 @@ from typing import Any
 
 import pytest
 
-from omsys.adapters.fenicsx import FENICSX_BACKEND, fenicsx_environment_python
+from omsys.adapters.fenicsx import (
+    FENICSX_BACKEND,
+    fenicsx_environment_python,
+    fenicsx_environment_variables,
+)
 from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
 from omsys.model.case_text import parse_case_text
 from omsys.model.expressions import evaluate, parse_expression
@@ -28,6 +32,10 @@ from omsys.pipeline.internal.runner import (
     SubprocessRunner,
 )
 from omsys.pipeline.internal.steps import BackendRun, run_backend
+
+# Every FEniCSx process these tests start, directly or through the runner, gets
+# the environment's MPI settings (ADR 0057).
+os.environ.update(fenicsx_environment_variables())
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[2]
