@@ -20,6 +20,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Validation with stable, dotted error codes: every problem in a case file is reported with a JSON pointer, expected and found values, alternatives and a suggested fix; duplicate YAML keys and non-finite numbers are errors; cross-field rules for regions, materials and geometry (ADR 0050).
 - `omsys errors` lists every error code; with `--json` it writes the `omsys-output/v1` envelope shared by all commands. Error codes are also listed in the reference docs.
 - Backend contract `omsys-backend/v1` in `omsys.pipeline.interfaces`: the six stateless steps, mesher and result-writer interfaces, and JSON-serializable messages; backends receive the case in SI as the generated `CaseFile`, and the core checks a case against a backend's capability manifest before anything runs (ADR 0051).
+- Isolated runner: each backend step runs in a worker process in the backend's environment, with request, response and log files per step, exit status and duration recorded, a time limit on `run`, and coded errors for steps that raise, crash or time out (ADR 0052).
 
 ### Changed
 

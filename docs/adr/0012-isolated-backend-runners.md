@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0052](0052-isolated-runner.md) (one worker process per step)
 
 ## Context
 
