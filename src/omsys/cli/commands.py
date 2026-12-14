@@ -23,7 +23,7 @@ from omsys.model.errors import ErrorCode, Issue, Severity, register, registered_
 from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case_text
-from omsys.pipeline.interfaces import SICase, manifest_schema
+from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable
 from omsys.pipeline.internal.run import (
@@ -168,6 +168,27 @@ def _remote(component: Component, workdir: Path) -> RemoteBackend:
     return RemoteBackend(component.factory, runner, timeout=QUERY_TIMEOUT)
 
 
+def _others(chosen: str) -> Callable[[], dict[str, Manifest]]:
+    """Return a function giving the manifests of the installed backends other than ``chosen``.
+
+    A backend whose environment does not start is left out: it cannot run the case.
+    """
+
+    def manifests() -> dict[str, Manifest]:
+        found = {}
+        for name, component in components.backends().items():
+            if name == chosen:
+                continue
+            try:
+                with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
+                    found[name] = _remote(component, Path(workdir)).capabilities()
+            except (StepFailed, OSError):
+                continue
+        return found
+
+    return manifests
+
+
 def _unavailable(name: str, err: Exception, severity: Severity) -> Issue:
     reason = err.issue.message if isinstance(err, StepFailed) else str(err)
     return Issue(
@@ -252,6 +273,7 @@ def check(
                 si,
                 limits=limits,
                 requested_wall_time=requested,
+                others=_others(name),
             )
     except (StepFailed, OSError) as err:
         outcome.issues.append(_unavailable(name, err, "error"))
@@ -394,7 +416,7 @@ def run(
     chosen = _backend(backend)
     if isinstance(chosen, Issue):
         return Outcome(None, [chosen])
-    _, component = chosen
+    name, component = chosen
     outcome = Outcome()
     requested = _wall_time(wall_time, outcome)
     limits = _limits(outcome)
@@ -409,6 +431,7 @@ def run(
             backend=component,
             limits=limits,
             requested_wall_time=requested,
+            others=_others(name),
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])

@@ -286,3 +286,10 @@ class HyperbolicBackend(FakeBackend):
         super().__init__(
             manifest=FakeBackend().manifest.model_copy(update={"characters": characters})
         )
+
+
+class ParallelBackend(FakeBackend):
+    """A fake backend that runs on several MPI ranks."""
+
+    def __init__(self) -> None:
+        super().__init__(manifest=FakeBackend().manifest.model_copy(update={"parallel": True}))

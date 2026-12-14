@@ -9,6 +9,7 @@ returns this list.
 
 | Code | Severity | Meaning | Fix |
 |---|---|---|---|
+| `backend.cannot_run` | error | The backend cannot run the case, for the reasons the other issues give; `alternatives` lists the installed backends that can. | Choose a backend from `alternatives`, or change the case. |
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
 | `backend.not_well_posed` | error | The problem as written has no unique solution, so it cannot be solved. | Add the condition the issue names. |
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |

@@ -35,6 +35,8 @@ from omsys.pipeline.interfaces import (
 )
 from omsys.pipeline.internal.steps import (
     BackendRun,
+    cannot_run,
+    capable_backends,
     check_capabilities,
     check_mesh,
     current_platform,
@@ -282,6 +284,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_resources",
         "backend.unsupported_platform",
         "backend.unsupported_character",
+        "backend.cannot_run",
         "backend.run_failed",
         # Produced by a backend; asserted in tests/adapters/fenicsx.
         "backend.not_well_posed",
@@ -321,6 +324,30 @@ def test_mesh_format_is_checked_before_translate(tmp_path: Path) -> None:
         ("backend.unsupported_mesh_format", "/mesh", ("msh4",))
     ]
     assert run.native is None
+
+
+def test_capable_backends_and_the_refusal_naming_them() -> None:
+    case = si_case(change=lambda d: d.update(resources={"ranks": 2}))
+    manifests = {"serial": manifest(), "parallel": manifest(parallel=True)}
+    assert capable_backends(manifests, case) == ["parallel"]
+    issue = cannot_run("serial", ["parallel"])
+    assert (issue.code, issue.alternatives, issue.fix) == (
+        "backend.cannot_run",
+        ("parallel",),
+        "use `--backend parallel`",
+    )
+    nobody = cannot_run("serial", [])
+    assert nobody.alternatives == () and "no other installed backend" in nobody.message
+    checked = preflight(FakeBackend(), case, others=lambda: manifests)
+    assert [i.code for i in checked.issues] == [
+        "backend.unsupported_resources",
+        "backend.cannot_run",
+    ]
+
+    def unexpected() -> dict[str, Manifest]:
+        raise AssertionError("other backends are asked only when the backend refuses")
+
+    assert preflight(FakeBackend(), si_case(), others=unexpected).ok
 
 
 def test_heat_only_backend_rejects_elasticity() -> None:

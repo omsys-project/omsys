@@ -105,6 +105,33 @@ def test_failures_are_documents_with_codes(fakes: Path) -> None:
         assert document["ok"] is False
 
 
+def test_a_refusal_names_the_backends_that_can_run_the_case(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed = {
+        "serial": Component("fake_backend:FakeBackend", FAKES),
+        "parallel": Component("fake_backend:ParallelBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    config = fakes / "config.toml"
+    config.write_text("[limits]\nranks = 8\n", encoding="utf-8")
+    monkeypatch.setenv("OMSYS_CONFIG", str(config))
+    case = fakes / "two_ranks.yaml"
+    case.write_text(CASE + "resources: { ranks: 2 }\n", encoding="utf-8")
+    _, documents = session(
+        [
+            ("check", {"case": str(case), "backend": "serial"}),
+            ("run", {"case": str(case), "backend": "serial", "output": str(fakes / "out")}),
+        ]
+    )
+    for document in documents:
+        assert [(i["code"], i.get("alternatives", [])) for i in document["issues"]] == [
+            ("backend.unsupported_resources", []),
+            ("backend.cannot_run", ["parallel"]),
+        ]
+    assert documents[1]["result"]["status"] == "refused"
+
+
 def test_check_reports_elasticity_codes() -> None:
     rejected = Path(__file__).parent / "model" / "cases" / "rejected"
     _, documents = session(

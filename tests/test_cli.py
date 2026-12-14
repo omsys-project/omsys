@@ -576,16 +576,57 @@ def test_check_refuses_another_platform_or_character(
     case = str(fakes / "case.yaml")
     code, document = call(capsys, "check", case, "--backend", "elsewhere")
     assert code == 1
-    (issue,) = document["issues"]
+    issue, summary = document["issues"]
     assert (issue["code"], issue["pointer"]) == ("backend.unsupported_platform", "")
     assert issue["alternatives"] in (["win-64"], ["linux-64"])
+    # Neither installed backend can run the case, so the summary names none.
+    assert (summary["code"], summary.get("alternatives")) == ("backend.cannot_run", None)
     code, document = call(capsys, "check", case, "--backend", "hyperbolic")
     assert code == 1
-    assert [(i["code"], i["pointer"], i["alternatives"]) for i in document["issues"]] == [
+    assert [(i["code"], i["pointer"], i.get("alternatives", [])) for i in document["issues"]] == [
         ("backend.unsupported_character", "/physics/body", ["nonlinear"]),
         ("backend.unsupported_character", "/physics/body", ["hyperbolic"]),
+        ("backend.cannot_run", "", []),
     ]
     assert main(["backends"]) == 0
     out = capsys.readouterr().out
     assert "platforms: win-64" in out or "platforms: linux-64" in out
     assert "characters: nonlinear; hyperbolic" in out
+
+
+def test_a_refusal_names_the_backends_that_can_run_the_case(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {
+        "serial": Component("fake_backend:FakeBackend", FAKES),
+        "parallel": Component("fake_backend:ParallelBackend", FAKES),
+        "elsewhere": Component("fake_backend:ElsewhereBackend", FAKES),
+        "gone": Component("fake_backend:FakeBackend", Environment("gone", python=("/nowhere",))),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    config = fakes / "config.toml"
+    config.write_text("[limits]\nranks = 8\n", encoding="utf-8")
+    monkeypatch.setenv("OMSYS_CONFIG", str(config))
+    case = fakes / "two_ranks.yaml"
+    case.write_text(CASE + "resources: { ranks: 2 }\n", encoding="utf-8")
+    expected = [
+        ("backend.unsupported_resources", "/resources/ranks", []),
+        ("backend.cannot_run", "", ["parallel"]),
+    ]
+
+    code, document = call(capsys, "check", str(case), "--backend", "serial")
+    assert code == 1
+    assert [
+        (i["code"], i["pointer"], i.get("alternatives", [])) for i in document["issues"]
+    ] == expected
+    assert document["issues"][1]["fix"] == "use `--backend parallel`"
+
+    code, document = call(capsys, "run", str(case), "--backend", "serial", "--output", "out")
+    assert code == 1
+    assert document["result"]["status"] == "refused"
+    assert [
+        (i["code"], i["pointer"], i.get("alternatives", [])) for i in document["issues"]
+    ] == expected
+
+    code, document = call(capsys, "check", str(case), "--backend", "parallel")
+    assert code == 0, document["issues"]
