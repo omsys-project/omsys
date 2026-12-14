@@ -30,6 +30,9 @@ dependencies = [
 [project.urls]
 Source = "https://github.com/omsys-project/omsys"
 
+[project.entry-points."omsys.backends"]
+fenicsx = "omsys.adapters.fenicsx:FenicsxBackend"
+
 [project.scripts]
 omsys = "omsys.cli:main"
 
@@ -72,8 +75,8 @@ warn_unused_configs = true
 # `strict` is a global-only option (setting it in an override enables it
 # everywhere), so the strict flags are listed per module instead.
 [[tool.mypy.overrides]]
-# Gmsh ships no type information; it is imported only in its own environment.
-module = ["gmsh"]
+# Engine packages are installed only in their own environments (ADR 0054, ADR 0057).
+module = ["gmsh", "dolfinx", "dolfinx.*", "ufl", "basix", "basix.*", "mpi4py", "mpi4py.*", "petsc4py", "petsc4py.*", "numpy", "numpy.*", "h5py"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -126,6 +129,15 @@ name = "Only the Gmsh adapter imports gmsh"
 type = "forbidden"
 source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli"]
 forbidden_modules = ["gmsh"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# FEniCSx runs only in its own environment, in the solver process the FEniCSx
+# backend starts (ADR 0057).
+name = "Only the FEniCSx adapter imports FEniCSx, MPI and PETSc"
+type = "forbidden"
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh"]
+forbidden_modules = ["dolfinx", "ufl", "basix", "mpi4py", "petsc4py"]
 allow_indirect_imports = true
 
 # --- datamodel-code-generator (ADR 0005, ADR 0048) --------------------------

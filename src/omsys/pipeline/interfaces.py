@@ -345,6 +345,9 @@ class Diagnostics(Message):
     timings: dict[str, float] = Field(default_factory=dict)
     """Seconds spent in each phase, by the engine's own phase names."""
     messages: list[EngineMessage] = Field(default_factory=list)
+    issues: list[IssueMessage] = Field(default_factory=list)
+    """Coded issues found while running, such as a temperature below absolute zero
+    where an expression was evaluated (ADR 0057)."""
 
 
 # --- the interfaces ----------------------------------------------------------------
@@ -482,5 +485,29 @@ register(
         "error",
         "The engine exited with an error.",
         "Read the engine log named in the issue.",
+    ),
+    ErrorCode(
+        "backend.not_well_posed",
+        "error",
+        "The problem as written has no unique solution, so it cannot be solved.",
+        "Add the condition the issue names.",
+    ),
+    ErrorCode(
+        "backend.setting_not_used",
+        "warning",
+        "A solver setting does not apply to this problem and is not used.",
+        "Remove the setting.",
+    ),
+    ErrorCode(
+        "backend.solver_failed",
+        "error",
+        "The engine's solver stopped without converging.",
+        "Use the direct linear solver, or raise the solver's iteration limit.",
+    ),
+    ErrorCode(
+        "backend.timed_out",
+        "error",
+        "The run passed its wall-time limit and was stopped.",
+        "Coarsen the mesh, lengthen the time step, or ask for a longer wall time.",
     ),
 )

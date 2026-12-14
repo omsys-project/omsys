@@ -9,7 +9,9 @@ way, so the rest of the pipeline does not know where a backend runs.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -219,19 +221,24 @@ class SubprocessRunner:
         variables = {**os.environ, **self.environment.variables}
         start = time.monotonic()
         with (directory / "log.txt").open("wb") as log:
+            # The worker leads its own process group, so a timeout stops it together
+            # with every process it started that stayed in the group.
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                env=variables,
+                start_new_session=True,
+            )
             try:
-                completed = subprocess.run(
-                    command,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    env=variables,
-                    timeout=timeout,
-                    check=False,
-                )
-                exit_code: int | None = completed.returncode
+                exit_code: int | None = process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
+                _stop(process)
                 exit_code = None
+            except BaseException:
+                _stop(process)
+                raise
         record = StepRecord(step, directory, exit_code, time.monotonic() - start)
         self.records.append(record)
         return self._read_response(record, timeout, role)
@@ -276,16 +283,38 @@ class SubprocessRunner:
         return _RESULTS[role][record.step].from_json_value(response.result)
 
 
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """Stop a worker and every process in its group."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+RUN_GRACE = 10.0
+"""Seconds the runner waits past a run's wall time before stopping the worker."""
+
+
 class RemoteBackend:
     """A backend whose steps run through a runner, in another process (ADR 0052)."""
 
     def __init__(
-        self, backend: str, runner: SubprocessRunner, *, timeout: float | None = None
+        self,
+        backend: str,
+        runner: SubprocessRunner,
+        *,
+        timeout: float | None = None,
+        grace: float = RUN_GRACE,
     ) -> None:
-        """Run the backend made by the factory ``backend`` (``module:attribute``)."""
+        """Run the backend made by the factory ``backend`` (``module:attribute``).
+
+        ``run`` is given the run's wall time plus ``grace`` seconds: a backend stops
+        its engine at the wall time itself and reports it; the runner stops the
+        worker only when the backend does not.
+        """
         self.backend = backend
         self.runner = runner
         self.timeout = timeout
+        self.grace = grace
 
     def _step(self, step: ContractStep, timeout: float | None = None, **arguments: Any) -> Any:
         return self.runner.run_step(self.backend, step, arguments, timeout=timeout or self.timeout)
@@ -308,7 +337,10 @@ class RemoteBackend:
     def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
         """Run ``run`` in the backend's environment, within the run's wall-time limit."""
         result: RunOutcome = self._step(
-            "run", timeout=resources.wall_time, native=native, resources=resources
+            "run",
+            timeout=None if resources.wall_time is None else resources.wall_time + self.grace,
+            native=native,
+            resources=resources,
         )
         return result
 

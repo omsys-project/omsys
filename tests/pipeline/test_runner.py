@@ -120,6 +120,7 @@ def test_missing_environment(tmp_path: Path) -> None:
 
 def test_wall_time_limit_stops_the_run(tmp_path: Path) -> None:
     backend, _ = remote("SlowBackend", tmp_path)
+    backend.grace = 0.5
     native = backend.translate(si_case(), square_mesh(tmp_path), tmp_path / "native")
     with pytest.raises(StepFailed) as failed:
         backend.run(native, Resources(wall_time=1.0))

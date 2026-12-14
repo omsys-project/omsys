@@ -27,6 +27,15 @@ pre-commit = "*"
 [feature.gmsh.dependencies]
 python-gmsh = "*"
 
+# The FEniCSx backend's own environment, on the pinned dolfinx version (ADR 0029, ADR 0057).
+# python-gmsh is here only to read .msh files (dolfinx.io.gmsh); it runs in this
+# separate environment, never in the omsys process (ADR 0033).
+[feature.fenicsx.dependencies]
+fenics-dolfinx = "0.10.*"
+mpich = "*"
+python-gmsh = "*"
+h5py = "*"  # reads results back, for collect and the verification harness
+
 [feature.docs.dependencies]
 mkdocs = "*"
 mkdocs-material = "*"
@@ -50,3 +59,4 @@ docs-serve = "mkdocs serve"
 [environments]
 default = { features = ["dev", "docs"], solve-group = "default" }
 gmsh = { features = ["gmsh"], no-default-feature = false }
+fenicsx = { features = ["fenicsx"], no-default-feature = false }

@@ -33,6 +33,8 @@ nav:
           - reference/catalog/index.md
           - heat_transfer: reference/catalog/heat_transfer.md
       - Expressions: reference/expressions.md
+      - Backends:
+          - FEniCSx: reference/backends/fenicsx.md
       - Error codes: reference/errors.md
       - Configuration: reference/configuration.md
   - Decisions: adr/README.md

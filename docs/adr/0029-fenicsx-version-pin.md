@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0057](0057-fenicsx-backend.md) (the FEniCSx backend on dolfinx 0.10)
 
 ## Context
 
