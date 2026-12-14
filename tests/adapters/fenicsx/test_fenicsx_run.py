@@ -264,3 +264,62 @@ def test_valid_case_runs_or_is_refused_with_codes(name: str, tmp_path: Path) -> 
     )
     status, codes = SWEEP[name]
     assert (result.record["status"], [i.code for i in result.issues]) == (status, codes)
+
+
+def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
+    """The scripted MCP session of ADR 0044: `omsys mcp` over stdio, every tool, a real run."""
+    import sys
+
+    import anyio
+    from mcp import Client, StdioServerParameters
+
+    from omsys.cli.commands import output_schema
+    from omsys.cli.mcp import TOOL_NAMES
+
+    case = tmp_path / "case.yaml"
+    case.write_text(STEADY, encoding="utf-8")
+    server = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "omsys.cli", "mcp"],
+        cwd=str(tmp_path),
+        env={
+            **os.environ,
+            "OMSYS_CONFIG": str(tmp_path / "no-config.toml"),
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+        },
+    )
+    calls: list[tuple[str, dict[str, Any]]] = [
+        ("errors", {}),
+        ("schema", {"name": "case"}),
+        ("catalog", {"name": "heat_transfer"}),
+        ("backends", {}),
+        ("check", {"case": str(case), "backend": "fenicsx"}),
+        ("run", {"case": str(case)}),
+    ]
+
+    async def go() -> tuple[list[str], list[dict[str, Any]]]:
+        async with Client(server, read_timeout_seconds=600) as client:
+            names = [t.name for t in (await client.list_tools()).tools]
+            documents = []
+            for name, arguments in calls:
+                result = await client.call_tool(name, arguments)
+                assert result.structured_content is not None
+                documents.append(result.structured_content)
+            directory = documents[-1]["result"]["directory"]
+            result = await client.call_tool("report", {"directory": directory})
+            assert result.structured_content is not None
+            documents.append(result.structured_content)
+            return names, documents
+
+    names, documents = anyio.run(go)
+    assert sorted(names) == sorted(TOOL_NAMES)
+    assert [d["command"] for d in documents] == [*[c for c, _ in calls], "report"]
+    for document in documents:
+        Draft202012Validator(output_schema()).validate(document)
+        assert document["ok"] is True, document["issues"]
+    run = documents[5]["result"]
+    assert run["status"] == "succeeded"
+    assert Path(run["directory"]).parent == tmp_path / "runs"
+    record = json.loads((Path(run["directory"]) / "run.json").read_text("utf-8"))
+    assert record["status"] == "succeeded"
+    assert record["backend"]["name"] == "fenicsx"

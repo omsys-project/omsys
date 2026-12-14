@@ -401,6 +401,12 @@ register(
         "Report it as a fault in omsys, with the command line.",
     ),
     ErrorCode(
+        "cli.mcp_unavailable",
+        "error",
+        "The MCP server needs the mcp package, which is not installed.",
+        "Install omsys with its mcp extra: pip install 'omsys[mcp]'.",
+    ),
+    ErrorCode(
         "cli.usage",
         "error",
         "The command line is not valid.",

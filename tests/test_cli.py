@@ -384,6 +384,17 @@ def test_every_cli_code_is_produced_by_a_test() -> None:
         "cli.unknown_physics",
         "cli.unknown_schema",
         "cli.unexpected_error",
+        "cli.mcp_unavailable",
         "cli.usage",
     }
     assert {c.code for c in registered_codes() if c.code.startswith("cli.")} == tested
+
+
+def test_mcp_without_the_mcp_package(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "omsys.cli.mcp", None)  # import fails
+    assert main(["mcp"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""  # stdout belongs to the MCP client
+    assert "error: cli.mcp_unavailable" in captured.err

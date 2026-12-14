@@ -27,6 +27,9 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
+[project.optional-dependencies]
+mcp = ["mcp>=2.3,<3"]
+
 [project.urls]
 Source = "https://github.com/omsys-project/omsys"
 
@@ -138,6 +141,14 @@ name = "Only the FEniCSx adapter imports FEniCSx, MPI and PETSc"
 type = "forbidden"
 source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh"]
 forbidden_modules = ["dolfinx", "ufl", "basix", "mpi4py", "petsc4py"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# The MCP SDK is an optional extra: only the MCP server module imports it (ADR 0061).
+name = "Only the MCP server imports the mcp package"
+type = "forbidden"
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.adapters", "omsys.cli.commands", "omsys.cli.components"]
+forbidden_modules = ["mcp"]
 allow_indirect_imports = true
 
 # --- datamodel-code-generator (ADR 0005, ADR 0048) --------------------------

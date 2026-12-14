@@ -23,6 +23,7 @@ returns this list.
 | `cli.backend_required` | error | More than one backend is installed and none was named. | Pass --backend with a name `omsys backends` lists. |
 | `cli.backend_unavailable` | warning | A backend or the mesher is installed but its environment could not be started; an error when the command needed it. | Install its environment, for example `pixi install -e <name>`. |
 | `cli.file_not_found` | error | The case file does not exist or cannot be read. | Give the path of a case file. |
+| `cli.mcp_unavailable` | error | The MCP server needs the mcp package, which is not installed. | Install omsys with its mcp extra: pip install 'omsys[mcp]'. |
 | `cli.unexpected_error` | error | The command stopped on an error omsys did not expect. | Report it as a fault in omsys, with the command line. |
 | `cli.unknown_backend` | error | No installed backend has this name. | Use a name `omsys backends` lists. |
 | `cli.unknown_physics` | error | The physics catalog has no entry with this name. | Use a name `omsys catalog` lists. |
