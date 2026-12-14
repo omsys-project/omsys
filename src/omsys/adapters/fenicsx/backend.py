@@ -54,6 +54,16 @@ TIMED_OUT = 124
 """Exit status reported when the engine run passed its wall-time limit and was stopped."""
 
 
+MPI_DEFAULTS = {"MPIR_CVAR_CH4_NETMOD": "ofi"}
+"""MPICH's network layer: OFI. On Linux, conda-forge's MPICH also has UCX, which it would
+pick first, and UCX fails to start on some machines (``MPIDI_UCX_init_worker``)."""
+
+
+def fenicsx_environment_variables() -> dict[str, str]:
+    """Return the variables the FEniCSx environment needs; a value already set is kept."""
+    return {name: value for name, value in MPI_DEFAULTS.items() if name not in os.environ}
+
+
 def fenicsx_environment_python() -> list[str]:
     """Return the command that starts Python in the FEniCSx environment.
 

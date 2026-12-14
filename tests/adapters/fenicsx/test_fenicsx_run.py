@@ -13,10 +13,18 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
-from omsys.adapters.fenicsx import FENICSX_BACKEND, fenicsx_environment_python
+from omsys.adapters.fenicsx import (
+    FENICSX_BACKEND,
+    fenicsx_environment_python,
+    fenicsx_environment_variables,
+)
 from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
 from omsys.pipeline.internal.run import Component, RunResult, run_case, run_record_schema
 from omsys.pipeline.internal.runner import Environment
+
+# Every FEniCSx process these tests start, directly or through the runner, gets
+# the environment's MPI settings (ADR 0057).
+os.environ.update(fenicsx_environment_variables())
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[2]
