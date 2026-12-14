@@ -34,6 +34,7 @@ from omsys.pipeline.interfaces import (
     manifest_schema,
 )
 from omsys.pipeline.internal.steps import (
+    Alternatives,
     BackendRun,
     cannot_run,
     capable_backends,
@@ -334,20 +335,30 @@ def test_capable_backends_and_the_refusal_naming_them() -> None:
     assert (issue.code, issue.alternatives, issue.fix) == (
         "backend.cannot_run",
         ("parallel",),
-        "use `--backend parallel`",
+        "choose the backend `parallel`",
     )
     nobody = cannot_run("serial", [])
     assert nobody.alternatives == () and "no other installed backend" in nobody.message
-    checked = preflight(FakeBackend(), case, others=lambda: manifests)
+    deadlines: list[float | None] = []
+
+    def others(deadline: float | None) -> dict[str, Manifest]:
+        deadlines.append(deadline)
+        return manifests
+
+    checked = preflight(
+        FakeBackend(), case, alternatives=Alternatives("serial", others), deadline=12.5
+    )
+    assert deadlines == [12.5]
+    assert checked.issues[-1].found == "serial"
     assert [i.code for i in checked.issues] == [
         "backend.unsupported_resources",
         "backend.cannot_run",
     ]
 
-    def unexpected() -> dict[str, Manifest]:
+    def unexpected(deadline: float | None) -> dict[str, Manifest]:
         raise AssertionError("other backends are asked only when the backend refuses")
 
-    assert preflight(FakeBackend(), si_case(), others=unexpected).ok
+    assert preflight(FakeBackend(), si_case(), alternatives=Alternatives("fake", unexpected)).ok
 
 
 def test_heat_only_backend_rejects_elasticity() -> None:

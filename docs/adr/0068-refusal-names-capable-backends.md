@@ -16,12 +16,15 @@ An agent asking MFEM for four MPI ranks, the acceptance case of milestone M2, sh
   - at the root pointer;
   - `found` is the chosen backend;
   - `alternatives` lists, sorted, the installed backends whose manifest accepts the case;
-  - `fix` says `use --backend <first>`.
+  - `fix` says to choose the first.
+  `found` and `alternatives` are names as `--backend` (and the MCP `backend` argument) takes them, the names backends are installed under.
   With none, its message says that no other installed backend can, and `alternatives` is empty.
 - "Accepts" means the same manifest check the chosen backend failed ([0067](0067-capability-manifest-platforms-and-characters.md)): physics, boundary conditions, analysis, character, platform, ranks and GPU.
   - The other backends' own `validate` and the limits are not run, so a listed backend can still refuse later for a reason only it knows.
   - The limits apply to every backend alike.
-- The other manifests are read only after a refusal, from each backend's own environment. A backend whose environment does not start is left out, since it could not run the case.
+- The other manifests are read only after a refusal, from each backend's own environment. Any refusal by the manifest counts, a contract mismatch included.
+  - A backend that cannot describe itself is left out, since it could not run the case: its environment does not start, its step fails, or its manifest is not one this omsys reads.
+  - In a run, the queries share what is left of the run's wall time ([0065](0065-trusted-input-files-and-whole-run-limits.md)); outside a run, each may take the usual query time of two minutes. They are not recorded as steps of the run.
 - `omsys check --backend`, `omsys run` and their MCP tools give the issue. A refused run records it in `run.json` with the others.
 
 ## Alternatives rejected

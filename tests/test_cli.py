@@ -602,6 +602,8 @@ def test_a_refusal_names_the_backends_that_can_run_the_case(
         "parallel": Component("fake_backend:ParallelBackend", FAKES),
         "elsewhere": Component("fake_backend:ElsewhereBackend", FAKES),
         "gone": Component("fake_backend:FakeBackend", Environment("gone", python=("/nowhere",))),
+        "exiting": Component("fake_backend:ExitingBackend", FAKES),
+        "broken": Component("fake_backend:BrokenManifestBackend", FAKES),
     }
     monkeypatch.setattr(components, "backends", lambda: dict(installed))
     config = fakes / "config.toml"
@@ -619,7 +621,8 @@ def test_a_refusal_names_the_backends_that_can_run_the_case(
     assert [
         (i["code"], i["pointer"], i.get("alternatives", [])) for i in document["issues"]
     ] == expected
-    assert document["issues"][1]["fix"] == "use `--backend parallel`"
+    assert document["issues"][1]["fix"] == "choose the backend `parallel`"
+    assert document["issues"][1]["found"] == "serial"
 
     code, document = call(capsys, "run", str(case), "--backend", "serial", "--output", "out")
     assert code == 1
@@ -627,6 +630,10 @@ def test_a_refusal_names_the_backends_that_can_run_the_case(
     assert [
         (i["code"], i["pointer"], i.get("alternatives", [])) for i in document["issues"]
     ] == expected
+    record = json.loads((Path(document["result"]["directory"]) / "run.json").read_text("utf-8"))
+    assert [(i["code"], i.get("alternatives", [])) for i in record["issues"]] == [
+        (code, alternatives) for code, _, alternatives in expected
+    ]
 
     code, document = call(capsys, "check", str(case), "--backend", "parallel")
     assert code == 0, document["issues"]

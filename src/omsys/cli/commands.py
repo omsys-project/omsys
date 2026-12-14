@@ -11,6 +11,7 @@ import contextlib
 import json
 import math
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
@@ -39,7 +40,7 @@ from omsys.pipeline.internal.runner import (
     StepFailed,
     SubprocessRunner,
 )
-from omsys.pipeline.internal.steps import preflight
+from omsys.pipeline.internal.steps import Alternatives, preflight
 from omsys.pipeline.internal.verification import benchmark_schema, verify_benchmark
 
 from . import components
@@ -129,13 +130,12 @@ def backends() -> Outcome:
             "available": False,
             "manifest": None,
         }
-        try:
-            with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
-                manifest = _remote(component, Path(workdir)).capabilities()
+        manifest = _manifest(component)
+        if isinstance(manifest, Manifest):
             entry["manifest"] = manifest.model_dump(mode="json")
             entry["available"] = True
-        except (StepFailed, OSError) as err:
-            issues.append(_unavailable(name, err, "warning"))
+        else:
+            issues.append(_unavailable(name, manifest, "warning"))
         listed.append(entry)
     mesher = components.mesher()
     found: dict[str, Any] = {
@@ -163,34 +163,47 @@ QUERY_TIMEOUT = 120.0
 """Seconds a backend or the mesher may take to describe itself or check a case."""
 
 
-def _remote(component: Component, workdir: Path) -> RemoteBackend:
+def _remote(component: Component, workdir: Path, timeout: float | None = None) -> RemoteBackend:
     runner = SubprocessRunner(component.environment, workdir)
-    return RemoteBackend(component.factory, runner, timeout=QUERY_TIMEOUT)
+    return RemoteBackend(
+        component.factory, runner, timeout=QUERY_TIMEOUT if timeout is None else timeout
+    )
 
 
-def _others(chosen: str) -> Callable[[], dict[str, Manifest]]:
-    """Return a function giving the manifests of the installed backends other than ``chosen``.
+def _manifest(component: Component, timeout: float | None = None) -> Manifest | Exception:
+    """Return a backend's manifest, or why it could not give one.
 
-    A backend whose environment does not start is left out: it cannot run the case.
+    Its environment may not start (``OSError``), the step may fail (``StepFailed``) or
+    the manifest may not be one this omsys reads (``ValueError``, from validation).
     """
+    try:
+        with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
+            return _remote(component, Path(workdir), timeout).capabilities()
+    except (StepFailed, OSError, ValueError) as err:
+        return err
 
-    def manifests() -> dict[str, Manifest]:
+
+def _alternatives(chosen: str) -> Alternatives:
+    """Return the installed backends other than ``chosen``, for naming after a refusal."""
+
+    def manifests(deadline: float | None) -> dict[str, Manifest]:
         found = {}
         for name, component in components.backends().items():
-            if name == chosen:
+            timeout = QUERY_TIMEOUT
+            if deadline is not None:
+                timeout = min(timeout, deadline - time.monotonic())
+            if name == chosen or timeout <= 0:
                 continue
-            try:
-                with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
-                    found[name] = _remote(component, Path(workdir)).capabilities()
-            except (StepFailed, OSError):
-                continue
+            manifest = _manifest(component, timeout)
+            if isinstance(manifest, Manifest):  # one that cannot describe itself cannot run it
+                found[name] = manifest
         return found
 
-    return manifests
+    return Alternatives(chosen, manifests)
 
 
 def _unavailable(name: str, err: Exception, severity: Severity) -> Issue:
-    reason = err.issue.message if isinstance(err, StepFailed) else str(err)
+    reason = err.issue.message if isinstance(err, StepFailed) else str(err).splitlines()[0]
     return Issue(
         "cli.backend_unavailable",
         "",
@@ -273,9 +286,9 @@ def check(
                 si,
                 limits=limits,
                 requested_wall_time=requested,
-                others=_others(name),
+                alternatives=_alternatives(name),
             )
-    except (StepFailed, OSError) as err:
+    except (StepFailed, OSError, ValueError) as err:
         outcome.issues.append(_unavailable(name, err, "error"))
         return outcome
     outcome.issues += checked.issues
@@ -431,7 +444,7 @@ def run(
             backend=component,
             limits=limits,
             requested_wall_time=requested,
-            others=_others(name),
+            alternatives=_alternatives(name),
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
