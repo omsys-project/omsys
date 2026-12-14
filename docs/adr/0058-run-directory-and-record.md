@@ -4,7 +4,7 @@
 - Date: 2026-12-13
 - Refines: [0014](0014-neutral-formats-and-run-record.md), [0012](0012-isolated-backend-runners.md)
 - Amends: [0051](0051-backend-contract-v1.md) (`NativeCase.settings`; a non-finite residual is null)
-- Amended by: [0059](0059-run-report.md) (`formulation`)
+- Amended by: [0059](0059-run-report.md) (`formulation`, `checks`)
 
 ## Context
 

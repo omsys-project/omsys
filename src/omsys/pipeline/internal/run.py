@@ -45,7 +45,7 @@ from omsys.pipeline.internal.environments import (
     describe_environment,
 )
 from omsys.pipeline.internal.limits import Limits, TooManyJobs, job_slot
-from omsys.pipeline.internal.report import read_record, write_report
+from omsys.pipeline.internal.report import read_record, remove_report, write_report
 from omsys.pipeline.internal.runner import (
     Environment,
     RemoteBackend,
@@ -174,6 +174,7 @@ class _Record:
         self.result_digests: list[dict[str, Any]] = []
         self.diagnostics: dict[str, Any] | None = None
         self.timings: dict[str, float] = {}
+        self.checks: list[str] = []
 
     # --- the run ---------------------------------------------------------------------
 
@@ -195,6 +196,7 @@ class _Record:
         assert self.si is not None
         try:
             remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
+            self.checks.append("before_run")
             checked = preflight(
                 remote, self.si, limits=limits, requested_wall_time=requested_wall_time
             )
@@ -228,6 +230,7 @@ class _Record:
         mesh = self.make_mesh(mesher, si)
         if mesh is None:
             return
+        self.checks.append("mesh")
         issues = check_mesh(checked.manifest, mesh)
         self.add(issues)
         if any(i.severity == "error" for i in issues):
@@ -257,6 +260,7 @@ class _Record:
         shutil.copyfile(self.case_file, self.directory / copy)
         self.case_bytes = (self.directory / copy).read_bytes()
         self.case_copy = copy
+        self.checks.append("case")
         try:
             text = self.case_bytes.decode("utf-8")
         except UnicodeDecodeError as err:
@@ -355,6 +359,7 @@ class _Record:
     def keep_results(self, run: BackendRun, si: SICase) -> bool:
         """Check the result files against the catalog and place them in ``results/``."""
         assert run.results is not None
+        self.checks.append("results")
         known = _catalog_fields(si)
         ok = True
         for index, result in enumerate(run.results.files):
@@ -416,6 +421,7 @@ class _Record:
         try:
             write_report(self.directory, record)
         except Exception as err:  # the record stands without its report
+            remove_report(self.directory)
             message = f"the run report could not be written: {type(err).__name__}: {err}"
             self.add([Issue("run.report_failed", "", message)])
             record = self.write_record()
@@ -461,6 +467,7 @@ class _Record:
             "environments": [e.model_dump(mode="json") for e in self.environments.values()],
             "results": self.results,
             "diagnostics": self.diagnostics,
+            "checks": list(self.checks),
             "issues": [i.to_dict() for i in self.issues],
             "steps": steps,
             "volatile": {

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Refines: [0039](0039-run-report-and-diagnostics.md)
-- Amends: [0058](0058-run-directory-and-record.md) (`run.json` gains `formulation`)
+- Amends: [0058](0058-run-directory-and-record.md) (`run.json` gains `formulation` and `checks`)
 
 ## Context
 
@@ -13,10 +13,12 @@
 
 ## Decision
 
-- **The record holds the formulation.** `run.json` gains `formulation`: for each physics block, the catalog entry's name, summary, equation and assumptions, as the catalog states them when the run starts. The report prints them as written and derives nothing from them. Since `omsys-run/v1` has not been released, the schema keeps its version.
+- **The record holds the formulation.** `run.json` gains `formulation`: for each physics block, the catalog entry's name, summary, equation and assumptions, as the catalog states them when the run starts. The report prints them as written and derives nothing from them.
+- **The record holds the checks made.** `run.json` gains `checks`: the checks omsys made, in order. They are `case` (validation), `before_run` (limits, the backend's capabilities and its own checks), `mesh` (the mesh against the backend's capabilities) and `results` (result files exist and use catalog field names). The report lists them from the record instead of inferring them from other keys.
+- **No version bump.** `omsys-run/v1` has not been released, so the schema keeps its version.
 - **The report is a pure function of the record.** `render_report(record)` in `omsys.pipeline.internal.report` gives the Markdown and the HTML. It reads no clock, environment or other file, so the same `run.json` always gives the same bytes. Values that differ between runs of the same case are kept to the last section, *Timing*.
 - **Every outcome has a report.** `run_case` writes `report.md` and `report.html` beside `run.json`, after the record, for every status, including interrupted runs and unexpected errors.
-  - If the report cannot be written, the run records `run.report_failed`, a warning, and writes `run.json` again. The status is unchanged and the record is never lost.
+  - If the report cannot be written, the run removes any report files, half-written ones included, records `run.report_failed`, a warning, and writes `run.json` again. The status is unchanged and the record is never lost.
   - `write_run_report(directory)` writes the report again from a run directory. It first checks that `run.json` is an `omsys-run/v1` record (`run.record_unreadable`). The CLI and the MCP server will call it.
 - **What it shows**, in order:
   1. a summary: status and what it means, analysis, case file and digests, versions, and how many errors and warnings;
@@ -26,7 +28,7 @@
   5. the mesh and its regions;
   6. the backend, its methods and the settings it applied. These are listed generically as the backend names them, so the core knows no backend's keys. `chosen_by` shows where the backend recorded who chose a setting;
   7. convergence: whether it converged, the history, and engine messages;
-  8. which checks ran, and that there are no post-solve checks yet;
+  8. which checks were made, from `checks`, and that there are no post-solve checks yet;
   9. results, environments and steps;
   10. timing.
 - **Only the record's numbers.** Numbers are written in their shortest exact form. A null residual is written "not finite", and a convergence that was not reported says so. The report states no reason that the record does not hold, so automatic backend selection ([0037](0037-automatic-backend-and-solver-selection.md)) and post-solve checks will appear once they are recorded.

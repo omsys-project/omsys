@@ -12,6 +12,7 @@ from test_run_record import CASE, run
 
 from omsys.model.catalog import catalog_entries
 from omsys.pipeline.internal.report import (
+    CHECKS,
     CONVERGENCE_ROWS,
     REPORT_FILES,
     RecordUnreadable,
@@ -117,7 +118,7 @@ def test_strings_from_the_case_and_engine_are_escaped(succeeded: dict[str, Any])
             "code": "model.not_portable",
             "severity": "warning",
             "pointer": "/x|y",
-            "message": "<script>alert(1)</script>\nsecond line with `ticks` | pipe",
+            "message": "<script>alert(1)</script>\nsecond line with `ticks` | pipe\rthird",
         }
     ]
     record["diagnostics"]["messages"] = [{"severity": "info", "text": "<img src=x onerror=1>"}]
@@ -142,6 +143,8 @@ def test_strings_from_the_case_and_engine_are_escaped(succeeded: dict[str, Any])
             expected = next(n for key, n in header.items() if key in line)
             assert columns == expected, line
     assert "second line" in report.markdown
+    assert "\r" not in report.markdown
+    assert "\r" not in report.html
     assert "<br>" in report.markdown  # a newline in a cell does not end the row
 
 
@@ -217,3 +220,45 @@ def test_interrupted_run_has_a_report(tmp_path: Path, monkeypatch: pytest.Monkey
         run(tmp_path)
     markdown = (tmp_path / "run" / "report.md").read_text("utf-8")
     assert "`run.interrupted`" in markdown
+
+
+def checks_made(markdown: str) -> list[str]:
+    section = markdown.split("## Checks")[1].split("## Results")[0]
+    return [line.split(" | ")[0][2:] for line in section.splitlines() if line.endswith("| yes |")]
+
+
+def test_checks_are_those_the_record_holds(tmp_path: Path) -> None:
+    expected = {
+        "invalid": (run(tmp_path, text="schema: omsys/v0.1\n", name="i"), ["case"]),
+        "refused": (
+            run(tmp_path, text=CASE + "resources: {ranks: 8}\n", name="r"),
+            ["case", "before_run"],
+        ),
+        "unknown field": (
+            run(tmp_path, "UnknownFieldBackend", name="u"),
+            ["case", "before_run", "mesh", "results"],
+        ),
+        "succeeded": (run(tmp_path, name="s"), ["case", "before_run", "mesh", "results"]),
+    }
+    for result, checks in expected.values():
+        assert result.record["checks"] == checks
+        markdown = (result.directory / "report.md").read_text("utf-8")
+        assert checks_made(markdown) == [CHECKS[name] for name in checks]
+
+
+def test_half_written_report_is_removed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Path.write_text
+
+    def failing(path: Path, *args: Any, **kwargs: Any) -> int:
+        if path.name == "report.html.tmp":
+            original(path, "partial", "utf-8")
+            raise OSError(28, "No space left on device")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", failing)
+    result = run(tmp_path)
+    record = valid(json.loads((result.directory / "run.json").read_text("utf-8")))
+    assert record["status"] == "succeeded"
+    assert [i["code"] for i in record["issues"]] == ["run.report_failed"]
+    names = {p.name for p in result.directory.iterdir()}
+    assert not names & {"report.md", "report.html", "report.md.tmp", "report.html.tmp"}

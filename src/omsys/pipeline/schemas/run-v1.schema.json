@@ -5,7 +5,7 @@
   "description": "The record omsys writes as run.json in every run directory (ADR 0014, ADR 0058). Paths are relative to the run directory. Everything outside `volatile` is the same for the same case file and environments (ADR 0044).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "environments", "results", "diagnostics", "issues", "steps", "volatile"],
+  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "environments", "results", "diagnostics", "checks", "issues", "steps", "volatile"],
   "properties": {
     "record": { "const": "omsys-run/v1" },
     "omsys": { "description": "omsys version.", "type": "string" },
@@ -30,6 +30,12 @@
     "environments": { "type": "array", "items": { "$ref": "#/$defs/environment" } },
     "results": { "type": "array", "items": { "$ref": "#/$defs/result_file" } },
     "diagnostics": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/diagnostics" }] },
+    "checks": {
+      "description": "The checks omsys made, in the order made: case (validation), before_run (limits, the backend's capabilities and its own checks), mesh (the mesh against the backend's capabilities), results (result files exist and use catalog field names). Anything they found is in `issues` (ADR 0059).",
+      "type": "array",
+      "items": { "enum": ["case", "before_run", "mesh", "results"] },
+      "uniqueItems": true
+    },
     "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
     "steps": { "description": "Every step run, grouped by role (backend, then mesher), each group in the order run.", "type": "array", "items": { "$ref": "#/$defs/step" } },
     "volatile": { "$ref": "#/$defs/volatile" }

@@ -86,11 +86,11 @@ _MD_SPECIAL = re.compile(r"([\\`*_\[\]|#!~])")
 def _md_plain(text: str) -> str:
     text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     text = _MD_SPECIAL.sub(r"\\\1", text)
-    return "<br>".join(line.strip() for line in text.splitlines()) if "\n" in text else text
+    return "<br>".join(text.splitlines())
 
 
 def _md_code(text: str, in_table: bool) -> str:
-    text = " ".join(text.splitlines()) if "\n" in text or "\r" in text else text
+    text = " ".join(text.splitlines()) or text
     if in_table:
         text = text.replace("|", "\\|")
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
@@ -146,7 +146,7 @@ def _html_text(text: Text) -> str:
     parts = []
     for span in text:
         escaped = html.escape(span.text if isinstance(span, Code) else span, quote=True)
-        escaped = "<br>".join(escaped.splitlines()) if "\n" in escaped else escaped
+        escaped = "<br>".join(escaped.splitlines())
         parts.append(f"<code>{escaped}</code>" if isinstance(span, Code) else escaped)
     return "".join(parts)
 
@@ -520,26 +520,22 @@ def _convergence(record: dict[str, Any]) -> list[Block]:
     return blocks
 
 
+CHECKS = {
+    "case": "Case validation: schema, units, model rules and expressions",
+    "before_run": "Before the run: limits, the backend's capabilities and its own checks",
+    "mesh": "The mesh against the backend's capabilities",
+    "results": "Result files exist and use the catalog's field names",
+}
+
+
 def _checks(record: dict[str, Any]) -> list[Block]:
-    status = record["status"]
-    ran = [
-        ("Case validation: schema, units, model rules and expressions", True),
-        (
-            "Before the run: limits, the backend's capabilities and its own checks",
-            record["backend"] is not None,
-        ),
-        ("The mesh against the backend's capabilities", record["mesh"] is not None),
-        (
-            "Result files exist and use the catalog's field names",
-            status == "succeeded" or bool(record["results"]),
-        ),
-    ]
+    made = record["checks"]
     return [
         Heading(2, "Checks"),
-        Paragraph(("What omsys checked in this run; anything they found is under Issues.",)),
+        Paragraph(("The checks omsys made in this run; anything they found is under Issues.",)),
         Table(
-            ("Check", "Ran"),
-            tuple(((name,), ("yes" if done else "no",)) for name, done in ran),
+            ("Check", "Made"),
+            tuple(((text,), ("yes" if name in made else "no",)) for name, text in CHECKS.items()),
         ),
         Paragraph(
             (
@@ -733,7 +729,9 @@ def read_record(directory: Path, schema: dict[str, Any]) -> dict[str, Any]:
         record = json.loads(path.read_text("utf-8"))
     except FileNotFoundError:
         raise unreadable("does not exist") from None
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+    except OSError as err:
+        raise unreadable(f"cannot be read: {err.strerror}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError) as err:
         raise unreadable(f"cannot be read: {err}") from None
     errors = sorted(Draft202012Validator(schema).iter_errors(record), key=str)
     if errors:
@@ -756,6 +754,13 @@ def write_report(directory: Path, record: dict[str, Any]) -> list[Path]:
     return written
 
 
+def remove_report(directory: Path) -> None:
+    """Remove the report files and any half-written ones, so none disagrees with run.json."""
+    for name in REPORT_FILES:
+        for path in (directory / name, directory / (name + ".tmp")):
+            path.unlink(missing_ok=True)
+
+
 register(
     ErrorCode(
         "run.report_failed",
@@ -776,6 +781,7 @@ __all__ = [
     "RecordUnreadable",
     "Report",
     "read_record",
+    "remove_report",
     "render_report",
     "write_report",
 ]

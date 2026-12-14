@@ -38,6 +38,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `environments` | for each environment: Python version, platform, number of packages and the SHA-256 of its package list in `environments/` |
 | `results` | result files, each field with its physics, location, dimension and unit |
 | `diagnostics` | convergence, convergence history and engine messages |
+| `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results` |
 | `issues` | everything found, with [error codes](errors.md) |
 | `steps` | each step, the environment it ran in, its exit status and its log |
 | `volatile` | start and end times, timings, and result-file sizes and digests |
