@@ -100,6 +100,25 @@ def test_unit_square_with_named_boundaries(tmp_path: Path) -> None:
     assert "$PhysicalNames\n5\n" in result.path.read_text("utf-8")
 
 
+@pytest.mark.parametrize("shape", ["rectangle", "box"])
+def test_every_size_is_honoured(shape: str, tmp_path: Path) -> None:
+    # Gmsh gives a shape's points sizes of its own, which used to cap the element size
+    # silently: sizes 0.5, 0.25 and 0.125 all gave the same mesh (ADR 0008).
+    high = "[1, 1]" if shape == "rectangle" else "[1, 1, 1]"
+    low = "[0, 0]" if shape == "rectangle" else "[0, 0, 0]"
+    nodes = []
+    for size in ("0.5", "0.25", "0.125"):
+        text = MINIMAL.replace(
+            "mesh: {generator: gmsh, size: 0.25}",
+            f"geometry: {{shape: {shape}, min: {low}, max: {high}}}\n"
+            f"mesh: {{generator: gmsh, size: {size}}}",
+        )
+        outcome = mesh(case_from(text), tmp_path / size)
+        assert outcome.mesh is not None, outcome.issues
+        nodes.append(outcome.mesh.nodes)
+    assert nodes == sorted(set(nodes)), nodes  # every halving refines
+
+
 def test_unit_cube_with_named_boundaries(tmp_path: Path) -> None:
     def cube(data: Any) -> None:
         data["geometry"] = {"shape": "box", "min": [0, 0, 0], "max": [1, 1, 1]}

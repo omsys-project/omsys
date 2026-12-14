@@ -36,7 +36,7 @@ Gmsh builds every mesh ([0007](0007-pre-and-post-processing-scope.md), [0024](00
   - `mesh.unknown_tag`, unknown entity tags.
 
   The mesher then returns no mesh.
-- **Size and order:** `mesh.size` sets Gmsh's largest element size, with size from curvature turned off. `order: 2` raises the elements to second order after meshing.
+- **Size and order:** `mesh.size` sets Gmsh's largest element size, with size from curvature turned off. The points of a shape or STEP file get the same size, since Gmsh would otherwise give them sizes of its own that cap the element size; a `.geo` file keeps the point sizes it sets. `order: 2` raises the elements to second order after meshing.
 
 ## Alternatives rejected
 
