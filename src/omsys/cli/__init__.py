@@ -185,7 +185,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o", help="the new run directory (default: runs/<case name>-<n>)")
     p = command("report", "write the report of a run again from its run.json")
     p.add_argument("directory", help="the run directory")
+    sub.add_parser(
+        "mcp",
+        help="serve these commands as MCP tools over standard input and output",
+        description="Serve these commands as MCP tools over standard input and output.",
+    )
     return parser
+
+
+def _serve_mcp() -> int:
+    try:
+        from omsys.cli.mcp import serve
+    except ImportError as err:
+        issue = Issue(
+            "cli.mcp_unavailable",
+            "",
+            f"the MCP server needs the mcp package: {err}",
+            fix="install omsys with its mcp extra: pip install 'omsys[mcp]'",
+        )
+        _print_issues([issue])
+        return EXIT_ISSUES
+    serve()
+    return EXIT_OK
 
 
 def _emit(command: str, outcome: Outcome, as_json: bool) -> int:
@@ -216,6 +237,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_help(sys.stdout)
         return EXIT_OK
+    if args.command == "mcp":
+        return _serve_mcp()
     try:
         outcome = _call(args)
     except KeyboardInterrupt:

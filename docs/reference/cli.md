@@ -10,6 +10,7 @@ omsys schema [case|run|output]                 print a published schema
 omsys catalog [NAME]                           list the physics catalog, or show one entry
 omsys backends                                 list the installed backends and their capabilities
 omsys errors                                   list every error code, with how to fix it
+omsys mcp                                      serve these commands as MCP tools over stdio
 ```
 
 ## Examples

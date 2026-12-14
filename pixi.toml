@@ -60,8 +60,11 @@ check = { depends-on = ["lint", "typecheck", "imports", "codegen-check", "test"]
 docs = "mkdocs build --strict"
 docs-serve = "mkdocs serve"
 
+[feature.mcp.dependencies]
+mcp = ">=2.3,<3"
+
 [environments]
-default = { features = ["dev", "docs"], solve-group = "default" }
+default = { features = ["dev", "docs", "mcp"], solve-group = "default" }
 gmsh = { features = ["gmsh"], no-default-feature = false }
 fenicsx = { features = ["fenicsx"], no-default-feature = false }
 vtk = { features = ["vtk"], no-default-feature = false }

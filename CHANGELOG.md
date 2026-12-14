@@ -30,6 +30,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Fixed: FEniCSx failed to start MPI on some Linux machines, where MPICH picked its UCX network layer; it now uses OFI unless `MPIR_CVAR_CH4_NETMOD` is set.
 - Run report: every run, whatever its status, gets `report.md` and `report.html` generated from `run.json` alone, covering the formulation and assumptions, the mathematical character, inputs as written and in SI, the mesh, the backend settings applied, convergence, the checks that ran, issues and results; `run.json` gains `formulation` and `checks` (ADR 0059).
 - Command line: `omsys check`, `run`, `report`, `schema`, `catalog` and `backends`, besides `errors`, each with `--json` output following the published schema `omsys-output/v1`, closed per command, with exit codes 0, 1, 2 and 130 (ADR 0060).
+- MCP server: `omsys mcp` serves `check`, `run`, `report`, `schema`, `catalog`, `backends` and `errors` as MCP tools over stdio, each returning the same `omsys-output/v1` document as the command line; needs the `mcp` extra (ADR 0061).
 - Fixed: a run into a relative directory failed in the engine; FEniCSx failed on cases with no source and no flux or convection boundary.
 - Diagnostics carry coded issues from the run, a time step must divide the run into whole steps, and a step that passes its wall time is stopped with every process it started (ADR 0057).
 
