@@ -131,6 +131,15 @@ class SICase(Message):
     """Conversion for each expression, by the JSON pointer of the expression."""
     case_hash: str
     """SHA-256 of the canonical JSON of the SI case and conversions, for the run record."""
+    source_directory: Path | None = None
+    """Directory of the case file; file paths in the case are relative to it."""
+
+    def resolve(self, path: str) -> Path:
+        """Return a file path from the case, resolved against the case file's directory."""
+        candidate = Path(path)
+        if candidate.is_absolute() or self.source_directory is None:
+            return candidate
+        return self.source_directory / candidate
 
     @field_serializer("case")
     def _dump_case(self, case: CaseFile) -> dict[str, Any]:
@@ -139,7 +148,9 @@ class SICase(Message):
         return dumped
 
     @classmethod
-    def from_validation(cls, result: ValidationResult) -> SICase:
+    def from_validation(
+        cls, result: ValidationResult, source_directory: Path | None = None
+    ) -> SICase:
         """Build the SI case from a successful validation of a case file."""
         if not result.ok or result.si is None:
             raise ValueError("the case has errors; only a valid case can be given to a backend")
@@ -163,6 +174,7 @@ class SICase(Message):
             case=CaseFile.model_validate(result.si),
             expressions=expressions,
             case_hash=hashlib.sha256(canonical.encode()).hexdigest(),
+            source_directory=source_directory,
         )
 
 

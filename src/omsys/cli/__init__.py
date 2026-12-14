@@ -12,6 +12,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
+import omsys.adapters.gmsh
 import omsys.pipeline.interfaces
 import omsys.pipeline.internal.limits  # noqa: F401  (registers the limits' error codes)
 from omsys import __version__

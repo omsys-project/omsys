@@ -20,6 +20,7 @@ omsys uses [pixi](https://pixi.sh) for environments and lockfiles ([ADR 0034](do
 
 ```bash
 pixi install
+pixi install -e gmsh   # the mesher's own environment, for the Gmsh tests
 pixi run pre-commit install
 ```
 
