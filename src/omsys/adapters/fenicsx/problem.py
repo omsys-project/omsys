@@ -7,7 +7,7 @@ region tags and solver choices. The solver reads it; no source code is generated
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -74,3 +74,33 @@ class FenicsxProblem(Message):
     """``solver.backend_options.fenicsx.petsc_options``, applied after omsys's own options."""
     pointers: dict[str, str] = Field(default_factory=dict)
     """JSON pointer in the case of each value above, for error messages."""
+
+
+def petsc_options(linear: LinearSolverSettings, ranks: int) -> dict[str, Any]:
+    """Return the PETSc options for the linear solver settings (ADR 0057)."""
+    if linear.method == "direct":
+        return {
+            "ksp_type": "preonly",
+            "pc_type": "lu",
+            "pc_factor_mat_solver_type": "mumps",
+        }
+    options: dict[str, Any] = {
+        "ksp_type": "cg",
+        "ksp_rtol": linear.relative_tolerance,
+        "ksp_max_it": linear.max_iterations,
+    }
+    preconditioner = linear.preconditioner or "amg"
+    if preconditioner == "amg":
+        options |= {"pc_type": "hypre", "pc_hypre_type": "boomeramg"}
+    elif preconditioner == "ilu":
+        options |= (
+            {"pc_type": "ilu"} if ranks == 1 else {"pc_type": "bjacobi", "sub_pc_type": "ilu"}
+        )
+    else:
+        options["pc_type"] = preconditioner
+    return options
+
+
+def petsc_options_for(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
+    """Return every PETSc option the solver sets: omsys's, then the case's own."""
+    return petsc_options(problem.linear, ranks) | dict(problem.petsc_options)

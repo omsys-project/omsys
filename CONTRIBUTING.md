@@ -22,6 +22,7 @@ omsys uses [pixi](https://pixi.sh) for environments and lockfiles ([ADR 0034](do
 pixi install
 pixi install -e gmsh   # the mesher's own environment, for the Gmsh tests
 pixi install -e fenicsx  # the FEniCSx backend's own environment, for its tests
+pixi install -e vtk      # VTK alone, to open result files in tests
 pixi run pre-commit install
 ```
 

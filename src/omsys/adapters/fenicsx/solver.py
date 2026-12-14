@@ -30,7 +30,7 @@ from dolfinx.fem.petsc import LinearProblem
 from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
-from omsys.adapters.fenicsx.problem import FenicsxProblem, LinearSolverSettings, Value
+from omsys.adapters.fenicsx.problem import FenicsxProblem, Value, petsc_options_for
 from omsys.model.errors import Issue
 from omsys.model.expressions import (
     CallNode,
@@ -252,17 +252,19 @@ class Solver:
             bcs=bcs,
             u=u,
             petsc_options_prefix=f"omsys_{id(form)}_",
-            petsc_options=petsc_options(self.problem.linear, self.comm.size)
-            | dict(self.problem.petsc_options),
+            petsc_options=petsc_options_for(self.problem, self.comm.size),
         )
 
     def check(self, problem: LinearProblem, t: float | None) -> None:
         """Record the linear solver's outcome; stop when it did not converge."""
         ksp = problem.solver
         reason = ksp.getConvergedReason()
+        residual = float(ksp.getResidualNorm())
         self.convergence.append(
             ConvergenceRecord(
-                iteration=ksp.getIterationNumber(), residual=ksp.getResidualNorm(), time=t
+                iteration=ksp.getIterationNumber(),
+                residual=residual if math.isfinite(residual) else None,
+                time=t,
             )
         )
         if reason <= 0:
@@ -356,31 +358,6 @@ class Solver:
         nodes[self.mesh.geometry.dofmap.ravel()] = u.x.array[self.V.dofmap.list.ravel()]
         local = self.mesh.geometry.index_map().size_local
         vtkhdf.write_point_data(str(output), self.mesh, nodes[:local], t)
-
-
-def petsc_options(linear: LinearSolverSettings, ranks: int) -> dict[str, Any]:
-    """Return the PETSc options for the linear solver settings (ADR 0057)."""
-    if linear.method == "direct":
-        return {
-            "ksp_type": "preonly",
-            "pc_type": "lu",
-            "pc_factor_mat_solver_type": "mumps",
-        }
-    options: dict[str, Any] = {
-        "ksp_type": "cg",
-        "ksp_rtol": linear.relative_tolerance,
-        "ksp_max_it": linear.max_iterations,
-    }
-    preconditioner = linear.preconditioner or "amg"
-    if preconditioner == "amg":
-        options |= {"pc_type": "hypre", "pc_hypre_type": "boomeramg"}
-    elif preconditioner == "ilu":
-        options |= (
-            {"pc_type": "ilu"} if ranks == 1 else {"pc_type": "bjacobi", "sub_pc_type": "ilu"}
-        )
-    else:
-        options["pc_type"] = preconditioner
-    return options
 
 
 def rename_field(output: Path) -> None:

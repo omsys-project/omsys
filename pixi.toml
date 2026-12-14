@@ -36,6 +36,10 @@ mpich = "*"
 python-gmsh = "*"
 h5py = "*"  # reads results back, for collect and the verification harness
 
+# VTK alone, to open result files with the reader ParaView uses (tests only; ADR 0058).
+[feature.vtk.dependencies]
+vtk-base = "*"
+
 [feature.docs.dependencies]
 mkdocs = "*"
 mkdocs-material = "*"
@@ -60,3 +64,4 @@ docs-serve = "mkdocs serve"
 default = { features = ["dev", "docs"], solve-group = "default" }
 gmsh = { features = ["gmsh"], no-default-feature = false }
 fenicsx = { features = ["fenicsx"], no-default-feature = false }
+vtk = { features = ["vtk"], no-default-feature = false }

@@ -1,0 +1,43 @@
+# Run directory and `run.json`
+
+Every run gets a directory of its own, and omsys writes a record of it, `run.json`, whatever the outcome ([ADR 0058](../adr/0058-run-directory-and-record.md)).
+
+## The run directory
+
+```text
+RUN/
+  run.json             the run record
+  case/<file>          the case file as given
+  environments/*.txt   what each environment held
+  steps/<role>/NN-*/   each step's request, response and log
+  mesh/                the mesh
+  native/              the backend's native case: inspect or rerun it there
+  results/             result files, with catalog field names
+```
+
+A run never writes into a directory that already holds files (`run.directory_not_empty`). A run that the limits or the backend's checks refuse is never meshed.
+
+## Results
+
+Results are VTKHDF files that ParaView opens directly. Fields carry the names of the [physics catalog](catalog/index.md), such as `temperature`, in SI units, and transient runs hold one time step per output time.
+
+## `run.json`
+
+The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.json` (`record: omsys-run/v1`). Paths are relative to the run directory.
+
+| Key | Holds |
+|---|---|
+| `status` | `invalid` (the case file did not validate), `refused` (checks before the run stopped it), `failed` (any error during the run, an interrupt included) or `succeeded` |
+| `omsys` | omsys version |
+| `case` | the case file and its SHA-256, the schema version, `hash` (the case in SI with its expressions), digests of the geometry or mesh files it names, and every value as written with its SI value or conversion |
+| `analysis`, `character` | steady or transient, and each physics block's mathematical character from the catalog |
+| `mesh` | mesher and version, the mesh file, its size and named regions |
+| `backend` | backend, adapter and engine versions, methods, the settings it applied (defaults it chose included) and the native case files |
+| `environments` | for each environment: Python version, platform, number of packages and the SHA-256 of its package list in `environments/` |
+| `results` | result files, each field with its physics, location, dimension and unit |
+| `diagnostics` | convergence, convergence history and engine messages |
+| `issues` | everything found, with [error codes](errors.md) |
+| `steps` | each step, the environment it ran in, its exit status and its log |
+| `volatile` | start and end times, timings, and result-file sizes and digests |
+
+The same case file and environments give the same `run.json`, apart from `volatile`.

@@ -1,0 +1,144 @@
+"""Whole runs on FEniCSx: run.json, and results that VTK's own reader opens (ADR 0058).
+
+Locally skipped when the ``gmsh``, ``fenicsx`` or ``vtk`` environment is not
+installed; in CI they must run.
+"""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from omsys.adapters.fenicsx import FENICSX_BACKEND, fenicsx_environment_python
+from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
+from omsys.pipeline.internal.run import Component, RunResult, run_case, run_record_schema
+from omsys.pipeline.internal.runner import Environment
+
+HERE = Path(__file__).parent
+ROOT = HERE.parents[2]
+FENICSX = Environment("fenicsx", python=tuple(fenicsx_environment_python()))
+GMSH = Environment("gmsh", python=tuple(gmsh_environment_python()))
+VTK_PYTHON = ROOT / ".pixi" / "envs" / "vtk" / "bin" / "python"
+
+
+def _available(python: list[str], module: str) -> bool:
+    completed = subprocess.run(
+        [*python, "-c", f"import {module}"], capture_output=True, check=False
+    )
+    return completed.returncode == 0
+
+
+if not (
+    _available(list(FENICSX.python), "dolfinx")
+    and _available(list(GMSH.python), "gmsh")
+    and _available([str(VTK_PYTHON)], "vtkmodules")
+):
+    if os.environ.get("CI"):
+        raise RuntimeError("the fenicsx, gmsh and vtk environments are required in CI")
+    pytest.skip("the fenicsx, gmsh or vtk environment is not installed", allow_module_level=True)
+
+
+STEADY = """\
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [10 cm, 5 cm]}
+mesh: {generator: gmsh, size: 1 cm}
+materials: {steel: {conductivity: 45 W/(m*K), density: 7850 kg/m^3, specific_heat: 460 J/(kg*K)}}
+physics:
+  plate:
+    type: heat_transfer
+    region: domain
+    material: steel
+    initial_temperature: 20 degC
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 100 degC}
+      - {boundary: xmax, type: convection, coefficient: 25 W/(m^2*K), ambient: 20 degC}
+"""
+TRANSIENT = STEADY + "solver: {time: {end: 1 min, step: 15 s, scheme: bdf2}}\n"
+
+
+def run(tmp_path: Path, text: str, name: str = "run") -> RunResult:
+    case = tmp_path / "case.yaml"
+    case.write_text(text, encoding="utf-8")
+    result = run_case(
+        case,
+        tmp_path / name,
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=Component(FENICSX_BACKEND, FENICSX),
+    )
+    record = json.loads((result.directory / "run.json").read_text("utf-8"))
+    Draft202012Validator(run_record_schema()).validate(record)
+    return result
+
+
+def open_with_vtk(path: Path) -> dict[str, Any]:
+    command = [str(VTK_PYTHON), "-I", str(HERE / "read_with_vtk.py"), str(path)]
+    out = subprocess.run(command, capture_output=True, check=True, text=True).stdout
+    data: dict[str, Any] = json.loads(out)
+    return data
+
+
+@pytest.mark.parametrize(
+    ("text", "steps"),
+    [(STEADY, 1), (TRANSIENT, 5), (STEADY + "resources: {ranks: 2}\n", 1)],
+    ids=["steady", "transient", "two-ranks"],
+)
+def test_results_open_with_vtk(text: str, steps: int, tmp_path: Path) -> None:
+    result = run(tmp_path, text)
+    assert result.ok, result.issues
+    record = result.record
+    (file,) = record["results"]
+    assert [f["name"] for f in file["fields"]] == ["temperature"]
+    assert file["fields"][0]["unit"] == "K"
+    seen = open_with_vtk(result.directory / file["file"])
+    assert len(seen["steps"]) == steps
+    for step in seen["steps"]:
+        assert step["arrays"] == ["temperature"]
+        assert step["points"] == record["mesh"]["nodes"]
+        assert step["cells"] == record["mesh"]["cells"]
+        low, high = step["range"]
+        assert low >= 293.15 - 1e-6 and high <= 373.15 + 1e-6  # maximum principle
+    if steps > 1:
+        assert seen["times"] == pytest.approx([0, 15, 30, 45, 60])
+
+
+def test_record_of_a_transient_run(tmp_path: Path) -> None:
+    record = run(tmp_path, TRANSIENT).record
+    assert record["analysis"] == "transient"
+    assert record["character"]["plate"]["type"] == "parabolic"
+    assert record["backend"]["name"] == "fenicsx"
+    assert record["backend"]["engine"].startswith("dolfinx 0.10.")
+    settings = record["backend"]["settings"]
+    assert settings["linear_solver"]["method"] == "direct"
+    assert settings["linear_solver"]["chosen_by"] == "default"
+    assert settings["petsc_options"]["pc_factor_mat_solver_type"] == "mumps"
+    assert settings["time"] == {
+        "scheme": "bdf2",
+        "start": 0.0,
+        "end": 60.0,
+        "step": 15.0,
+        "steps": 4,
+        "first_step": "implicit_euler",
+    }
+    assert [e["name"] for e in record["environments"]] == ["omsys", "gmsh", "fenicsx"]
+    assert record["diagnostics"]["converged"] is True
+    assert "timings" not in record["diagnostics"]
+    assert set(record["volatile"]["timings"]) >= {"solve"}
+
+
+ITERATIVE = STEADY + (
+    "resources: {ranks: 2}\nsolver: {linear: {method: iterative, relative_tolerance: 1e-10}}\n"
+)
+
+
+@pytest.mark.parametrize("text", [STEADY, ITERATIVE], ids=["direct", "iterative-two-ranks"])
+def test_same_case_gives_the_same_record(text: str, tmp_path: Path) -> None:
+    one = run(tmp_path, text, "a").record
+    two = run(tmp_path, text, "b").record
+    one.pop("volatile")
+    two.pop("volatile")
+    assert one == two

@@ -149,9 +149,12 @@ class BackendRun:
     @property
     def ok(self) -> bool:
         """True when every step ran and no step reported an error."""
-        return self.results is not None and not any(
-            issue.severity == "error" for issue in self.issues
-        )
+        return self.results is not None and self.ok_so_far
+
+    @property
+    def ok_so_far(self) -> bool:
+        """True when no step has reported an error yet."""
+        return not any(issue.severity == "error" for issue in self.issues)
 
 
 def run_backend(
@@ -170,28 +173,78 @@ def run_backend(
     than the limits allow, holds a job slot while it runs, and is stopped when it
     writes more than the disk limit (ADR 0028, ADR 0053).
     """
-    run = BackendRun()
-    resources = resources_of(case)
-    if limits is not None:
-        resources, run.issues = check_resources(
-            resources, limits, requested_wall_time=requested_wall_time
-        )
-    manifest = backend.capabilities()
-    run.issues += check_capabilities(manifest, case) + check_mesh(manifest, mesh)
-    if run.issues:
+    checked = preflight(backend, case, limits=limits, requested_wall_time=requested_wall_time)
+    run = BackendRun(issues=list(checked.issues))
+    if not checked.ok:
         return run
-    report = backend.validate(case)
-    run.issues = list(report.issues)
-    if not report.ok:
+    run.issues += check_mesh(checked.manifest, mesh)
+    if not run.ok_so_far:
         return run
     if limits is None:
-        return _execute(backend, manifest, case, mesh, directory, resources, None, run)
+        return execute(backend, checked, case, mesh, directory, None, run)
     try:
         with job_slot(limits, jobs_directory):
-            return _execute(backend, manifest, case, mesh, directory, resources, limits, run)
+            return execute(backend, checked, case, mesh, directory, limits, run)
     except TooManyJobs as err:
         run.issues.append(err.issue)
         return run
+
+
+@dataclass
+class Preflight:
+    """The checks made before anything runs: the manifest, the resources granted, issues."""
+
+    manifest: Manifest
+    resources: Resources
+    issues: list[Issue]
+
+    @property
+    def ok(self) -> bool:
+        """True when no check found an error."""
+        return not any(issue.severity == "error" for issue in self.issues)
+
+
+def preflight(
+    backend: Backend,
+    case: SICase,
+    *,
+    limits: Limits | None = None,
+    requested_wall_time: float | None = None,
+) -> Preflight:
+    """Check a case against the limits, the backend's manifest and its ``validate``.
+
+    Needs no mesh, so a run is refused before meshing (ADR 0008, ADR 0053).
+    """
+    resources = resources_of(case)
+    issues: list[Issue] = []
+    if limits is not None:
+        resources, issues = check_resources(
+            resources, limits, requested_wall_time=requested_wall_time
+        )
+    manifest = backend.capabilities()
+    issues += check_capabilities(manifest, case)
+    checked = Preflight(manifest, resources, issues)
+    if checked.ok:
+        checked.issues += backend.validate(case).issues
+    return checked
+
+
+def execute(
+    backend: Backend,
+    checked: Preflight,
+    case: SICase,
+    mesh: Mesh,
+    directory: Path,
+    limits: Limits | None,
+    run: BackendRun,
+) -> BackendRun:
+    """Run ``translate``, ``run``, ``collect`` and ``diagnostics`` after the checks passed.
+
+    The caller holds the job slot when ``limits`` are given.
+    """
+    return _execute(
+        backend, checked.manifest, case, mesh, directory, checked.resources, limits, run
+    )
 
 
 def _execute(

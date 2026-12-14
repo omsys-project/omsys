@@ -1,0 +1,608 @@
+"""One run of a case file: validate, mesh, solve, record (ADR 0014, ADR 0058).
+
+:func:`run_case` owns the run directory::
+
+    RUN/
+      run.json             the run record, written on every outcome
+      case/<file>          the case file as given
+      environments/*.txt   what each environment held
+      steps/<role>/NN-*/   each step's request, response and log
+      mesh/                the mesh
+      native/              the backend's native case
+      results/             the result files, with catalog field names
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from functools import cache
+from importlib.resources import files
+from pathlib import Path
+from typing import Any, Literal
+
+from jsonschema import Draft202012Validator
+
+from omsys import __version__
+from omsys.model.catalog import catalog_entries
+from omsys.model.dimensions import DIMENSIONS
+from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.validation import ValidationResult, validate_case_text
+from omsys.pipeline.interfaces import Manifest, Mesh, SICase
+from omsys.pipeline.internal.environments import (
+    EnvironmentNotDescribed,
+    EnvironmentRecord,
+    describe_environment,
+)
+from omsys.pipeline.internal.limits import Limits, TooManyJobs, job_slot
+from omsys.pipeline.internal.runner import (
+    Environment,
+    RemoteBackend,
+    RemoteMesher,
+    StepFailed,
+    SubprocessRunner,
+)
+from omsys.pipeline.internal.steps import (
+    BackendRun,
+    Preflight,
+    analysis_of,
+    check_mesh,
+    execute,
+    preflight,
+)
+
+RECORD_VERSION = "omsys-run/v1"
+Status = Literal["invalid", "refused", "failed", "succeeded"]
+
+
+@dataclass(frozen=True)
+class Component:
+    """A backend or mesher: its factory (``module:attribute``) and the environment it runs in."""
+
+    factory: str
+    environment: Environment
+
+
+@dataclass
+class RunResult:
+    """What :func:`run_case` did: the record written and the issues found."""
+
+    directory: Path
+    record: dict[str, Any]
+    issues: list[Issue] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """True when the run succeeded."""
+        return bool(self.record["status"] == "succeeded")
+
+
+@cache
+def run_record_schema() -> dict[str, Any]:
+    """Return the JSON Schema of ``run.json``."""
+    text = files("omsys.pipeline").joinpath("schemas", "run-v1.schema.json").read_text("utf-8")
+    schema: dict[str, Any] = json.loads(text)
+    return schema
+
+
+def run_case(
+    case_file: Path,
+    directory: Path,
+    *,
+    mesher: Component,
+    backend: Component,
+    limits: Limits | None = None,
+    requested_wall_time: float | None = None,
+    jobs_directory: Path | None = None,
+) -> RunResult:
+    """Run ``case_file`` into the new or empty ``directory`` and write ``run.json``."""
+    if directory.exists() and any(directory.iterdir()):
+        issue = Issue(
+            "run.directory_not_empty",
+            "",
+            f"the run directory {directory} is not empty",
+            fix="choose a new directory; a run never overwrites another",
+        )
+        raise RunDirectoryNotEmpty(issue)
+    directory.mkdir(parents=True, exist_ok=True)
+    builder = _Record(directory, case_file)
+    try:
+        builder.run(mesher, backend, limits, requested_wall_time, jobs_directory)
+    except Exception as err:  # recorded: a run directory always holds its run.json
+        builder.fail(
+            Issue(
+                "run.unexpected_error",
+                "",
+                f"the run stopped on an unexpected error: {type(err).__name__}: {err}",
+                fix="report this as a fault in omsys or the backend",
+            )
+        )
+    except BaseException:
+        builder.fail(Issue("run.interrupted", "", "the run was interrupted"))
+        builder.finish()
+        raise
+    return builder.finish()
+
+
+class RunDirectoryNotEmpty(Exception):
+    """The run directory holds files; nothing was written to it."""
+
+    def __init__(self, issue: Issue) -> None:
+        """Carry ``issue``."""
+        super().__init__(issue.message)
+        self.issue = issue
+
+
+class _Record:
+    """Builds the run record step by step; ``finish`` writes it."""
+
+    def __init__(self, directory: Path, case_file: Path) -> None:
+        self.directory = directory
+        self.case_file = case_file
+        self.started = dt.datetime.now(dt.UTC)
+        self.clock = time.monotonic()
+        self.status: Status = "invalid"
+        self.issues: list[Issue] = []
+        self.validation: ValidationResult | None = None
+        self.data: Any = None
+        self.case_bytes = b""
+        self.case_copy = Path("case") / case_file.name
+        self.case_directory = case_file.resolve().parent
+        self.input_files: list[dict[str, Any]] = []
+        self.si: SICase | None = None
+        self.mesh: dict[str, Any] | None = None
+        self.backend: dict[str, Any] | None = None
+        self.environments: dict[str, EnvironmentRecord] = {}
+        self.runners: list[tuple[str, SubprocessRunner]] = []
+        self.results: list[dict[str, Any]] = []
+        self.result_digests: list[dict[str, Any]] = []
+        self.diagnostics: dict[str, Any] | None = None
+        self.timings: dict[str, float] = {}
+
+    # --- the run ---------------------------------------------------------------------
+
+    def run(
+        self,
+        mesher: Component,
+        backend: Component,
+        limits: Limits | None,
+        requested_wall_time: float | None,
+        jobs_directory: Path | None,
+    ) -> None:
+        if not self.validate():
+            return
+        self.environment(Environment("omsys", python=(sys.executable,)))
+        for component in (mesher, backend):
+            if not self.environment(component.environment):
+                self.status = "failed"
+                return
+        assert self.si is not None
+        try:
+            remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
+            checked = preflight(
+                remote, self.si, limits=limits, requested_wall_time=requested_wall_time
+            )
+            self.describe_backend(checked.manifest, backend)
+            self.add(checked.issues)
+            if not checked.ok:
+                self.status = "refused"
+                return
+            if limits is None:
+                self.mesh_and_solve(mesher, remote, checked, self.si, None)
+                return
+            try:
+                with job_slot(limits, jobs_directory):
+                    self.mesh_and_solve(mesher, remote, checked, self.si, limits)
+            except TooManyJobs as err:
+                self.add([err.issue])
+                self.status = "refused"
+        except StepFailed as failed:
+            self.add([failed.issue])
+            self.status = "failed"
+
+    def mesh_and_solve(
+        self,
+        mesher: Component,
+        backend: RemoteBackend,
+        checked: Preflight,
+        si: SICase,
+        limits: Limits | None,
+    ) -> None:
+        self.status = "failed"
+        mesh = self.make_mesh(mesher, si)
+        if mesh is None:
+            return
+        issues = check_mesh(checked.manifest, mesh)
+        self.add(issues)
+        if any(i.severity == "error" for i in issues):
+            self.status = "refused"
+            return
+        run = execute(backend, checked, si, mesh, self.directory / "native", limits, BackendRun())
+        self.record_backend_run(run)
+        if run.results is None or not self.ok_so_far():
+            return
+        if self.keep_results(run, si) and self.ok_so_far():
+            self.status = "succeeded"
+
+    def ok_so_far(self) -> bool:
+        return not any(issue.severity == "error" for issue in self.issues)
+
+    def add(self, issues: list[Issue]) -> None:
+        self.issues += [_relative(i, self.directory, self.case_directory) for i in issues]
+
+    def fail(self, issue: Issue) -> None:
+        """Record an error that stopped the run."""
+        self.issues.append(issue)
+        self.status = "failed"
+
+    def validate(self) -> bool:
+        copy = Path("case") / self.case_file.name
+        (self.directory / "case").mkdir()
+        shutil.copyfile(self.case_file, self.directory / copy)
+        self.case_bytes = (self.directory / copy).read_bytes()
+        self.case_copy = copy
+        try:
+            text = self.case_bytes.decode("utf-8")
+        except UnicodeDecodeError as err:
+            self.issues.append(
+                Issue("file.invalid_yaml", "", f"the case file is not UTF-8 text: {err}")
+            )
+            return False
+        self.validation = validate_case_text(text)
+        self.data = self.validation.data
+        self.add(self.validation.issues)
+        self.input_files = self.inputs(self.data if isinstance(self.data, dict) else {})
+        if not self.validation.ok:
+            return False
+        self.si = SICase.from_validation(
+            self.validation, source_directory=self.case_file.resolve().parent
+        )
+        return True
+
+    def environment(self, environment: Environment) -> bool:
+        if environment.name in self.environments:
+            return True
+        try:
+            self.environments[environment.name] = describe_environment(environment, self.directory)
+        except (EnvironmentNotDescribed, OSError, ValueError, subprocess.SubprocessError) as err:
+            self.issues.append(
+                Issue(
+                    "run.environment_unavailable",
+                    "",
+                    f"the environment {environment.name!r} could not be started: {err}",
+                    fix=f"install it, for example with `pixi install -e {environment.name}`",
+                )
+            )
+            return False
+        return True
+
+    def runner(self, role: str, environment: Environment) -> SubprocessRunner:
+        runner = SubprocessRunner(environment, self.directory / "steps" / role)
+        self.runners.append((role, runner))
+        return runner
+
+    def make_mesh(self, mesher: Component, si: SICase) -> Mesh | None:
+        remote = RemoteMesher(mesher.factory, self.runner("mesher", mesher.environment))
+        manifest = remote.capabilities()
+        outcome = remote.mesh(si, self.directory / "mesh")
+        self.add(outcome.issues)
+        if outcome.mesh is None:
+            return None
+        mesh = outcome.mesh
+        self.mesh = {
+            "mesher": {
+                "name": manifest.name,
+                "version": manifest.version,
+                "contract": manifest.contract,
+                "environment": mesher.environment.name,
+            },
+            "file": _inside(mesh.path, self.directory),
+            "format": mesh.format,
+            "dimension": mesh.dimension,
+            "nodes": mesh.nodes,
+            "cells": mesh.cells,
+            "regions": {
+                name: {"kind": region.kind, "tag": region.tag}
+                for name, region in sorted(mesh.regions.items())
+            },
+        }
+        return mesh
+
+    def describe_backend(self, manifest: Manifest, backend: Component) -> None:
+        self.backend = {
+            "name": manifest.name,
+            "version": manifest.version,
+            "engine": manifest.engine,
+            "contract": manifest.contract,
+            "environment": backend.environment.name,
+            "methods": list(manifest.methods),
+            "settings": {},
+            "native": [],
+        }
+
+    def record_backend_run(self, run: BackendRun) -> None:
+        self.add(run.issues)
+        if run.native is not None and self.backend is not None:
+            self.backend["settings"] = dict(run.native.settings)
+            self.backend["native"] = [
+                _inside(run.native.directory / f, self.directory) for f in run.native.files
+            ]
+        if run.diagnostics is not None:
+            d = run.diagnostics
+            self.diagnostics = {
+                "converged": d.converged,
+                "convergence": [r.model_dump(mode="json") for r in d.convergence],
+                "messages": [m.model_dump(mode="json") for m in d.messages],
+            }
+            self.timings = dict(d.timings)
+
+    def keep_results(self, run: BackendRun, si: SICase) -> bool:
+        """Check the result files against the catalog and place them in ``results/``."""
+        assert run.results is not None
+        known = _catalog_fields(si)
+        ok = True
+        for index, result in enumerate(run.results.files):
+            pointer = f"/results/{index}"
+            if not result.path.is_file():
+                self.issues.append(
+                    Issue(
+                        "run.missing_result",
+                        pointer,
+                        f"the backend listed {result.path.name} but did not write it",
+                        found=result.path.name,
+                    )
+                )
+                ok = False
+                continue
+            fields = []
+            for info in result.fields:
+                if info.name not in known:
+                    self.issues.append(
+                        Issue(
+                            "run.unknown_field",
+                            pointer,
+                            f"the result field {info.name!r} is not a field of the case's physics",
+                            found=info.name,
+                            alternatives=tuple(sorted(known)),
+                        )
+                    )
+                    ok = False
+                    continue
+                physics, dimension = known[info.name]
+                fields.append(
+                    {
+                        "name": info.name,
+                        "physics": physics,
+                        "location": info.location,
+                        "dimension": dimension,
+                        "unit": DIMENSIONS[dimension].si_unit,
+                    }
+                )
+            target = self.directory / "results" / result.path.name
+            target.parent.mkdir(exist_ok=True)
+            _link_or_copy(result.path, target)
+            relative = _inside(target, self.directory)
+            self.results.append({"file": relative, "format": result.format, "fields": fields})
+            content = target.read_bytes()
+            self.result_digests.append(
+                {
+                    "file": relative,
+                    "bytes": len(content),
+                    "sha256": hashlib.sha256(content).hexdigest(),
+                }
+            )
+        return ok
+
+    # --- the record ------------------------------------------------------------------
+
+    def finish(self) -> RunResult:
+        record = self.record()
+        errors = sorted(Draft202012Validator(run_record_schema()).iter_errors(record), key=str)
+        if errors:
+            raise AssertionError(f"run.json does not match its schema: {errors[0].message}")
+        path = self.directory / "run.json"
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(record, indent=2, allow_nan=False) + "\n", "utf-8")
+        os.replace(temporary, path)
+        return RunResult(self.directory, record, list(self.issues))
+
+    def record(self) -> dict[str, Any]:
+        analysis = analysis_of(self.si) if self.si is not None else None
+        steps: list[dict[str, Any]] = []
+        seconds: list[float] = []
+        for role, runner in self.runners:
+            for step in runner.records:
+                steps.append(
+                    {
+                        "environment": runner.environment.name,
+                        "step": f"{role}.{step.step}",
+                        "exit_code": step.exit_code,
+                        "log": _inside(step.log, self.directory),
+                    }
+                )
+                seconds.append(step.seconds)
+        finished = dt.datetime.now(dt.UTC)
+        return {
+            "record": RECORD_VERSION,
+            "omsys": __version__,
+            "status": self.status,
+            "case": self.case_record(),
+            "analysis": analysis,
+            "character": self.character(analysis),
+            "mesh": self.mesh,
+            "backend": self.backend,
+            "environments": [e.model_dump(mode="json") for e in self.environments.values()],
+            "results": self.results,
+            "diagnostics": self.diagnostics,
+            "issues": [i.to_dict() for i in self.issues],
+            "steps": steps,
+            "volatile": {
+                "started": self.started.isoformat(),
+                "finished": finished.isoformat(),
+                "seconds": time.monotonic() - self.clock,
+                "timings": self.timings,
+                "steps": seconds,
+                "results": self.result_digests,
+            },
+        }
+
+    def case_record(self) -> dict[str, Any]:
+        data = self.data if isinstance(self.data, dict) else {}
+        schema = data.get("schema")
+        conversions = self.validation.conversions if self.validation is not None else []
+        return {
+            "file": self.case_copy.as_posix(),
+            "sha256": hashlib.sha256(self.case_bytes).hexdigest(),
+            "schema": schema if isinstance(schema, str) else None,
+            "hash": self.si.case_hash if self.si is not None else None,
+            "inputs": self.input_files,
+            "values": [
+                {
+                    "pointer": c.pointer,
+                    "dimension": c.dimension,
+                    "as_written": c.original,
+                    "si": c.si_value,
+                    "si_unit": c.si_unit,
+                    "scale": c.conversion.scale,
+                    "offset": c.conversion.offset,
+                }
+                for c in conversions
+            ],
+        }
+
+    def inputs(self, data: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return the files the case refers to, with their digests."""
+        found = []
+        for section in ("geometry", "mesh"):
+            block = data.get(section)
+            if isinstance(block, dict) and isinstance(block.get("file"), str):
+                written = block["file"]
+                path = self.case_directory / written
+                digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+                found.append({"pointer": f"/{section}/file", "file": written, "sha256": digest})
+        return found
+
+    def character(self, analysis: str | None) -> dict[str, Any]:
+        if analysis is None or self.si is None:
+            return {}
+        entries = catalog_entries()
+        result = {}
+        for name, block in self.si.case.physics.items():
+            physics = block.root.type
+            character = entries[physics]["x-omsys-catalog"]["character"][analysis]
+            result[_name(name)] = {"physics": physics, **character}
+        return result
+
+
+def _name(value: Any) -> str:
+    while hasattr(value, "root"):
+        value = value.root
+    return str(value)
+
+
+def _catalog_fields(si: SICase) -> dict[str, tuple[str, str]]:
+    """Return each result field the case's physics define: name to (physics, dimension)."""
+    entries = catalog_entries()
+    fields: dict[str, tuple[str, str]] = {}
+    for block in si.case.physics.values():
+        physics = block.root.type
+        for entry in entries[physics]["x-omsys-catalog"]["fields"]:
+            fields[entry["name"]] = (physics, entry["dimension"])
+    return fields
+
+
+def _inside(path: Path, directory: Path) -> str:
+    return path.resolve().relative_to(directory.resolve()).as_posix()
+
+
+def _relative(issue: Issue, directory: Path, case_directory: Path) -> Issue:
+    """Write paths in an issue without the machine's own folders, so records compare equal.
+
+    Paths in the run directory become relative to it; paths beside the case file,
+    relative to the case's folder; anything else under the home folder starts ``~``.
+    """
+    replacements = [
+        (f"{directory.resolve()}{os.sep}", ""),
+        (f"{directory}{os.sep}", ""),
+        (f"{case_directory}{os.sep}", ""),
+        (str(Path.home()), "~"),
+    ]
+
+    def strip(text: str | None) -> str | None:
+        if text is None:
+            return None
+        for prefix, replacement in replacements:
+            text = text.replace(prefix, replacement)
+        return text
+
+    return dataclasses.replace(
+        issue,
+        message=strip(issue.message) or "",
+        expected=strip(issue.expected),
+        found=strip(issue.found),
+        fix=strip(issue.fix),
+    )
+
+
+def _link_or_copy(source: Path, target: Path) -> None:
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
+register(
+    ErrorCode(
+        "run.directory_not_empty",
+        "error",
+        "The run directory already holds files.",
+        "Choose a new or empty directory; a run never overwrites another.",
+    ),
+    ErrorCode(
+        "run.environment_unavailable",
+        "error",
+        "An environment a run needs could not be started.",
+        "Install it, for example with `pixi install -e <name>`.",
+    ),
+    ErrorCode(
+        "run.unexpected_error",
+        "error",
+        "The run stopped on an error omsys did not expect.",
+        "Report it as a fault in omsys or the backend, with the run directory.",
+    ),
+    ErrorCode(
+        "run.interrupted",
+        "error",
+        "The run was interrupted before it finished.",
+        "Run the case again in a new directory.",
+    ),
+    ErrorCode(
+        "run.missing_result",
+        "error",
+        "The backend listed a result file it did not write.",
+        "Read the engine log; this is a fault in the backend.",
+    ),
+    ErrorCode(
+        "run.unknown_field",
+        "error",
+        "The backend wrote a result field that is not a field of the case's physics.",
+        "Fields must use the catalog's names; this is a fault in the backend.",
+    ),
+)
+
+__all__ = [
+    "RECORD_VERSION",
+    "Component",
+    "RunDirectoryNotEmpty",
+    "RunResult",
+    "run_case",
+    "run_record_schema",
+]

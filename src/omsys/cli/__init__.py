@@ -15,7 +15,8 @@ from typing import Any
 import omsys.adapters.fenicsx
 import omsys.adapters.gmsh
 import omsys.pipeline.interfaces
-import omsys.pipeline.internal.limits  # noqa: F401  (registers the limits' error codes)
+import omsys.pipeline.internal.limits
+import omsys.pipeline.internal.run  # noqa: F401  (register their error codes)
 from omsys import __version__
 from omsys.model.errors import Issue, registered_codes
 

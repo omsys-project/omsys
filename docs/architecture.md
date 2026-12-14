@@ -32,6 +32,8 @@ post-solve checks ──► run.json (schema version, model hash, backend versio
                       environment locks, choices made) ──► report (Markdown/HTML)
 ```
 
+Each run writes into a new run directory: the case as given, each environment's package list, each step's log, the mesh, the native case, results with catalog field names, and `run.json`, which is written whatever the outcome and is the same for the same case and environments apart from its `volatile` part ([0014](adr/0014-neutral-formats-and-run-record.md), [0058](adr/0058-run-directory-and-record.md)).
+
 ## The problem model
 
 - **Problem kind:** `problem.kind` selects `field` (first release), with `dynamic_system`, `algebraic` and `optimisation` reserved ([0035](adr/0035-problem-kinds.md)).

@@ -21,6 +21,9 @@ from omsys.pipeline.interfaces import (
     FieldInfo,
     Manifest,
     Mesh,
+    MesherManifest,
+    MeshOutcome,
+    MeshRegion,
     NativeCase,
     PhysicsSupport,
     Resources,
@@ -66,6 +69,7 @@ class FakeBackend:
             directory=directory,
             files=[Path("case.json"), Path("mesh.json")],
             data={"physics": list[JsonValue](sorted(case.case.physics))},
+            settings={"solver": "none", "chosen_by": "default"},
         )
 
     def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
@@ -148,3 +152,78 @@ class WrongResultBackend(FakeBackend):
 
     def capabilities(self) -> Manifest:
         return {"name": "fake"}  # type: ignore[return-value]
+
+
+class UnknownFieldBackend(FakeBackend):
+    """Names its result field outside the physics catalog."""
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        results = super().collect(native, outcome)
+        (result,) = results.files
+        return Results(
+            files=[result.model_copy(update={"fields": [FieldInfo(name="u", location="point")]})]
+        )
+
+
+class MissingResultBackend(FakeBackend):
+    """Lists a result file it never writes."""
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        results = super().collect(native, outcome)
+        (result,) = results.files
+        result.path.unlink()
+        return results
+
+
+class FakeMesher:
+    """A mesher without Gmsh: writes a placeholder file with the unit square's regions."""
+
+    def capabilities(self) -> MesherManifest:
+        return MesherManifest(
+            name="fake_mesher",
+            version="0.0.0",
+            contract=CONTRACT_VERSION,
+            geometry=["rectangle"],
+            formats=["msh4"],
+        )
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "mesh.msh"
+        path.write_text("placeholder: not a mesh\n", encoding="utf-8")
+        regions = {"domain": MeshRegion(kind="domain", tag=1)} | {
+            name: MeshRegion(kind="boundary", tag=tag)
+            for tag, name in enumerate(("xmin", "xmax", "ymin", "ymax"), start=2)
+        }
+        return MeshOutcome(
+            mesh=Mesh(path=path, format="msh4", dimension=2, regions=regions, nodes=4, cells=2)
+        )
+
+
+class BigResultBackend(FakeBackend):
+    """Writes a 2 MB result file in ``collect``."""
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        results = super().collect(native, outcome)
+        (result,) = results.files
+        result.path.write_bytes(bytes(2_000_000))
+        return results
+
+
+class OutsideBackend(FakeBackend):
+    """Writes its native case outside the directory it was given."""
+
+    def translate(self, case: SICase, mesh: Mesh, directory: Path) -> NativeCase:
+        return super().translate(case, mesh, directory.parent.parent / "outside")
+
+
+class MissingFileMesher(FakeMesher):
+    """Reports the geometry file missing, naming it by its full path."""
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        import omsys.adapters.gmsh  # noqa: F401  (registers the mesh.* codes)
+        from omsys.model.errors import Issue
+
+        path = case.resolve("part.step")
+        issue = Issue("mesh.file_not_found", "/geometry/file", f"no geometry file {path}")
+        return MeshOutcome(mesh=None, issues=[issue])
