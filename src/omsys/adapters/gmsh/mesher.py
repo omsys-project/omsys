@@ -98,6 +98,9 @@ class _Builder:
         self.issues: list[Issue] = []
         self.dim = 0
         self.file_groups: dict[str, tuple[int, list[int]]] = {}
+        self.sized_points = False
+        """Whether the geometry's points get ``mesh.size``: shapes and STEP files, whose
+        points carry Gmsh's own default sizes; a ``.geo`` file keeps the sizes it sets."""
 
     # --- geometry -----------------------------------------------------------------
 
@@ -131,6 +134,8 @@ class _Builder:
             gmsh.option.setNumber("Mesh.MeshSizeMax", size)
             gmsh.option.setNumber("Mesh.MeshSizeMin", 0.0)
             gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
+            if self.sized_points:
+                gmsh.model.mesh.setSize(gmsh.model.getEntities(0), size)
             gmsh.model.mesh.generate(self.dim)
             order = mesh_section.order or 1  # type: ignore[union-attr]
             if order > 1:
@@ -182,6 +187,7 @@ class _Builder:
             else:
                 gmsh.model.occ.addBox(*low, *(h - lo for lo, h in zip(low, high, strict=True)))
             gmsh.model.occ.synchronize()
+            self.sized_points = True
             return
         path = self.case.resolve(_v(geometry.file))  # type: ignore[union-attr]
         if not path.is_file():
@@ -192,6 +198,7 @@ class _Builder:
         else:
             gmsh.model.occ.importShapes(str(path))
             gmsh.model.occ.synchronize()
+            self.sized_points = True
 
     def _missing_file(self, path: Path, pointer: str) -> MeshOutcome:
         self.issues.append(
