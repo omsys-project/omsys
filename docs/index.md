@@ -16,6 +16,7 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 - [Verification benchmarks](reference/verification.md): benchmark files, their rules and `omsys verify`.
 - [Expressions](reference/expressions.md): formulas in space and time, and the tree backends receive.
 - [Parameters](reference/parameters.md): named values and `${name}` placeholders in case files.
+- [Materials](reference/materials.md): materials inline or read from files by `$ref`.
 - [Error codes](reference/errors.md): every error omsys reports, with how to fix it.
 - [Configuration](reference/configuration.md): the user configuration file and its limits.
 - [Roadmap](roadmap.md): the proposed milestones to the first release.

@@ -274,10 +274,14 @@ class _Record:
                 Issue("file.invalid_yaml", "", f"the case file is not UTF-8 text: {err}")
             )
             return False
-        self.validation = validate_case_text(text)
+        self.validation = validate_case_text(text, directory=self.case_directory)
         self.data = self.validation.data
         self.add(self.validation.issues)
         self.input_files = self.inputs(self.data if isinstance(self.data, dict) else {})
+        self.input_files += [
+            {"pointer": f.pointer, "file": f.file, "sha256": f.sha256}
+            for f in self.validation.material_files
+        ]
         if not self.validation.ok:
             return False
         self.si = SICase.from_validation(self.validation, source_directory=self.case_directory)

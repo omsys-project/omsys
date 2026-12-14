@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0064](0064-material-files.md) (material files by `$ref`)
 
 ## Decision
 

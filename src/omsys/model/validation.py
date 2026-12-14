@@ -10,6 +10,7 @@ import difflib
 import math
 from dataclasses import dataclass, field
 from functools import cache
+from pathlib import Path
 from typing import Any, Literal
 
 import yaml
@@ -19,6 +20,7 @@ from omsys.model.case_text import CaseTextError, parse_case_text
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import Issue
 from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression, variables_of
+from omsys.model.material_files import MaterialFile, from_file, read_material_files
 from omsys.model.parameters import (
     PARAMETERS_KEY,
     PLACEHOLDER,
@@ -42,6 +44,7 @@ _UNIT_CODES = {
 _FORMATS = {
     "quantity_string": 'a number followed by a unit, e.g. "2 mm" or "20 degC"',
     "geometry_file": "a file name ending in .step, .stp or .geo",
+    "material_file": "a local path ending in .yaml, .yml or .json, not a URL and without #",
     "expression": "a formula of numbers, x, y, z, t, pi, + - * / ^, parentheses and functions",
 }
 
@@ -58,6 +61,8 @@ class ValidationResult:
     with its placeholders replaced and without ``parameters`` (ADR 0063)."""
     parameters: dict[str, Any] = field(default_factory=dict)
     """The case's ``parameters`` as written."""
+    material_files: list[MaterialFile] = field(default_factory=list)
+    """The material files read for the case (ADR 0064)."""
     si: Any = None
     """The case converted to SI, when it has no errors."""
     conversions: list[ConvertedValue] = field(default_factory=list)
@@ -70,8 +75,13 @@ class ValidationResult:
         return not any(issue.severity == "error" for issue in self.issues)
 
 
-def validate_case_text(text: str, *, strict: bool = False) -> ValidationResult:
-    """Read and validate the text of a case file (YAML or JSON)."""
+def validate_case_text(
+    text: str, *, strict: bool = False, directory: Path | None = None
+) -> ValidationResult:
+    """Read and validate the text of a case file (YAML or JSON).
+
+    ``directory`` is the case file's folder, where its material files are found.
+    """
     try:
         data = parse_case_text(text)
     except CaseTextError as err:
@@ -96,11 +106,16 @@ def validate_case_text(text: str, *, strict: bool = False) -> ValidationResult:
                 )
             ]
         )
-    return validate_case(data, strict=strict)
+    return validate_case(data, strict=strict, directory=directory)
 
 
-def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
-    """Validate parsed case data and, when it is valid, convert it to SI."""
+def validate_case(
+    data: Any, *, strict: bool = False, directory: Path | None = None
+) -> ValidationResult:
+    """Validate parsed case data and, when it is valid, convert it to SI.
+
+    ``directory`` is the case file's folder, where its material files are found.
+    """
     result = ValidationResult(data=data)
     if not isinstance(data, dict):
         result.issues.append(
@@ -116,8 +131,12 @@ def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
         substitution = substitute(data)
         issues, used = substitution.issues, substitution.used
         if not _has_errors(issues):
-            data = result.data = substitution.data
-            issues += [from_parameter(i, used) for i in schema_issues(data)]
+            materials = read_material_files(substitution.data, directory)
+            issues += materials.issues
+            result.material_files = materials.files
+            if not _has_errors(issues):
+                data = result.data = materials.data
+                issues += [from_parameter(i, used) for i in schema_issues(data)]
     if not _has_errors(issues):
         issues += [from_parameter(i, used) for i in _non_finite(data, "") + _cross_field(data)]
     if not _has_errors(issues):
@@ -146,6 +165,7 @@ def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
             issues += later
             if not _has_errors(later):
                 result.si = units.data
+    issues = [from_file(i, result.material_files) for i in issues]
     result.issues = sorted(issues, key=lambda i: (i.severity != "error", i.pointer, i.code))
     return result
 
@@ -478,6 +498,11 @@ def _from_one_of(instance: Any, branches: list[dict[str, Any]], pointer: str) ->
         winners = [o for o in overlaps if o[0] == best]
         if best > 0 and len(winners) == 1:
             return _against(instance, winners[0][2], pointer)
+        # No named key used: the one alternative that is a free map, such as an inline
+        # material beside `{$ref: file}`.
+        maps = [b for (_, node), b in typed if isinstance(node.get("additionalProperties"), dict)]
+        if best == 0 and len(maps) == 1:
+            return _against(instance, maps[0], pointer)
         # Tied alternatives told apart by a key the value lacks (`type`, `shape`).
         tied = [_resolve(branch)[1] for _, _, branch in winners]
         candidates = [_resolve(branch)[1] for _, branch in typed]

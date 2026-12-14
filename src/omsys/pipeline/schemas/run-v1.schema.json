@@ -53,7 +53,7 @@
         "schema": { "description": "The schema version the case declares.", "type": ["string", "null"] },
         "hash": { "description": "`case_hash`: SHA-256 of the canonical case in SI with its expressions (ADR 0051); null when the case did not validate.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }] },
         "inputs": {
-          "description": "Files the case refers to, such as a geometry or mesh file.",
+          "description": "Files the case refers to, such as a geometry, mesh or material file (ADR 0064), with the digest of the bytes read.",
           "type": "array",
           "items": {
             "type": "object",

@@ -1,0 +1,57 @@
+# Materials
+
+A material is a map from property names to quantities. Which properties a physics needs, and their dimensions, come from the [physics catalog](catalog/index.md). A material is written inline in the case, or read from a file ([ADR 0023](../adr/0023-materials.md), [ADR 0064](../adr/0064-material-files.md)).
+
+## Inline
+
+```yaml
+materials:
+  steel:
+    conductivity: 45 W/(m*K)
+```
+
+## From a file
+
+```yaml
+materials:
+  steel: { $ref: lib/steel.yaml }
+```
+
+```yaml
+# lib/steel.yaml, beside the case file
+conductivity: 45 W/(m*K)
+```
+
+### The reference
+
+- **Path:** relative to the case file; it may also be absolute. The file ends in `.yaml`, `.yml` or `.json`.
+- **Local only:** never a URL, and no `#` fragment.
+- **Nothing beside `$ref`:** `{ $ref: lib/steel.yaml, density: 7850 kg/m^3 }` is refused. Properties are not merged.
+- **No placeholder:** a `${name}` cannot name the file ([parameters](parameters.md)).
+
+### The file
+
+The file holds what an inline material holds, and nothing else:
+
+- **No `$ref` of its own:** a file never refers to another file, so there are no chains or loops.
+- **No placeholders:** the case's parameters do not reach material files, so one file always means one material. A material that varies with the case is written inline.
+
+The file is read when the case is checked, after its placeholders are replaced. Everything after that sees the material in place:
+
+- **The SI case and its hash:** the same as for the inline twin.
+- **Value pointers:** the values in `omsys check` and `run.json` point into the resolved case, such as `/materials/steel/conductivity`.
+- **The run record:** each file read is listed under `case.inputs`, with the SHA-256 of the bytes read ([run record](run-record.md)).
+
+## Issues
+
+| Code | When |
+|---|---|
+| `material.file_not_found` | The file does not exist, is a folder, or cannot be read. Also when the case was checked as text, with no folder to find the file in |
+| `material.invalid_file` | The file is not valid YAML or JSON, is not a map of properties, or holds a `$ref` or a placeholder |
+
+Issues about the file's properties keep their usual codes, such as `units.wrong_dimension`. They point at the case's `$ref` and name the property and the file:
+
+```text
+units.wrong_dimension at /materials/steel/$ref: 'kg' is not a unit of thermal conductivity
+(expected e.g. 'W/(m*K)') (at /conductivity in the material file lib/steel.yaml)
+```

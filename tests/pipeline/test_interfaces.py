@@ -154,7 +154,7 @@ def test_capability_check(
 
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
 def test_si_case_round_trips_through_json(path: Path) -> None:
-    result = validate_case_text(path.read_text("utf-8"))
+    result = validate_case_text(path.read_text("utf-8"), directory=path.parent)
     case = SICase.from_validation(result)
     assert SICase.from_json(case.to_json()) == case
     # The case inside is the SI form, written as a case file.
