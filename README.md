@@ -1,6 +1,6 @@
 # omsys
 
-**Status: early development.** This repository holds the architecture, the decisions behind it, the project skeleton (tooling, CI, docs) and the first parts of the case-file schema `omsys/v0.1`, including the first physics, [`heat_transfer`](docs/reference/catalog/heat_transfer.md), validation with stable error codes, and the backend contract that engine adapters implement. The Gmsh mesher and the [FEniCSx backend](docs/reference/backends/fenicsx.md) solve heat conduction, steady and transient, through the pipeline, writing VTKHDF results, a [`run.json`](docs/reference/run-record.md) record and a Markdown and HTML run report; the `omsys run` command does not exist yet, and nothing is published to PyPI or conda-forge. Progress is tracked in the [milestones](https://github.com/omsys-project/omsys/milestones).
+**Status: early development.** This repository holds the architecture, the decisions behind it, the project skeleton (tooling, CI, docs) and the first parts of the case-file schema `omsys/v0.1`, including the first physics, [`heat_transfer`](docs/reference/catalog/heat_transfer.md), validation with stable error codes, and the backend contract that engine adapters implement. The Gmsh mesher and the [FEniCSx backend](docs/reference/backends/fenicsx.md) solve heat conduction, steady and transient, through the pipeline, writing VTKHDF results, a [`run.json`](docs/reference/run-record.md) record and a Markdown and HTML run report. The [command line](docs/reference/cli.md) checks and runs cases, with `--json` output for programs; the MCP server does not exist yet, and nothing is published to PyPI or conda-forge. Progress is tracked in the [milestones](https://github.com/omsys-project/omsys/milestones).
 
 omsys is an open-source simulation tool for AI agents: an orchestrator for engineering simulation with one problem description, one interface for agents (JSON and MCP) and for people (CLI and Python API), and many existing engines behind them.
 
@@ -8,14 +8,14 @@ You describe a problem once (geometry, mesh, physics, materials, boundary condit
 
 omsys does not write its own numerical kernels. It builds on established open-source engines such as FEniCSx, MFEM, OpenFOAM, PETSc, preCICE and Gmsh.
 
-The intended usage looks like this (not implemented yet):
+From a source checkout, after `pixi install`, `pixi install -e gmsh` and `pixi install -e fenicsx`:
 
-```text
-omsys check case.yaml            # validate, and list the backends that can run it
-omsys run case.yaml --backend fenicsx
+```bash
+pixi run omsys check case.yaml --backend fenicsx   # validate and check against the backend, without solving
+pixi run omsys run case.yaml                       # mesh, solve, and write run.json and the report
 ```
 
-What works today is `omsys errors`, which lists every error code omsys reports, with how to fix it (`--json` for programs).
+Every command takes `--json` and prints one document following a published schema. `omsys schema`, `omsys catalog`, `omsys backends` and `omsys errors` describe the case-file schema, the physics, the installed backends and every error code. See the [command line](docs/reference/cli.md).
 
 ## Development
 
@@ -32,6 +32,7 @@ pixi run check
 
 - [Architecture overview](docs/architecture.md)
 - [Architecture decision records](docs/adr/)
+- [Command line](docs/reference/cli.md)
 - [Physics catalog](docs/reference/catalog/index.md) and [error codes](docs/reference/errors.md), generated from their sources
 - [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md): development setup, branches, pull requests, DCO sign-off

@@ -29,6 +29,7 @@ nav:
   - Roadmap: roadmap.md
   - Planning: planning/milestones.md
   - Reference:
+      - Command line: reference/cli.md
       - Physics catalog:
           - reference/catalog/index.md
           - heat_transfer: reference/catalog/heat_transfer.md
