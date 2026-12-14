@@ -8,7 +8,7 @@
 
 [0010](0010-verification-suite-gates-adapters.md) gates every adapter on shared benchmarks, written as case files plus expected results and tolerances. [0032](0032-benchmark-tolerances.md) stores the pass/fail rules with each benchmark. For a manufactured solution, the rule is a convergence rate within ±0.1 of the theoretical rate. Issue #23 asks for a harness that runs benchmarks in CI and reports pass or fail per rule.
 
-The FEniCSx tests already checked convergence by hand, with nodal errors at two mesh sizes. On the unstructured meshes Gmsh makes, the rate between two sizes measured that way ranged from 1.65 to 2.7. A rule with a ±0.1 band needs a measure that does not depend on where the nodes fall.
+The FEniCSx tests already checked convergence by hand, with nodal errors at two mesh sizes. On the unstructured meshes Gmsh makes, the rate between two sizes measured that way changed widely from one pair of sizes to the next. A rule with a ±0.1 band needs a measure that does not depend on where the nodes fall.
 
 ## Decision
 
@@ -73,7 +73,7 @@ A cube version was tried and is not shipped yet:
 | 0.25, 0.125, 0.0625 | 392, 2700, 19468 | 2.186 and 2.090 |
 | 0.125, 0.0625, 0.03125 | 2700, 19468, 149737 | 2.090 and 2.068 |
 
-- **Coarse levels:** these meshes are not yet in the asymptotic range, and the rule fails.
+- **Coarse levels:** the first rate is outside the band, and the rule fails.
 - **Fine levels:** the rule passes by 0.010 only, and needs a solve of 150,000 cells in every CI run.
 
 A 3D benchmark is added once levels are found that pass with margin at a cost CI can carry. The reading of tetrahedral results is tested meanwhile, on a run whose exact solution linear elements hold exactly.
@@ -83,4 +83,5 @@ A 3D benchmark is added once levels are found that pass with margin at a cost CI
 - **Wrong benchmarks fail in CI:** a wrong exact solution, a wrong expected rate, identical levels and a failed level are each tested, and each fails with its code.
 - **New capabilities:** a new capability lands with a benchmark file, run by the same harness ([0010](0010-verification-suite-gates-adapters.md)).
 - **Tolerances:** changing a tolerance is a change to a benchmark file, reviewed like any other ([0032](0032-benchmark-tolerances.md)).
+- **Output schema:** `omsys-output/v1` gains the command `verify` and its result, closed like every other ([0060](0060-cli-commands.md)); `omsys schema` gains `benchmark`.
 - **Other backends:** the measure reads VTKHDF results, so it serves any backend that writes them, MFEM included, without code of its own.

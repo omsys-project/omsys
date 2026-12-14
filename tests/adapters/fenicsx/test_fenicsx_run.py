@@ -303,6 +303,7 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
         ("backends", {}),
         ("check", {"case": str(case), "backend": "fenicsx"}),
         ("run", {"case": str(case)}),
+        ("verify", {"benchmark": str(ROOT / "benchmarks/heat_transfer/manufactured_square.yaml")}),
     ]
 
     async def go() -> tuple[list[str], list[dict[str, Any]]]:
@@ -313,7 +314,7 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
                 result = await client.call_tool(name, arguments)
                 assert result.structured_content is not None
                 documents.append(result.structured_content)
-            directory = documents[-1]["result"]["directory"]
+            directory = documents[5]["result"]["directory"]  # the run's
             result = await client.call_tool("report", {"directory": directory})
             assert result.structured_content is not None
             documents.append(result.structured_content)
@@ -327,6 +328,10 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
         assert document["ok"] is True, document["issues"]
     run = documents[5]["result"]
     assert run["status"] == "succeeded"
+    verified = documents[6]["result"]
+    assert verified["status"] == "passed"
+    assert Path(verified["directory"]).parent == tmp_path / "runs"
+    assert [rule["status"] for rule in verified["rules"]] == ["passed"]
     assert Path(run["directory"]).parent == tmp_path / "runs"
     record = json.loads((Path(run["directory"]) / "run.json").read_text("utf-8"))
     assert record["status"] == "succeeded"

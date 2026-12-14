@@ -237,6 +237,7 @@ def test_benchmark_schema_is_valid() -> None:
     from jsonschema import Draft202012Validator
 
     Draft202012Validator.check_schema(benchmark_schema())
+    assert benchmark_schema()["$id"].endswith("/benchmark-v1.schema.json")
 
 
 RULE = {"rule": "convergence_rate", "norm": "l2", "expected": 2, "tolerance": 0.1, "reason": "r"}

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
 from test_fenicsx_run import FENICSX, GMSH, ROOT, run
 
 from omsys.adapters.fenicsx import FENICSX_BACKEND
@@ -39,15 +40,19 @@ def verify(tmp_path: Path, **changes: Any) -> VerificationResult:
 
 
 def test_shipped_benchmark_passes_through_the_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from omsys.cli import commands
+    from omsys.cli import main
+    from omsys.cli.commands import output_schema
 
     monkeypatch.setenv("OMSYS_CONFIG", str(tmp_path / "no-config.toml"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    outcome = commands.verify(SQUARE, output=tmp_path / "runs", backend="fenicsx")
-    assert outcome.issues == []
-    result = outcome.result
+    code = main(["verify", str(SQUARE), "-o", str(tmp_path / "runs"), "--json"])
+    document = json.loads(capsys.readouterr().out)
+    Draft202012Validator(output_schema()).validate(document)
+    assert code == 0 and document["ok"] is True
+    assert document["issues"] == []
+    result = document["result"]
     assert result["status"] == "passed"
     assert [level["status"] for level in result["levels"]] == ["succeeded"] * 3
     cells = [level["cells"] for level in result["levels"]]
@@ -130,6 +135,8 @@ def test_two_ranks_measure_the_same_error(tmp_path: Path) -> None:
     for ranks in (1, 2):
         done = run(tmp_path, text + f"resources: {{ranks: {ranks}}}\n", name=f"ranks-{ranks}")
         assert done.ok, done.issues
+        messages = [m["text"] for m in done.record["diagnostics"]["messages"]]
+        assert f"ran on {ranks} MPI ranks" in messages, messages
         file = done.directory / done.record["results"][0]["file"]
         errors.append(l2_error(file, "temperature", exact).error)
     assert errors[1] == pytest.approx(errors[0], rel=1e-8)
