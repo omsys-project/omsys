@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Refined by: [0040](0040-out-of-scope-platform-services.md)
+- Refined by: [0040](0040-out-of-scope-platform-services.md), [0063](0063-parameters-and-placeholders.md)
 
 ## Decision
 

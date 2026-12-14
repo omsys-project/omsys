@@ -1,0 +1,21 @@
+# issue: parameter.misplaced "/geometry/file"
+schema: omsys/v0.1
+parameters:
+  f: plate.step
+problem:
+  kind: field
+geometry:
+  file: "${f}"
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 300 K }

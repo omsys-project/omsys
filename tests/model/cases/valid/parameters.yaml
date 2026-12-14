@@ -1,0 +1,46 @@
+# transient_plate.yaml with its values as parameters: it must give the same SI case.
+schema: omsys/v0.1
+parameters:
+  side: 10 cm
+  size: 5 mm
+  k: 45 W/(m*K)
+  t_wall: 100 degC
+  t_end: 600
+  dt: 5 s
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: ["${side}", "${side}"]
+mesh:
+  generator: gmsh
+  size: ${size}
+materials:
+  steel:
+    conductivity: ${k}
+    density: 7850 kg/m^3
+    specific_heat: 460 J/(kg*K)
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    initial_temperature: 20 degC
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: "${t_wall}" }
+solver:
+  time:
+    start: 0 s
+    end: ${t_end}
+    step: ${dt}
+    scheme: bdf2
+  nonlinear:
+    relative_tolerance: 1e-8
+    absolute_tolerance: 1e-10
+    max_iterations: 20
+  linear:
+    method: iterative
+    preconditioner: amg
+    relative_tolerance: 1e-10
+    max_iterations: 500

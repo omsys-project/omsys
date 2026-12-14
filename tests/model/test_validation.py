@@ -24,7 +24,16 @@ FAILING = sorted((CASES / "invalid").iterdir()) + sorted((CASES / "rejected").it
 WARNING = sorted((CASES / "warnings").iterdir())
 """Valid cases that produce warnings: each lists them as ``# issue:`` lines."""
 
-MODEL_AREAS = {"file", "schema", "model", "reference", "material", "units", "expression"}
+MODEL_AREAS = {
+    "file",
+    "schema",
+    "model",
+    "reference",
+    "material",
+    "units",
+    "expression",
+    "parameter",
+}
 """Areas of the codes the model layer registers; outer layers test their own codes."""
 
 FALLBACK_CODES = {"schema.no_matching_form"}

@@ -12,6 +12,17 @@
       "const": "omsys/v0.1"
     },
     "problem": { "$ref": "#/$defs/problem" },
+    "parameters": {
+      "title": "Parameters",
+      "description": "Named values for placeholders (ADR 0063). A placeholder is a string that is exactly `${name}`, quoted inside `{ }` or `[ ]`; it may stand wherever a quantity goes, and is replaced by the parameter's value after the file passes this schema and before anything else is checked. A parameter is a number or a string, such as a quantity with its unit; it holds no placeholder. Placeholders elsewhere, or inside a longer string, are errors, and so is a placeholder naming no parameter.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": ["number", "string"],
+        "minLength": 1,
+        "not": { "type": "string", "pattern": "\\$\\{" }
+      }
+    },
     "geometry": { "$ref": "#/$defs/geometry" },
     "mesh": { "$ref": "#/$defs/mesh" },
     "regions": {
@@ -62,8 +73,15 @@
       "oneOf": [
         { "type": "number" },
         { "$ref": "#/$defs/quantity_string" },
-        { "$ref": "#/$defs/quantity_object" }
+        { "$ref": "#/$defs/quantity_object" },
+        { "$ref": "#/$defs/placeholder" }
       ]
+    },
+    "placeholder": {
+      "title": "Placeholder",
+      "description": "`${name}`: the value of parameter `name`, which replaces it before the case is checked (ADR 0063).",
+      "type": "string",
+      "pattern": "^\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}$"
     },
     "quantity_string": {
       "title": "QuantityString",

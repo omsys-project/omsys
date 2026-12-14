@@ -19,6 +19,13 @@ from omsys.model.case_text import CaseTextError, parse_case_text
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import Issue
 from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression, variables_of
+from omsys.model.parameters import (
+    PARAMETERS_KEY,
+    PLACEHOLDER,
+    from_parameter,
+    misplaced,
+    substitute,
+)
 from omsys.model.schema import SCHEMA_VERSIONS, load_schema
 from omsys.model.units import ConvertedValue, case_to_si
 
@@ -47,7 +54,10 @@ class ValidationResult:
 
     issues: list[Issue] = field(default_factory=list)
     data: Any = None
-    """The parsed case, when the file could be read."""
+    """The parsed case, when the file could be read; once it passes the schema as written,
+    with its placeholders replaced and without ``parameters`` (ADR 0063)."""
+    parameters: dict[str, Any] = field(default_factory=dict)
+    """The case's ``parameters`` as written."""
     si: Any = None
     """The case converted to SI, when it has no errors."""
     conversions: list[ConvertedValue] = field(default_factory=list)
@@ -73,8 +83,18 @@ def validate_case_text(text: str, *, strict: bool = False) -> ValidationResult:
         mark = getattr(err, "problem_mark", None)
         line = mark.line + 1 if mark else None
         problem = getattr(err, "problem", None) or str(err)
+        unquoted = "${" in text and "flow" in str(getattr(err, "context", "") or "")
         return ValidationResult(
-            [Issue("file.invalid_yaml", "", f"invalid YAML: {problem}", line=line)]
+            [
+                Issue(
+                    "parameter.misplaced" if unquoted else "file.invalid_yaml",
+                    "",
+                    f"invalid YAML: {problem}"
+                    + (": a placeholder inside { } or [ ] must be quoted" if unquoted else ""),
+                    line=line,
+                    fix='quote it: "${name}"' if unquoted else None,
+                )
+            ]
         )
     return validate_case(data, strict=strict)
 
@@ -89,30 +109,85 @@ def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
         return result
     issues = _check_version(data)
     if not issues:
-        issues = schema_issues(data)
+        issues = _misplaced(data, schema_issues(data))  # the file as written
+    used: dict[str, str] = {}
     if not issues:
-        issues = _non_finite(data, "") + _cross_field(data)
+        result.parameters = dict(data.get(PARAMETERS_KEY) or {})
+        substitution = substitute(data)
+        issues, used = substitution.issues, substitution.used
+        if not _has_errors(issues):
+            data = result.data = substitution.data
+            issues += [from_parameter(i, used) for i in schema_issues(data)]
+    if not _has_errors(issues):
+        issues += [from_parameter(i, used) for i in _non_finite(data, "") + _cross_field(data)]
     if not _has_errors(issues):
         units = case_to_si(data, strict=strict)
         for unit_issue in units.issues:
             issues.append(
-                Issue(
-                    _UNIT_CODES[unit_issue.kind],
-                    unit_issue.pointer,
-                    unit_issue.message,
-                    severity=unit_issue.severity,
-                    expected=unit_issue.expected,
-                    found=unit_issue.found,
-                    alternatives=unit_issue.alternatives,
+                from_parameter(
+                    Issue(
+                        _UNIT_CODES[unit_issue.kind],
+                        unit_issue.pointer,
+                        unit_issue.message,
+                        severity=unit_issue.severity,
+                        expected=unit_issue.expected,
+                        found=unit_issue.found,
+                        alternatives=unit_issue.alternatives,
+                    ),
+                    used,
                 )
             )
         result.conversions = units.conversions
-        if units.ok:
+        quantities = {c.pointer for c in units.conversions} | {i.pointer for i in units.issues}
+        issues += misplaced(used, quantities)
+        if units.ok and not _has_errors(issues):
             later = _time_issues(units.data) + _expression_issues(data, units.conversions, result)
+            later = [from_parameter(i, used) for i in later]
             issues += later
             if not _has_errors(later):
                 result.si = units.data
     result.issues = sorted(issues, key=lambda i: (i.severity != "error", i.pointer, i.code))
+    return result
+
+
+def _value_at(data: Any, pointer: str) -> Any:
+    node = data
+    for part in pointer.split("/")[1:]:
+        part = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        elif isinstance(node, dict) and part in node:
+            node = node[part]
+        else:
+            return None
+    return node
+
+
+def _misplaced(data: Any, issues: list[Issue]) -> list[Issue]:
+    """Report a placeholder the schema refused as misplaced, not as a schema mismatch."""
+    result: list[Issue] = []
+    seen: set[str] = set()
+    for issue in issues:
+        value = _value_at(data, issue.pointer)
+        if not (isinstance(value, str) and "${" in value):
+            result.append(issue)
+            continue
+        if issue.pointer in seen:
+            continue
+        seen.add(issue.pointer)
+        whole = PLACEHOLDER.match(value) is not None
+        result.append(
+            Issue(
+                "parameter.misplaced",
+                issue.pointer,
+                "a placeholder may stand only where a quantity goes"
+                if whole
+                else "a placeholder must be the whole value, such as `${size}`",
+                found=value,
+                fix="placeholders stand only for whole quantities, such as sizes, "
+                "coordinates, material properties, boundary values and times",
+            )
+        )
     return result
 
 

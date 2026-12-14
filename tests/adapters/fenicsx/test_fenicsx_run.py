@@ -244,6 +244,7 @@ SWEEP = {
     "expression_forms.yaml": ("succeeded", []),
     "manufactured_solution.yaml": ("succeeded", []),
     "transient_plate.yaml": ("succeeded", ["backend.setting_not_used"]),
+    "parameters.yaml": ("succeeded", ["backend.setting_not_used"]),
     "unit_square.yaml": ("succeeded", []),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
     "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),

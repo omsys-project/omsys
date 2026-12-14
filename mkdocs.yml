@@ -35,6 +35,7 @@ nav:
           - reference/catalog/index.md
           - heat_transfer: reference/catalog/heat_transfer.md
       - Expressions: reference/expressions.md
+      - Parameters: reference/parameters.md
       - Run record and report: reference/run-record.md
       - Verification benchmarks: reference/verification.md
       - Backends:
