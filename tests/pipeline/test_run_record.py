@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 
 import omsys.adapters.gmsh  # noqa: F401  (registers the mesh.* codes, as the CLI does)
 from omsys.pipeline.internal.limits import Limits
+from omsys.pipeline.internal.report import render_report
 from omsys.pipeline.internal.run import (
     Component,
     RunDirectoryNotEmpty,
@@ -62,6 +63,9 @@ def written(result: RunResult) -> dict[str, Any]:
     record: dict[str, Any] = json.loads((result.directory / "run.json").read_text("utf-8"))
     Draft202012Validator(run_record_schema()).validate(record)
     assert record == result.record
+    report = render_report(record)  # every outcome has its report
+    assert (result.directory / "report.md").read_text("utf-8") == report.markdown
+    assert (result.directory / "report.html").read_text("utf-8") == report.html
     return record
 
 

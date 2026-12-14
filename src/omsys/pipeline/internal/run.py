@@ -4,6 +4,8 @@
 
     RUN/
       run.json             the run record, written on every outcome
+      report.md            the run report, generated from run.json
+      report.html          the same report as one self-contained page
       case/<file>          the case file as given
       environments/*.txt   what each environment held
       steps/<role>/NN-*/   each step's request, response and log
@@ -43,6 +45,7 @@ from omsys.pipeline.internal.environments import (
     describe_environment,
 )
 from omsys.pipeline.internal.limits import Limits, TooManyJobs, job_slot
+from omsys.pipeline.internal.report import read_record, write_report
 from omsys.pipeline.internal.runner import (
     Environment,
     RemoteBackend,
@@ -130,6 +133,11 @@ def run_case(
         builder.finish()
         raise
     return builder.finish()
+
+
+def write_run_report(directory: Path) -> list[Path]:
+    """Write the report of the run in ``directory`` again from its ``run.json``."""
+    return write_report(directory, read_record(directory, run_record_schema()))
 
 
 class RunDirectoryNotEmpty(Exception):
@@ -404,6 +412,16 @@ class _Record:
     # --- the record ------------------------------------------------------------------
 
     def finish(self) -> RunResult:
+        record = self.write_record()
+        try:
+            write_report(self.directory, record)
+        except Exception as err:  # the record stands without its report
+            message = f"the run report could not be written: {type(err).__name__}: {err}"
+            self.add([Issue("run.report_failed", "", message)])
+            record = self.write_record()
+        return RunResult(self.directory, record, list(self.issues))
+
+    def write_record(self) -> dict[str, Any]:
         record = self.record()
         errors = sorted(Draft202012Validator(run_record_schema()).iter_errors(record), key=str)
         if errors:
@@ -412,7 +430,7 @@ class _Record:
         temporary = path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(record, indent=2, allow_nan=False) + "\n", "utf-8")
         os.replace(temporary, path)
-        return RunResult(self.directory, record, list(self.issues))
+        return record
 
     def record(self) -> dict[str, Any]:
         analysis = analysis_of(self.si) if self.si is not None else None
@@ -436,6 +454,7 @@ class _Record:
             "status": self.status,
             "case": self.case_record(),
             "analysis": analysis,
+            "formulation": self.formulation(),
             "character": self.character(analysis),
             "mesh": self.mesh,
             "backend": self.backend,
@@ -489,6 +508,22 @@ class _Record:
                 digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
                 found.append({"pointer": f"/{section}/file", "file": written, "sha256": digest})
         return found
+
+    def formulation(self) -> dict[str, Any]:
+        if self.si is None:
+            return {}
+        entries = catalog_entries()
+        result = {}
+        for name, block in self.si.case.physics.items():
+            physics = block.root.type
+            entry = entries[physics]["x-omsys-catalog"]
+            result[_name(name)] = {
+                "physics": physics,
+                "summary": entry["summary"],
+                "equation": entry["equation"],
+                "assumptions": list(entry["assumptions"]),
+            }
+        return result
 
     def character(self, analysis: str | None) -> dict[str, Any]:
         if analysis is None or self.si is None:
@@ -605,4 +640,5 @@ __all__ = [
     "RunResult",
     "run_case",
     "run_record_schema",
+    "write_run_report",
 ]

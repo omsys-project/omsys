@@ -5,7 +5,7 @@
   "description": "The record omsys writes as run.json in every run directory (ADR 0014, ADR 0058). Paths are relative to the run directory. Everything outside `volatile` is the same for the same case file and environments (ADR 0044).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["record", "omsys", "status", "case", "analysis", "character", "mesh", "backend", "environments", "results", "diagnostics", "issues", "steps", "volatile"],
+  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "environments", "results", "diagnostics", "issues", "steps", "volatile"],
   "properties": {
     "record": { "const": "omsys-run/v1" },
     "omsys": { "description": "omsys version.", "type": "string" },
@@ -15,6 +15,11 @@
     },
     "case": { "$ref": "#/$defs/case" },
     "analysis": { "description": "Steady or transient; null when the case did not validate.", "enum": ["steady", "transient", null] },
+    "formulation": {
+      "description": "The formulation of each physics block as the physics catalog stated it when the run started (ADR 0059), so a report generated later shows what was solved.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/formulation" }
+    },
     "character": {
       "description": "Mathematical character of each physics block for this analysis, from the physics catalog (ADR 0036).",
       "type": "object",
@@ -73,6 +78,17 @@
             }
           }
         }
+      }
+    },
+    "formulation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["physics", "summary", "equation", "assumptions"],
+      "properties": {
+        "physics": { "description": "Catalog entry name.", "type": "string" },
+        "summary": { "type": "string" },
+        "equation": { "description": "The governing equation as the catalog writes it.", "type": "string" },
+        "assumptions": { "type": "array", "items": { "type": "string" } }
       }
     },
     "character": {

@@ -7,6 +7,8 @@ Every run gets a directory of its own, and omsys writes a record of it, `run.jso
 ```text
 RUN/
   run.json             the run record
+  report.md            the run report
+  report.html          the same report as one self-contained page
   case/<file>          the case file as given
   environments/*.txt   what each environment held
   steps/<role>/NN-*/   each step's request, response and log
@@ -30,7 +32,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `status` | `invalid` (the case file did not validate), `refused` (checks before the run stopped it), `failed` (any error during the run, an interrupt included) or `succeeded` |
 | `omsys` | omsys version |
 | `case` | the case file and its SHA-256, the schema version, `hash` (the case in SI with its expressions), digests of the geometry or mesh files it names, and every value as written with its SI value or conversion |
-| `analysis`, `character` | steady or transient, and each physics block's mathematical character from the catalog |
+| `analysis`, `formulation`, `character` | steady or transient; each physics block's summary, equation and assumptions as the catalog stated them at the run; and its mathematical character |
 | `mesh` | mesher and version, the mesh file, its size and named regions |
 | `backend` | backend, adapter and engine versions, methods, the settings it applied (defaults it chose included) and the native case files |
 | `environments` | for each environment: Python version, platform, number of packages and the SHA-256 of its package list in `environments/` |
@@ -41,3 +43,22 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `volatile` | start and end times, timings, and result-file sizes and digests |
 
 The same case file and environments give the same `run.json`, apart from `volatile`.
+
+## The run report
+
+Every run, whatever its status, also has a report, `report.md` and `report.html`, generated from `run.json` alone ([ADR 0059](../adr/0059-run-report.md)). It shows:
+
+- the status and versions;
+- the issues;
+- the formulation and mathematical character;
+- every input as written and in SI;
+- the mesh and its regions;
+- the backend and the settings it applied;
+- the convergence history and engine messages;
+- which checks ran;
+- the results, environments and steps;
+- the timings.
+
+The same `run.json` always gives the same report. Only the last section, *Timing*, differs between runs of the same case. The report shows only numbers the record holds. A convergence history longer than 200 rows shows its first and last 100 and says how many it leaves out. The HTML page needs no network and runs no scripts.
+
+If the report cannot be written, the run records the warning `run.report_failed` and keeps `run.json`.

@@ -1,6 +1,6 @@
 # omsys
 
-**Status: early development.** The repository holds the architecture, the decisions behind it, the project skeleton, the first parts of the case-file schema `omsys/v0.1`, validation with stable error codes, the backend contract, the Gmsh mesher and the FEniCSx backend, which solve heat conduction end to end through the pipeline into a run directory with VTKHDF results and a `run.json` record. The `omsys run` command does not exist yet.
+**Status: early development.** The repository holds the architecture, the decisions behind it, the project skeleton, the first parts of the case-file schema `omsys/v0.1`, validation with stable error codes, the backend contract, the Gmsh mesher and the FEniCSx backend, which solve heat conduction end to end through the pipeline into a run directory with VTKHDF results, a `run.json` record and a Markdown and HTML report. The `omsys run` command does not exist yet.
 
 omsys is an open-source simulation tool for AI agents, and an orchestrator for engineering simulation. You describe a problem once in a YAML file validated by a published JSON Schema; omsys checks it against what each engine can do, translates it into that engine's own inputs, runs it in an isolated environment, and returns results in neutral formats with a report of what was done. It builds on established engines such as FEniCSx, MFEM, OpenFOAM, PETSc, preCICE and Gmsh rather than writing its own numerical kernels.
 
@@ -10,7 +10,7 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 - [Architecture decision records](adr/README.md): every design decision, with its alternatives and consequences.
 - [Physics catalog](reference/catalog/index.md): the physics a case file can use, generated from the schema.
 - [FEniCSx backend](reference/backends/fenicsx.md): heat conduction on dolfinx, steady and transient.
-- [Run directory and run.json](reference/run-record.md): what a run writes and records.
+- [Run directory, run.json and report](reference/run-record.md): what a run writes, records and reports.
 - [Expressions](reference/expressions.md): formulas in space and time, and the tree backends receive.
 - [Error codes](reference/errors.md): every error omsys reports, with how to fix it.
 - [Configuration](reference/configuration.md): the user configuration file and its limits.
