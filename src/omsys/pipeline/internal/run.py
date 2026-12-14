@@ -35,7 +35,7 @@ from typing import Any, Literal
 from jsonschema import Draft202012Validator
 
 from omsys import __version__
-from omsys.model.catalog import catalog_entries
+from omsys.model.catalog import catalog_entries, character_of
 from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.material_files import from_file
@@ -602,11 +602,11 @@ class _Record:
     def character(self, analysis: str | None) -> dict[str, Any]:
         if analysis is None or self.si is None:
             return {}
-        entries = catalog_entries()
         result = {}
         for name, block in self.si.case.physics.items():
             physics = block.root.type
-            character = entries[physics]["x-omsys-catalog"]["character"][analysis]
+            character = character_of(physics, analysis)
+            assert character is not None, "validation refuses an analysis a physics lacks"
             result[name] = {"physics": physics, **character}
         return result
 

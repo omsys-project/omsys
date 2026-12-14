@@ -15,6 +15,7 @@ from pydantic import JsonValue
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     Backend,
+    CharacterSupport,
     CheckReport,
     Diagnostics,
     EngineMessage,
@@ -52,6 +53,8 @@ class FakeBackend:
             },
             mesh_formats=["msh4"],
             parallel=False,
+            platforms=["linux-64", "linux-aarch64", "osx-64", "osx-arm64", "win-64"],
+            characters=CharacterSupport(linearity=["linear"], types=["elliptic", "parabolic"]),
         )
 
     def capabilities(self) -> Manifest:
@@ -264,4 +267,22 @@ class MaterialRefusingBackend(FakeBackend):
         pointer = f"/materials/{name}/conductivity"
         return CheckReport(
             issues=[Issue("backend.not_well_posed", pointer, "not this conductivity")]
+        )
+
+
+class ElsewhereBackend(FakeBackend):
+    """A fake backend that runs on another platform only."""
+
+    def __init__(self) -> None:
+        other = "linux-64" if sys.platform == "win32" else "win-64"
+        super().__init__(manifest=FakeBackend().manifest.model_copy(update={"platforms": [other]}))
+
+
+class HyperbolicBackend(FakeBackend):
+    """A fake backend that solves nonlinear, hyperbolic problems only."""
+
+    def __init__(self) -> None:
+        characters = CharacterSupport(linearity=["nonlinear"], types=["hyperbolic"])
+        super().__init__(
+            manifest=FakeBackend().manifest.model_copy(update={"characters": characters})
         )

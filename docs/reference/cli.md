@@ -10,7 +10,8 @@ omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME]
 omsys report DIR                               write a run's report again from its run.json
 omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a verification benchmark and judge its rules
-omsys schema [case|run|output|benchmark]       print a published schema
+omsys schema [NAME]                            print a published schema: case, run, output,
+                                               benchmark or manifest
 omsys catalog [NAME]                           list the physics catalog, or show one entry
 omsys backends                                 list the installed backends and their capabilities
 omsys errors                                   list every error code, with how to fix it

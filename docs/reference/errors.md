@@ -17,8 +17,10 @@ returns this list.
 | `backend.timed_out` | error | The run passed its wall-time limit and was stopped. | Coarsen the mesh, lengthen the time step, or ask for a longer wall time. |
 | `backend.unsupported_analysis` | error | The backend cannot run this physics steady or transient, as the case asks. | Choose another backend. |
 | `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
+| `backend.unsupported_character` | error | The backend cannot solve a problem of this mathematical character, such as a nonlinear or a hyperbolic one. | Choose another backend. |
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
+| `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
 | `cli.backend_required` | error | More than one backend is installed and none was named. | Pass --backend with a name `omsys backends` lists. |
 | `cli.backend_unavailable` | warning | A backend or the mesher is installed but its environment could not be started; an error when the command needed it. | Install its environment, for example `pixi install -e <name>`. |

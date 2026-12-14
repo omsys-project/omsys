@@ -10,10 +10,12 @@ import json
 import math
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from omsys.adapters.fenicsx import (
     FENICSX_BACKEND,
@@ -24,7 +26,7 @@ from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
 from omsys.model.case_text import parse_case_text
 from omsys.model.expressions import evaluate, parse_expression
 from omsys.model.validation import validate_case
-from omsys.pipeline.interfaces import Backend, Mesh, Resources, SICase
+from omsys.pipeline.interfaces import Backend, Mesh, Resources, SICase, manifest_schema
 from omsys.pipeline.internal.runner import (
     Environment,
     RemoteBackend,
@@ -148,6 +150,11 @@ def test_capabilities(tmp_path: Path) -> None:
     assert manifest.name == "fenicsx"
     assert manifest.engine.startswith("dolfinx 0.10.")
     assert manifest.physics["heat_transfer"].analyses == ["steady", "transient"]
+    # The published manifest schema accepts what the backend publishes (M2-2).
+    Draft202012Validator(manifest_schema()).validate(json.loads(manifest.to_json()))
+    # It runs where its pixi environment installs.
+    pixi = tomllib.loads((Path(__file__).parents[3] / "pixi.toml").read_text("utf-8"))
+    assert sorted(manifest.platforms) == sorted(pixi["workspace"]["platforms"])
 
 
 # Exact for linear elements: T = 300 + 100 x, with k = 45 W/(m K).

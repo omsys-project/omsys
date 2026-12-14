@@ -158,7 +158,7 @@ def test_check_reports_elasticity_codes(
 
 
 def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
-    for name in ("case", "run", "output", "benchmark"):
+    for name in ("case", "run", "output", "benchmark", "manifest"):
         code, document = call(capsys, "schema", name)
         assert code == 0
         assert document["result"]["schema"] == commands.SCHEMAS[name]()
@@ -167,7 +167,13 @@ def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
     code, document = call(capsys, "schema", "mesh")
     assert code == 1
     assert codes(document) == ["cli.unknown_schema"]
-    assert document["issues"][0]["alternatives"] == ["case", "run", "output", "benchmark"]
+    assert document["issues"][0]["alternatives"] == [
+        "case",
+        "run",
+        "output",
+        "benchmark",
+        "manifest",
+    ]
     assert main(["schema", "output"]) == 0
     assert json.loads(capsys.readouterr().out) == output_schema()
 
@@ -557,3 +563,29 @@ def test_fenicsx_environment_gets_its_mpi_settings(monkeypatch: pytest.MonkeyPat
     monkeypatch.delenv("MPIR_CVAR_CH4_NETMOD", raising=False)
     fenicsx = components.backends()["fenicsx"]
     assert fenicsx.environment.variables == {"MPIR_CVAR_CH4_NETMOD": "ofi"}
+
+
+def test_check_refuses_another_platform_or_character(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {
+        "elsewhere": Component("fake_backend:ElsewhereBackend", FAKES),
+        "hyperbolic": Component("fake_backend:HyperbolicBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    case = str(fakes / "case.yaml")
+    code, document = call(capsys, "check", case, "--backend", "elsewhere")
+    assert code == 1
+    (issue,) = document["issues"]
+    assert (issue["code"], issue["pointer"]) == ("backend.unsupported_platform", "")
+    assert issue["alternatives"] in (["win-64"], ["linux-64"])
+    code, document = call(capsys, "check", case, "--backend", "hyperbolic")
+    assert code == 1
+    assert [(i["code"], i["pointer"], i["alternatives"]) for i in document["issues"]] == [
+        ("backend.unsupported_character", "/physics/body", ["nonlinear"]),
+        ("backend.unsupported_character", "/physics/body", ["hyperbolic"]),
+    ]
+    assert main(["backends"]) == 0
+    out = capsys.readouterr().out
+    assert "platforms: win-64" in out or "platforms: linux-64" in out
+    assert "characters: nonlinear; hyperbolic" in out

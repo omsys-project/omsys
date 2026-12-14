@@ -23,6 +23,8 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Elements | Lagrange, of the mesh's geometric order |
 | Mesh | Gmsh `.msh` 4.1 with physical groups |
 | Ranks | any number, through MPI |
+| Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
+| Characters | linear; elliptic (steady) and parabolic (transient) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
 
 ## Linear solver

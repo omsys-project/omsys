@@ -23,7 +23,7 @@ from omsys.model.errors import ErrorCode, Issue, Severity, register, registered_
 from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case_text
-from omsys.pipeline.interfaces import SICase
+from omsys.pipeline.interfaces import SICase, manifest_schema
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable
 from omsys.pipeline.internal.run import (
@@ -71,6 +71,7 @@ SCHEMAS: dict[str, Callable[[], dict[str, Any]]] = {
     "run": run_record_schema,
     "output": output_schema,
     "benchmark": benchmark_schema,
+    "manifest": manifest_schema,
 }
 """The published schemas, by the name ``omsys schema`` takes."""
 
@@ -88,7 +89,7 @@ def errors() -> Outcome:
 
 
 def schema(name: str = "case") -> Outcome:
-    """Return a published schema: case files, run records, command output or benchmarks."""
+    """Return a published schema: case files, runs, output, benchmarks or manifests."""
     if name not in SCHEMAS:
         return Outcome(None, [_unknown("cli.unknown_schema", "schema", name, list(SCHEMAS))])
     document = SCHEMAS[name]()

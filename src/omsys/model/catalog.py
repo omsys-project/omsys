@@ -25,6 +25,14 @@ def catalog_entries(schema: dict[str, Any] | None = None) -> dict[str, dict[str,
     return dict(sorted(entries.items()))
 
 
+def character_of(physics: str, analysis: str) -> dict[str, Any] | None:
+    """Return a catalog entry's mathematical character for an analysis, None if it has none."""
+    found: dict[str, Any] | None = catalog_entries()[physics][CATALOG_KEY]["character"].get(
+        analysis
+    )
+    return found
+
+
 def _unit(dimension: str) -> str:
     return f"`{DIMENSIONS[dimension].si_unit}`"
 

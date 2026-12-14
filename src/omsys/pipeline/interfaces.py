@@ -58,6 +58,14 @@ NeutralResultFormat = Literal["vtkhdf", "xdmf"]
 """Result formats every run produces (ADR 0014)."""
 MeshFormat = Literal["msh4", "xdmf"]
 """The neutral mesh formats (ADR 0014)."""
+Platform = Literal["linux-64", "linux-aarch64", "osx-64", "osx-arm64", "win-64"]
+"""Operating system and processor, named as conda names its platforms."""
+Linearity = Literal["linear", "nonlinear"]
+"""Whether a problem is linear in its unknowns (ADR 0036)."""
+EquationType = Literal["elliptic", "parabolic", "hyperbolic"]
+"""The kinds of equation in a catalog entry's mathematical character (ADR 0036)."""
+
+MANIFEST_SCHEMA_ID = "https://omsys-project.github.io/omsys/schemas/manifest-v1.schema.json"
 
 
 class Message(BaseModel):
@@ -207,8 +215,16 @@ class PhysicsSupport(Message):
     analyses: list[Analysis]
 
 
+class CharacterSupport(Message):
+    """The mathematical characters a backend can solve (ADR 0036, ADR 0067)."""
+
+    linearity: list[Linearity] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
+    types: list[EquationType] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
+    """Elliptic (steady), parabolic (diffusive transient), hyperbolic (waves)."""
+
+
 class Manifest(Message):
-    """A backend's capability manifest (ADR 0008), returned by ``capabilities()``."""
+    """A backend's capability manifest (ADR 0008, ADR 0067), returned by ``capabilities()``."""
 
     name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     """The name users select the backend by, e.g. ``fenicsx``."""
@@ -226,6 +242,23 @@ class Manifest(Message):
     parallel: bool
     """Whether the backend runs on more than one MPI rank (ADR 0009)."""
     gpu: bool = False
+    platforms: list[Platform] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
+    """Platforms the backend runs on (ADR 0030)."""
+    characters: CharacterSupport
+    """Mathematical characters it can solve, matched against the case's (ADR 0036)."""
+
+
+def manifest_schema() -> dict[str, Any]:
+    """Return the JSON Schema of manifests, ``omsys-manifest/v1``, made from :class:`Manifest`."""
+    schema = Manifest.model_json_schema()
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": MANIFEST_SCHEMA_ID,
+        **schema,
+        "title": "OmsysBackendManifest",
+        "description": f"A backend's capability manifest for contract {CONTRACT_VERSION} "
+        "(ADR 0008, ADR 0051, ADR 0067).",
+    }
 
 
 class Resources(Message):
@@ -464,6 +497,19 @@ register(
         "backend.unsupported_analysis",
         "error",
         "The backend cannot run this physics steady or transient, as the case asks.",
+        "Choose another backend.",
+    ),
+    ErrorCode(
+        "backend.unsupported_platform",
+        "error",
+        "The backend does not run on this platform (operating system and processor).",
+        "Run on a platform the backend lists (see `alternatives`), or choose another backend.",
+    ),
+    ErrorCode(
+        "backend.unsupported_character",
+        "error",
+        "The backend cannot solve a problem of this mathematical character, such as a "
+        "nonlinear or a hyperbolic one.",
         "Choose another backend.",
     ),
     ErrorCode(

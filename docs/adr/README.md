@@ -73,3 +73,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0064](0064-material-files.md) | Material files by `$ref` | Accepted |
 | [0065](0065-trusted-input-files-and-whole-run-limits.md) | Gmsh files and material paths are trusted input; limits bound the whole run | Accepted |
 | [0066](0066-linear-elasticity.md) | The `linear_elasticity` catalog entry | Accepted |
+| [0067](0067-capability-manifest-platforms-and-characters.md) | Capability manifests: platforms, mathematical characters and a published schema | Accepted |

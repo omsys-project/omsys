@@ -61,6 +61,7 @@ def test_every_tool_returns_the_cli_document(fakes: Path) -> None:
     calls = [
         ("errors", {}),
         ("schema", {"name": "run"}),
+        ("schema", {"name": "manifest"}),
         ("catalog", {}),
         ("catalog", {"name": "heat_transfer"}),
         ("backends", {}),
@@ -75,8 +76,8 @@ def test_every_tool_returns_the_cli_document(fakes: Path) -> None:
         assert document["command"] == name
         assert document["ok"] is True, document["issues"]
     assert documents[1]["result"]["schema"] == commands.SCHEMAS["run"]()
-    assert documents[6]["result"]["status"] == "succeeded"
-    assert documents[6]["result"]["directory"] == str(fakes / "run")
+    assert documents[7]["result"]["status"] == "succeeded"
+    assert documents[7]["result"]["directory"] == str(fakes / "run")
     assert (fakes / "run" / "run.json").is_file()
 
 
