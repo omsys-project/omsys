@@ -141,8 +141,8 @@ register(
     ),
     _e(
         "parameter.misplaced",
-        "A placeholder is not a whole value, stands where no quantity goes, or is unquoted "
-        "inside `{ }` or `[ ]`.",
+        "A placeholder is not a whole value, stands where no quantity goes, is unquoted "
+        "inside `{ }` or `[ ]`, or is in a parameter's value.",
         'Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`.',
     ),
     _e(

@@ -563,7 +563,9 @@
               "dimension": {
                 "type": "string"
               },
-              "as_written": {},
+              "as_written": {
+                "description": "The value in the case file, or the value of the parameter that replaced its placeholder (ADR 0063)."
+              },
               "si": {
                 "type": [
                   "number",

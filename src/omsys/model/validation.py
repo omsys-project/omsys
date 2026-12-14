@@ -83,7 +83,7 @@ def validate_case_text(text: str, *, strict: bool = False) -> ValidationResult:
         mark = getattr(err, "problem_mark", None)
         line = mark.line + 1 if mark else None
         problem = getattr(err, "problem", None) or str(err)
-        unquoted = "${" in text and "flow" in str(getattr(err, "context", "") or "")
+        unquoted = _unquoted_placeholder(text, mark)
         return ValidationResult(
             [
                 Issue(
@@ -150,6 +150,18 @@ def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
     return result
 
 
+def _unquoted_placeholder(text: str, mark: Any) -> bool:
+    """Whether YAML stopped at the brace of an unquoted ``${`` inside ``{ }`` or ``[ ]``."""
+    if mark is None:
+        return False
+    lines = text.splitlines()
+    if mark.line >= len(lines):
+        return False
+    line = lines[mark.line]
+    column = int(mark.column)
+    return column >= 1 and line[column - 1 : column + 1] == "${"
+
+
 def _value_at(data: Any, pointer: str) -> Any:
     node = data
     for part in pointer.split("/")[1:]:
@@ -176,13 +188,17 @@ def _misplaced(data: Any, issues: list[Issue]) -> list[Issue]:
             continue
         seen.add(issue.pointer)
         whole = PLACEHOLDER.match(value) is not None
+        if issue.pointer.startswith(f"/{PARAMETERS_KEY}/"):
+            message = "a parameter's value holds no placeholder; write the value out"
+        elif whole:
+            message = "a placeholder may stand only where a quantity goes"
+        else:
+            message = "a placeholder must be the whole value, such as `${size}`"
         result.append(
             Issue(
                 "parameter.misplaced",
                 issue.pointer,
-                "a placeholder may stand only where a quantity goes"
-                if whole
-                else "a placeholder must be the whole value, such as `${size}`",
+                message,
                 found=value,
                 fix="placeholders stand only for whole quantities, such as sizes, "
                 "coordinates, material properties, boundary values and times",

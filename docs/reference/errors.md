@@ -64,7 +64,7 @@ returns this list.
 | `model.invalid_time_step` | error | The time step is not positive or is longer than the whole run. | Give a step between 0 and `end - start`. |
 | `model.missing_parameter` | error | A physics block lacks a parameter the run needs, e.g. an initial value for a transient run. | Add the parameter named in `expected`. |
 | `model.not_portable` | warning | The case uses backend options, which other backends ignore or read differently. | Keep them if the case is meant for that backend only; otherwise use the common `solver` settings. |
-| `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, or is unquoted inside `{ }` or `[ ]`. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
+| `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |

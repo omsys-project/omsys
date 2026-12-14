@@ -41,7 +41,7 @@ physics:
 | Code | When |
 |---|---|
 | `parameter.undefined` | A placeholder names no parameter; the defined names are the alternatives |
-| `parameter.misplaced` | A placeholder is part of a longer string, stands where no quantity goes, or is unquoted inside `{ }` or `[ ]` |
+| `parameter.misplaced` | A placeholder is part of a longer string, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value |
 | `parameter.unused` | A parameter is defined but not used (a warning) |
 
 See [error codes](errors.md).

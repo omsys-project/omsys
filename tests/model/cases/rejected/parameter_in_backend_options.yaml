@@ -1,0 +1,28 @@
+# issue: parameter.misplaced "/solver/backend_options/fenicsx/petsc/ksp_type"
+# issue: model.not_portable "/solver/backend_options"
+schema: omsys/v0.1
+parameters:
+  solver_type: cg
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.1
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 300 K }
+solver:
+  backend_options:
+    fenicsx:
+      petsc: {ksp_type: "${solver_type}"}

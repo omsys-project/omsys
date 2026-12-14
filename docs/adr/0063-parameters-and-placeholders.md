@@ -49,7 +49,7 @@ So `size: ${h}` with `h: 0.1` hashes like `size: 0.1`: the hash identifies the p
 
 - **Case files only:** substitution covers the case file. Whether a material file read by `$ref` can use the case's parameters is decided with material files (#62).
 - **No value from outside yet:** nothing sets a parameter from the command line or the API. A sweep can write a case per value, or change `parameters` in the parsed data. Overrides come with the first feature that needs them.
-- **No escape:** a value cannot start with a literal `${`. No current string position needs one.
+- **No escape:** a string in a case file cannot contain a literal `${`. No current string position needs one.
 
 ## Consequences
 
