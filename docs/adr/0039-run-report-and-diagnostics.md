@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Amends: [0016](0016-backend-adapter-contract.md)
+- Refined by: [0059](0059-run-report.md) (the report generated from `run.json`)
 
 ## Decision
 

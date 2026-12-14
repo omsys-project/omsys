@@ -62,6 +62,8 @@ returns this list.
 | `run.environment_unavailable` | error | An environment a run needs could not be started. | Install it, for example with `pixi install -e <name>`. |
 | `run.interrupted` | error | The run was interrupted before it finished. | Run the case again in a new directory. |
 | `run.missing_result` | error | The backend listed a result file it did not write. | Read the engine log; this is a fault in the backend. |
+| `run.record_unreadable` | error | run.json is missing, unreadable or not an omsys-run/v1 record. | Give the directory of a run omsys wrote. |
+| `run.report_failed` | warning | The run report could not be written; run.json holds the full record. | Read run.json, or write the report again from it. |
 | `run.unexpected_error` | error | The run stopped on an error omsys did not expect. | Report it as a fault in omsys or the backend, with the run directory. |
 | `run.unknown_field` | error | The backend wrote a result field that is not a field of the case's physics. | Fields must use the catalog's names; this is a fault in the backend. |
 | `runner.no_response` | error | A backend step's process ended without returning a result. | Read the step's log; the backend's environment may be missing or broken. |

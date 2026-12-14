@@ -72,6 +72,8 @@ def run(tmp_path: Path, text: str, name: str = "run") -> RunResult:
     )
     record = json.loads((result.directory / "run.json").read_text("utf-8"))
     Draft202012Validator(run_record_schema()).validate(record)
+    assert (result.directory / "report.md").is_file()
+    assert (result.directory / "report.html").is_file()
     return result
 
 
@@ -130,6 +132,23 @@ def test_record_of_a_transient_run(tmp_path: Path) -> None:
     assert set(record["volatile"]["timings"]) >= {"solve"}
 
 
+def test_report_of_a_transient_run(tmp_path: Path) -> None:
+    result = run(tmp_path, TRANSIENT)
+    record = result.record
+    markdown = (result.directory / "report.md").read_text("utf-8")
+    assert f"```text\n{record['formulation']['plate']['equation']}\n```" in markdown
+    assert "| `time.scheme` | `bdf2` |" in markdown
+    # Every number the report shows is the record's, written exactly.
+    history = record["diagnostics"]["convergence"]
+    assert history
+    for row in history:
+        time = "—" if row.get("time") is None else repr(row["time"])
+        assert f"| {row['iteration']} | {time} | {row['residual']!r} |" in markdown
+    for value in record["case"]["values"]:
+        if value["si"] is not None:
+            assert f"| `{value['si']!r}` |" in markdown
+
+
 ITERATIVE = STEADY + (
     "resources: {ranks: 2}\nsolver: {linear: {method: iterative, relative_tolerance: 1e-10}}\n"
 )
@@ -137,8 +156,10 @@ ITERATIVE = STEADY + (
 
 @pytest.mark.parametrize("text", [STEADY, ITERATIVE], ids=["direct", "iterative-two-ranks"])
 def test_same_case_gives_the_same_record(text: str, tmp_path: Path) -> None:
-    one = run(tmp_path, text, "a").record
-    two = run(tmp_path, text, "b").record
+    first, second = run(tmp_path, text, "a"), run(tmp_path, text, "b")
+    one, two = first.record, second.record
     one.pop("volatile")
     two.pop("volatile")
     assert one == two
+    reports = [(r.directory / "report.md").read_text("utf-8") for r in (first, second)]
+    assert reports[0].split("## Timing")[0] == reports[1].split("## Timing")[0]

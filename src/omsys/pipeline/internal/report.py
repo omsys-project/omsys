@@ -1,0 +1,787 @@
+"""The run report: Markdown and HTML generated from ``run.json`` (ADR 0039, ADR 0059).
+
+:func:`render_report` is a pure function of the record: the same ``run.json``
+always gives the same bytes. It prints only what the record holds, and every
+string from the case, the backend or the engine is escaped for the format.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+from omsys.model.errors import ErrorCode, Issue, register
+
+REPORT_FILES = ("report.md", "report.html")
+CONVERGENCE_ROWS = 100
+"""Rows kept at each end of a long convergence history; the rest are counted, not shown."""
+
+STATUS_MEANING = {
+    "invalid": "The case file did not validate, so nothing was run.",
+    "refused": "Checks before the run stopped it.",
+    "failed": "Meshing or the run failed.",
+    "succeeded": "Results were written.",
+}
+
+# --- a small document model, rendered to Markdown and to HTML ---------------------------
+
+
+@dataclass(frozen=True)
+class Code:
+    """Inline code: pointers, names, files and values as written."""
+
+    text: str
+
+
+Span = str | Code
+Text = tuple[Span, ...]
+
+
+@dataclass(frozen=True)
+class Heading:
+    level: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Paragraph:
+    text: Text
+
+
+@dataclass(frozen=True)
+class Bullets:
+    items: tuple[Text, ...]
+
+
+@dataclass(frozen=True)
+class Table:
+    header: tuple[str, ...]
+    rows: tuple[tuple[Text, ...], ...]
+
+
+@dataclass(frozen=True)
+class CodeBlock:
+    text: str
+
+
+Block = Heading | Paragraph | Bullets | Table | CodeBlock
+
+
+def _text(*parts: Span | None) -> Text:
+    return tuple(p for p in parts if p is not None and p != "")
+
+
+# Markdown --------------------------------------------------------------------------------
+
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]|#!~])")
+
+
+def _md_plain(text: str) -> str:
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = _MD_SPECIAL.sub(r"\\\1", text)
+    return "<br>".join(text.splitlines())
+
+
+def _md_code(text: str, in_table: bool) -> str:
+    text = " ".join(text.splitlines()) or text
+    if in_table:
+        text = text.replace("|", "\\|")
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") or not text.strip() else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def _md_text(text: Text, in_table: bool = False) -> str:
+    return "".join(
+        _md_code(span.text, in_table) if isinstance(span, Code) else _md_plain(span)
+        for span in text
+    )
+
+
+def to_markdown(blocks: list[Block]) -> str:
+    """Render ``blocks`` as GitHub-flavoured Markdown."""
+    out = ["<!-- Generated from run.json by omsys; do not edit. See ADR 0059. -->", ""]
+    for block in blocks:
+        if isinstance(block, Heading):
+            out += ["#" * block.level + " " + _md_plain(block.text), ""]
+        elif isinstance(block, Paragraph):
+            out += [_md_text(block.text), ""]
+        elif isinstance(block, Bullets):
+            out += ["- " + _md_text(item) for item in block.items] + [""]
+        elif isinstance(block, Table):
+            out.append("| " + " | ".join(_md_plain(h) for h in block.header) + " |")
+            out.append("|" + "---|" * len(block.header))
+            for row in block.rows:
+                out.append("| " + " | ".join(_md_text(cell, True) for cell in row) + " |")
+            out.append("")
+        else:
+            longest = max((len(run) for run in re.findall(r"`+", block.text)), default=0)
+            fence = "`" * max(3, longest + 1)
+            out += [fence + "text", block.text, fence, ""]
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+# HTML ------------------------------------------------------------------------------------
+
+_STYLE = """
+body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 60rem;
+       margin: 2rem auto; padding: 0 1rem; }
+table { border-collapse: collapse; margin: 0 0 1rem; }
+th, td { border: 1px solid #8884; padding: 0.25rem 0.5rem; text-align: left;
+         vertical-align: top; }
+code, pre { font-family: ui-monospace, monospace; }
+pre { padding: 0.5rem; border: 1px solid #8884; overflow-x: auto; }
+""".strip()
+
+
+def _html_text(text: Text) -> str:
+    parts = []
+    for span in text:
+        escaped = html.escape(span.text if isinstance(span, Code) else span, quote=True)
+        escaped = "<br>".join(escaped.splitlines())
+        parts.append(f"<code>{escaped}</code>" if isinstance(span, Code) else escaped)
+    return "".join(parts)
+
+
+def to_html(blocks: list[Block], title: str) -> str:
+    """Render ``blocks`` as one self-contained HTML page: no scripts, no outside resources."""
+    out = [
+        "<!DOCTYPE html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta name="color-scheme" content="light dark">',
+        "<!-- Generated from run.json by omsys; do not edit. See ADR 0059. -->",
+        f"<title>{html.escape(title)}</title>",
+        f"<style>\n{_STYLE}\n</style>",
+        "</head>",
+        "<body>",
+    ]
+    for block in blocks:
+        if isinstance(block, Heading):
+            out.append(f"<h{block.level}>{html.escape(block.text)}</h{block.level}>")
+        elif isinstance(block, Paragraph):
+            out.append(f"<p>{_html_text(block.text)}</p>")
+        elif isinstance(block, Bullets):
+            out.append("<ul>")
+            out += [f"<li>{_html_text(item)}</li>" for item in block.items]
+            out.append("</ul>")
+        elif isinstance(block, Table):
+            out.append("<table>")
+            cells = "".join(f"<th>{html.escape(h)}</th>" for h in block.header)
+            out.append(f"<thead><tr>{cells}</tr></thead>")
+            out.append("<tbody>")
+            for row in block.rows:
+                out.append("<tr>" + "".join(f"<td>{_html_text(c)}</td>" for c in row) + "</tr>")
+            out.append("</tbody>")
+            out.append("</table>")
+        else:
+            out.append(f"<pre><code>{html.escape(block.text)}</code></pre>")
+    out += ["</body>", "</html>"]
+    return "\n".join(out) + "\n"
+
+
+# --- values as the record holds them -----------------------------------------------------
+
+
+def _number(value: Any) -> str:
+    """Write a number exactly as the record holds it (shortest round-trip form)."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, int | float):
+        return repr(value)
+    return str(value)
+
+
+def _residual(value: Any) -> str:
+    return "not finite" if value is None else _number(value)
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=False)
+
+
+def _as_written(value: Any) -> Text:
+    if isinstance(value, str):
+        return (Code(value),)
+    if isinstance(value, dict) and isinstance(value.get("expression"), str):
+        unit = value.get("unit")
+        return _text(Code(value["expression"]), f" in {unit}" if isinstance(unit, str) else None)
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return (Code(_number(value)),)
+    return (Code(_json(value)),)
+
+
+def _setting(value: Any) -> Text:
+    return (Code(value if isinstance(value, str) else _json(value)),)
+
+
+def _flatten(settings: dict[str, Any], prefix: str = "") -> list[tuple[str, Any]]:
+    rows: list[tuple[str, Any]] = []
+    for key, value in settings.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict) and value:
+            rows += _flatten(value, name + ".")
+        else:
+            rows.append((name, value))
+    return rows
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" + ("" if n == 1 else "s")
+
+
+def _or_dash(value: Any) -> Text:
+    return ("—",) if value is None or value == "" else (str(value),)
+
+
+# --- the report --------------------------------------------------------------------------
+
+
+def _summary(record: dict[str, Any]) -> list[Block]:
+    case = record["case"]
+    status = record["status"]
+    rows: list[tuple[Text, ...]] = [
+        (("Status",), (Code(status),)),
+        (("Analysis",), _or_dash(record["analysis"])),
+        (("Case file",), (Code(case["file"]),)),
+        (("Case file SHA-256",), (Code(case["sha256"]),)),
+        (("Schema",), (Code(case["schema"]),) if case["schema"] else ("—",)),
+        (("Case hash",), (Code(case["hash"]),) if case["hash"] else ("—",)),
+        (("omsys",), (Code(record["omsys"]),)),
+        (("Record",), (Code(record["record"]),)),
+    ]
+    errors = sum(1 for i in record["issues"] if i["severity"] == "error")
+    warnings = len(record["issues"]) - errors
+    return [
+        Paragraph((STATUS_MEANING.get(status, ""),)),
+        Table(("Item", "Value"), tuple(rows)),
+        Paragraph((f"{_count(errors, 'error')} and {_count(warnings, 'warning')}; see Issues.",)),
+    ]
+
+
+def _issues(record: dict[str, Any]) -> list[Block]:
+    blocks: list[Block] = [Heading(2, "Issues")]
+    issues = record["issues"]
+    if not issues:
+        return [*blocks, Paragraph(("No errors or warnings.",))]
+    rows: list[tuple[Text, ...]] = []
+    for issue in issues:
+        detail: list[Span] = [issue["message"]]
+        if "expected" in issue:
+            detail += ["; expected ", Code(issue["expected"])]
+        if "found" in issue:
+            detail += ["; found ", Code(issue["found"])]
+        if issue.get("alternatives"):
+            detail.append("; accepted: ")
+            for n, alternative in enumerate(issue["alternatives"]):
+                detail += [", " if n else "", Code(alternative)]
+        where: Text = (Code(issue["pointer"]),) if issue["pointer"] else ("whole case",)
+        if "line" in issue:
+            where = (*where, f", line {issue['line']}")
+        rows.append(
+            (
+                (issue["severity"],),
+                (Code(issue["code"]),),
+                where,
+                _text(*detail),
+                _or_dash(issue.get("fix")),
+            )
+        )
+    return [*blocks, Table(("Severity", "Code", "Where", "Message", "Fix"), tuple(rows))]
+
+
+def _formulation(record: dict[str, Any]) -> list[Block]:
+    blocks: list[Block] = [Heading(2, "Formulation")]
+    formulation = record["formulation"]
+    if not formulation:
+        return [*blocks, Paragraph(("Not known: the case did not validate.",))]
+    analysis = record["analysis"]
+    blocks.append(
+        Paragraph(
+            (
+                "Each physics block as the physics catalog stated it when the run started. "
+                f"Mathematical character for a {analysis} run.",
+            )
+        )
+    )
+    for name, entry in formulation.items():
+        blocks += [
+            Heading(3, f"{name} ({entry['physics']})"),
+            Paragraph((entry["summary"],)),
+            CodeBlock(entry["equation"]),
+            Paragraph(("Assumptions:",)),
+            Bullets(tuple((a,) for a in entry["assumptions"])),
+        ]
+        character = record["character"].get(name)
+        if character is not None:
+            blocks.append(
+                Table(
+                    ("Type", "Linearity", "Symmetric", "Definiteness", "Notes"),
+                    (
+                        (
+                            (character["type"],),
+                            (character["linearity"],),
+                            (_number(character["symmetric"]),),
+                            (character["definiteness"].replace("_", " "),),
+                            _or_dash(character.get("notes")),
+                        ),
+                    ),
+                )
+            )
+    return blocks
+
+
+def _inputs(record: dict[str, Any]) -> list[Block]:
+    case = record["case"]
+    blocks: list[Block] = [Heading(2, "Inputs")]
+    if not case["values"]:
+        blocks.append(Paragraph(("No values: the case did not validate.",)))
+    else:
+        blocks.append(
+            Paragraph(
+                (
+                    "Every quantity and expression as written and as the backend received it, "
+                    "in SI. An expression is converted by its scale and offset.",
+                )
+            )
+        )
+        rows: list[tuple[Text, ...]] = []
+        for value in case["values"]:
+            conversion = f"× {_number(value['scale'])}"  # noqa: RUF001
+            if value["offset"]:
+                conversion += f" + {_number(value['offset'])}"
+            si: Text = ("expression",) if value["si"] is None else (Code(_number(value["si"])),)
+            rows.append(
+                (
+                    (Code(value["pointer"]),),
+                    _as_written(value["as_written"]),
+                    si,
+                    (Code(value["si_unit"]),),
+                    (conversion,),
+                    (value["dimension"],),
+                )
+            )
+        blocks.append(
+            Table(
+                ("Pointer", "As written", "SI value", "SI unit", "Conversion", "Dimension"),
+                tuple(rows),
+            )
+        )
+    if case["inputs"]:
+        blocks.append(
+            Table(
+                ("Pointer", "File", "SHA-256"),
+                tuple(
+                    (
+                        (Code(item["pointer"]),),
+                        (Code(item["file"]),),
+                        (Code(item["sha256"]),) if item["sha256"] else ("not found",),
+                    )
+                    for item in case["inputs"]
+                ),
+            )
+        )
+    return blocks
+
+
+def _component(component: dict[str, Any]) -> Text:
+    engine = component.get("engine")
+    return _text(
+        Code(component["name"]),
+        f" {component['version']}",
+        f", engine {engine}" if engine else None,
+        f", contract {component['contract']}, environment ",
+        Code(component["environment"]),
+    )
+
+
+def _mesh(record: dict[str, Any]) -> list[Block]:
+    mesh = record["mesh"]
+    blocks: list[Block] = [Heading(2, "Mesh")]
+    if mesh is None:
+        return [*blocks, Paragraph(("No mesh was made.",))]
+    blocks += [
+        Table(
+            ("Item", "Value"),
+            (
+                (("Mesher",), _component(mesh["mesher"])),
+                (("File",), (Code(mesh["file"]),)),
+                (("Format",), (mesh["format"],)),
+                (("Dimension",), (_number(mesh["dimension"]),)),
+                (("Nodes",), (_number(mesh["nodes"]),)),
+                (("Cells",), (_number(mesh["cells"]),)),
+            ),
+        ),
+    ]
+    if mesh["regions"]:
+        blocks.append(
+            Table(
+                ("Region", "Kind", "Tag"),
+                tuple(
+                    ((Code(name),), (region["kind"],), (_number(region["tag"]),))
+                    for name, region in mesh["regions"].items()
+                ),
+            )
+        )
+    return blocks
+
+
+def _backend(record: dict[str, Any]) -> list[Block]:
+    backend = record["backend"]
+    blocks: list[Block] = [Heading(2, "Backend and settings")]
+    if backend is None:
+        return [*blocks, Paragraph(("No backend was reached.",))]
+    methods: list[Span] = []
+    for n, method in enumerate(backend["methods"]):
+        methods += [", " if n else "", Code(method)]
+    blocks.append(
+        Table(
+            ("Item", "Value"),
+            (
+                (("Backend",), _component(backend)),
+                (("Methods",), _text(*methods) or ("—",)),
+            ),
+        )
+    )
+    settings = _flatten(backend["settings"])
+    if settings:
+        blocks += [
+            Paragraph(
+                (
+                    "The settings the backend applied, as it names them, including the defaults "
+                    "it chose. Where the backend records who chose a setting, it shows as ",
+                    Code("chosen_by"),
+                    ".",
+                )
+            ),
+            Table(
+                ("Setting", "Value"),
+                tuple(((Code(name),), _setting(value)) for name, value in settings),
+            ),
+        ]
+    else:
+        blocks.append(Paragraph(("The backend recorded no settings.",)))
+    if backend["native"]:
+        blocks += [
+            Paragraph(("Native case files:",)),
+            Bullets(tuple((Code(path),) for path in backend["native"])),
+        ]
+    return blocks
+
+
+def _convergence(record: dict[str, Any]) -> list[Block]:
+    diagnostics = record["diagnostics"]
+    blocks: list[Block] = [Heading(2, "Convergence")]
+    if diagnostics is None:
+        return [*blocks, Paragraph(("No diagnostics: the backend did not run.",))]
+    converged = diagnostics["converged"]
+    said = "not reported" if converged is None else _number(converged)
+    blocks.append(Paragraph(("Converged: ", Code(said), ".")))
+    history = diagnostics["convergence"]
+    if not history:
+        blocks.append(Paragraph(("The backend recorded no convergence history.",)))
+    else:
+        timed = any(row.get("time") is not None for row in history)
+        header = ("Iteration", "Time (s)", "Residual") if timed else ("Iteration", "Residual")
+        shown = history
+        omitted = 0
+        if len(history) > 2 * CONVERGENCE_ROWS:
+            shown = history[:CONVERGENCE_ROWS] + history[-CONVERGENCE_ROWS:]
+            omitted = len(history) - len(shown)
+        rows: list[tuple[Text, ...]] = []
+        for n, row in enumerate(shown):
+            if omitted and n == CONVERGENCE_ROWS:
+                gap = (f"{omitted} rows not shown; see run.json",)
+                rows.append((gap, ("…",), ("…",)) if timed else (gap, ("…",)))
+            cells: list[Text] = [(_number(row["iteration"]),)]
+            if timed:
+                cells.append(_or_dash(None if row.get("time") is None else _number(row["time"])))
+            cells.append((_residual(row["residual"]),))
+            rows.append(tuple(cells))
+        blocks.append(Table(header, tuple(rows)))
+    if diagnostics["messages"]:
+        blocks += [
+            Heading(3, "Engine messages"),
+            Table(
+                ("Severity", "Message"),
+                tuple(((m["severity"],), (m["text"],)) for m in diagnostics["messages"]),
+            ),
+        ]
+    return blocks
+
+
+CHECKS = {
+    "case": "Case validation: schema, units, model rules and expressions",
+    "before_run": "Before the run: limits, the backend's capabilities and its own checks",
+    "mesh": "The mesh against the backend's capabilities",
+    "results": "Result files exist and use the catalog's field names",
+}
+
+
+def _checks(record: dict[str, Any]) -> list[Block]:
+    made = record["checks"]
+    return [
+        Heading(2, "Checks"),
+        Paragraph(("The checks omsys made in this run; anything they found is under Issues.",)),
+        Table(
+            ("Check", "Made"),
+            tuple(((text,), ("yes" if name in made else "no",)) for name, text in CHECKS.items()),
+        ),
+        Paragraph(
+            (
+                "No post-solve checks, such as an energy or flux balance, ran: "
+                "omsys does not have them yet.",
+            )
+        ),
+    ]
+
+
+def _results(record: dict[str, Any]) -> list[Block]:
+    blocks: list[Block] = [Heading(2, "Results")]
+    if not record["results"]:
+        return [*blocks, Paragraph(("No result files.",))]
+    rows: list[tuple[Text, ...]] = []
+    for result in record["results"]:
+        for field in result["fields"] or [None]:
+            if field is None:
+                rows.append(
+                    ((Code(result["file"]),), (result["format"],), ("—",), ("—",), ("—",), ("—",))
+                )
+                continue
+            rows.append(
+                (
+                    (Code(result["file"]),),
+                    (result["format"],),
+                    (Code(field["name"]),),
+                    (field["physics"],),
+                    (field["location"],),
+                    (Code(field["unit"]),),
+                )
+            )
+    return [
+        *blocks,
+        Table(("File", "Format", "Field", "Physics", "Location", "SI unit"), tuple(rows)),
+    ]
+
+
+def _environments(record: dict[str, Any]) -> list[Block]:
+    blocks: list[Block] = [Heading(2, "Environments")]
+    if not record["environments"]:
+        return [*blocks, Paragraph(("No environment was described.",))]
+    return [
+        *blocks,
+        Table(
+            ("Name", "Python", "Platform", "Packages", "Package list", "SHA-256"),
+            tuple(
+                (
+                    (Code(e["name"]),),
+                    (e["python"],),
+                    (e["platform"],),
+                    (_number(e["packages"]),),
+                    (Code(e["file"]),),
+                    (Code(e["sha256"]),),
+                )
+                for e in record["environments"]
+            ),
+        ),
+    ]
+
+
+def _steps(record: dict[str, Any]) -> list[Block]:
+    blocks: list[Block] = [Heading(2, "Steps")]
+    if not record["steps"]:
+        return [*blocks, Paragraph(("No steps ran.",))]
+    return [
+        *blocks,
+        Paragraph(("Grouped by role, backend then mesher, each group in the order run.",)),
+        Table(
+            ("Environment", "Step", "Exit code", "Log"),
+            tuple(
+                (
+                    (Code(s["environment"]),),
+                    (Code(s["step"]),),
+                    ("stopped: ran too long",)
+                    if s["exit_code"] is None
+                    else (_number(s["exit_code"]),),
+                    (Code(s["log"]),),
+                )
+                for s in record["steps"]
+            ),
+        ),
+    ]
+
+
+def _timing(record: dict[str, Any]) -> list[Block]:
+    volatile = record["volatile"]
+    blocks: list[Block] = [
+        Heading(2, "Timing"),
+        Paragraph(("These values differ between runs of the same case.",)),
+        Table(
+            ("Item", "Value"),
+            (
+                (("Started",), (volatile["started"],)),
+                (("Finished",), (volatile["finished"],)),
+                (("Seconds",), (_number(volatile["seconds"]),)),
+            ),
+        ),
+    ]
+    if volatile["timings"]:
+        blocks.append(
+            Table(
+                ("Engine phase", "Seconds"),
+                tuple(((name,), (_number(s),)) for name, s in volatile["timings"].items()),
+            )
+        )
+    seconds = volatile.get("steps", [])
+    if seconds and len(seconds) == len(record["steps"]):
+        blocks.append(
+            Table(
+                ("Step", "Seconds"),
+                tuple(
+                    ((Code(step["step"]),), (_number(s),))
+                    for step, s in zip(record["steps"], seconds, strict=True)
+                ),
+            )
+        )
+    if volatile["results"]:
+        blocks.append(
+            Table(
+                ("Result file", "Bytes", "SHA-256"),
+                tuple(
+                    ((Code(r["file"]),), (_number(r["bytes"]),), (Code(r["sha256"]),))
+                    for r in volatile["results"]
+                ),
+            )
+        )
+    return blocks
+
+
+def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
+    """Return the report's title and its blocks."""
+    title = f"Run report: {Path(record['case']['file']).name}"
+    blocks: list[Block] = [Heading(1, title)]
+    for section in (
+        _summary,
+        _issues,
+        _formulation,
+        _inputs,
+        _mesh,
+        _backend,
+        _convergence,
+        _checks,
+        _results,
+        _environments,
+        _steps,
+        _timing,
+    ):
+        blocks += section(record)
+    return title, blocks
+
+
+@dataclass(frozen=True)
+class Report:
+    """The run report in its two forms."""
+
+    markdown: str
+    html: str
+
+
+def render_report(record: dict[str, Any]) -> Report:
+    """Render the report of a run from its record; the same record gives the same bytes."""
+    title, blocks = report_blocks(record)
+    return Report(to_markdown(blocks), to_html(blocks, title))
+
+
+class RecordUnreadable(Exception):
+    """``run.json`` is missing, unreadable or not an ``omsys-run/v1`` record."""
+
+    def __init__(self, issue: Issue) -> None:
+        """Carry ``issue``."""
+        super().__init__(issue.message)
+        self.issue = issue
+
+
+def read_record(directory: Path, schema: dict[str, Any]) -> dict[str, Any]:
+    """Read and validate ``directory/run.json`` against ``schema``."""
+    path = directory / "run.json"
+
+    def unreadable(why: str) -> RecordUnreadable:
+        return RecordUnreadable(
+            Issue(
+                "run.record_unreadable",
+                "",
+                f"{path.name} in the run directory {why}",
+                fix="give the directory of a run omsys wrote",
+            )
+        )
+
+    try:
+        record = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        raise unreadable("does not exist") from None
+    except OSError as err:
+        raise unreadable(f"cannot be read: {err.strerror}") from None
+    except (UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise unreadable(f"cannot be read: {err}") from None
+    errors = sorted(Draft202012Validator(schema).iter_errors(record), key=str)
+    if errors:
+        raise unreadable(f"is not an omsys-run/v1 record: {errors[0].message}")
+    if not isinstance(record, dict):  # pragma: no cover - the schema requires an object
+        raise unreadable("is not an object")
+    return record
+
+
+def write_report(directory: Path, record: dict[str, Any]) -> list[Path]:
+    """Write ``report.md`` and ``report.html`` for ``record`` into the run ``directory``."""
+    report = render_report(record)
+    written = []
+    for name, text in zip(REPORT_FILES, (report.markdown, report.html), strict=True):
+        path = directory / name
+        temporary = path.with_name(name + ".tmp")
+        temporary.write_text(text, "utf-8")
+        os.replace(temporary, path)
+        written.append(path)
+    return written
+
+
+def remove_report(directory: Path) -> None:
+    """Remove the report files and any half-written ones, so none disagrees with run.json."""
+    for name in REPORT_FILES:
+        for path in (directory / name, directory / (name + ".tmp")):
+            path.unlink(missing_ok=True)
+
+
+register(
+    ErrorCode(
+        "run.report_failed",
+        "warning",
+        "The run report could not be written; run.json holds the full record.",
+        "Read run.json, or write the report again from it.",
+    ),
+    ErrorCode(
+        "run.record_unreadable",
+        "error",
+        "run.json is missing, unreadable or not an omsys-run/v1 record.",
+        "Give the directory of a run omsys wrote.",
+    ),
+)
+
+__all__ = [
+    "REPORT_FILES",
+    "RecordUnreadable",
+    "Report",
+    "read_record",
+    "remove_report",
+    "render_report",
+    "write_report",
+]
