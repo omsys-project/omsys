@@ -15,7 +15,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -119,11 +119,6 @@ class Environment:
     python: Sequence[str] = (sys.executable,)
     variables: Mapping[str, str] = field(default_factory=dict)
 
-    @classmethod
-    def current(cls) -> Environment:
-        """Return the environment omsys itself runs in."""
-        return cls("current")
-
 
 @dataclass(frozen=True)
 class StepRecord:
@@ -132,7 +127,7 @@ class StepRecord:
     step: str
     directory: Path
     exit_code: int | None
-    """None when the step was stopped for running too long."""
+    """None when omsys stopped the step, at its time limit or the disk limit."""
     seconds: float
 
     @property
@@ -183,13 +178,33 @@ def decode_arguments(
     return decoded
 
 
+Watch = Callable[[], Issue | None]
+"""Called while a step runs and once after it ends; an issue stops the step (ADR 0053)."""
+
+WATCH_INTERVAL = 1.0
+"""Seconds between two calls of a runner's watch while a step runs."""
+
+
 class SubprocessRunner:
     """Runs each step in a fresh worker process in an environment."""
 
-    def __init__(self, environment: Environment, workdir: Path) -> None:
-        """Run steps in ``environment``, with their files under ``workdir``."""
+    def __init__(
+        self,
+        environment: Environment,
+        workdir: Path,
+        *,
+        deadline: float | None = None,
+        watch: Watch | None = None,
+    ) -> None:
+        """Run steps in ``environment``, with their files under ``workdir``.
+
+        ``deadline`` is a ``time.monotonic()`` value no step may run past; ``watch``
+        is checked while each step runs, as the disk limit is (ADR 0053).
+        """
         self.environment = environment
         self.workdir = workdir
+        self.deadline = deadline
+        self.watch = watch
         self.records: list[StepRecord] = []
 
     def run_step(
@@ -220,6 +235,10 @@ class SubprocessRunner:
         ]
         variables = {**os.environ, **self.environment.variables}
         start = time.monotonic()
+        if self.deadline is not None:
+            left = max(self.deadline - start, 0.0)
+            timeout = left if timeout is None else min(timeout, left)
+        stopped_by: Issue | None = None
         with (directory / "log.txt").open("wb") as log:
             # The worker leads its own process group, so a timeout stops it together
             # with every process it started that stayed in the group.
@@ -232,16 +251,36 @@ class SubprocessRunner:
                 start_new_session=True,
             )
             try:
-                exit_code: int | None = process.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                _stop(process)
-                exit_code = None
+                exit_code, stopped_by = self._wait(process, start, timeout)
             except BaseException:
                 _stop(process)
                 raise
         record = StepRecord(step, directory, exit_code, time.monotonic() - start)
         self.records.append(record)
+        if stopped_by is None and self.watch is not None and exit_code is not None:
+            stopped_by = self.watch()
+        if stopped_by is not None:
+            raise StepFailed(stopped_by, record)
         return self._read_response(record, timeout, role)
+
+    def _wait(
+        self, process: subprocess.Popen[bytes], start: float, timeout: float | None
+    ) -> tuple[int | None, Issue | None]:
+        """Wait for the worker; stop it at ``timeout`` or when the watch reports an issue."""
+        while True:
+            left = None if timeout is None else timeout - (time.monotonic() - start)
+            if left is not None and left <= 0:
+                _stop(process)
+                return None, None
+            interval = None if self.watch is None else WATCH_INTERVAL
+            wait = left if interval is None else interval if left is None else min(left, interval)
+            try:
+                return process.wait(timeout=wait), None
+            except subprocess.TimeoutExpired:
+                pass
+            if self.watch is not None and (issue := self.watch()) is not None:
+                _stop(process)
+                return None, issue
 
     def _read_response(self, record: StepRecord, timeout: float | None, role: Role) -> Message:
         where = f"step {record.step!r} in environment {self.environment.name!r}"
@@ -250,7 +289,7 @@ class SubprocessRunner:
                 Issue(
                     "runner.timeout",
                     "",
-                    f"{where} ran longer than {timeout} s and was stopped",
+                    f"{where} ran longer than {timeout:g} s and was stopped",
                     fix=f"read the log {record.log}",
                 ),
                 record,

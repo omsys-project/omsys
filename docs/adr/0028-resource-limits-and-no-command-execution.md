@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Refined by: [0053](0053-limits-configuration.md) (configuration file, defaults, enforcement)
+- Refined by: [0053](0053-limits-configuration.md) (configuration file, defaults, enforcement), [0065](0065-trusted-input-files-and-whole-run-limits.md) (Gmsh files a case names are trusted input)
 
 ## Context
 

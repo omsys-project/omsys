@@ -4,6 +4,7 @@
 - Date: 2026-12-13
 - Amends: [0016](0016-backend-adapter-contract.md), [0049](0049-unit-conversion-rules.md)
 - Amended by: [0056](0056-expression-parser-and-tree.md) (expression entries carry the formula and tree), [0057](0057-fenicsx-backend.md) (diagnostics carry coded issues), [0058](0058-run-directory-and-record.md) (`NativeCase.settings`)
+- Refined by: [0065](0065-trusted-input-files-and-whole-run-limits.md)
 
 ## Context
 

@@ -142,6 +142,12 @@ class SICase(Message):
     source_directory: Path | None = None
     """Directory of the case file; file paths in the case are relative to it."""
 
+    @property
+    def analysis(self) -> Analysis:
+        """Whether the case asks for a steady or a transient run (ADR 0055)."""
+        solver = self.case.solver
+        return "transient" if solver is not None and solver.time is not None else "steady"
+
     def resolve(self, path: str) -> Path:
         """Return a file path from the case, resolved against the case file's directory."""
         candidate = Path(path)

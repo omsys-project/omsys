@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator
 from omsys.model.case_text import parse_case_text
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression
+from omsys.model.pointers import join, tokens
 from omsys.pipeline.internal.fields import (
     Measurement,
     ReaderUnavailable,
@@ -33,9 +34,7 @@ from omsys.pipeline.internal.fields import (
     modules,
 )
 from omsys.pipeline.internal.limits import Limits
-from omsys.pipeline.internal.run import Component, RunDirectoryNotEmpty, RunResult, run_case
-
-BENCHMARK_FORMAT = "omsys-benchmark/v1"
+from omsys.pipeline.internal.run import Component, RunResult, claim, run_case
 
 
 @cache
@@ -74,10 +73,6 @@ def _invalid(pointer: str, message: str, fix: str | None = None) -> Issue:
     return Issue("verify.invalid_benchmark", pointer, message, fix=fix)
 
 
-def _pointer_tokens(pointer: str) -> list[str]:
-    return [t.replace("~1", "/").replace("~0", "~") for t in pointer.split("/")[1:]]
-
-
 def _set(data: Any, tokens: list[str], value: Any) -> bool:
     """Replace the value at ``tokens`` in ``data``; False when there is none to replace."""
     for i, token in enumerate(tokens):
@@ -108,7 +103,7 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as err:
         return None, [_invalid("", f"the benchmark file {path} cannot be read: {err}")]
     issues = [
-        _invalid("/" + "/".join(str(p) for p in error.absolute_path), error.message)
+        _invalid(join("", error.absolute_path), error.message)
         for error in sorted(
             Draft202012Validator(benchmark_schema()).iter_errors(data),
             key=lambda e: list(map(str, e.absolute_path)),
@@ -139,7 +134,7 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
         issues.append(_invalid("/case", f"the case file {case_file} cannot be read: {err}"))
     else:
         pointer = data["refinement"]["pointer"]
-        if not _set(copy.deepcopy(case), _pointer_tokens(pointer), None):
+        if not _set(copy.deepcopy(case), tokens(pointer), None):
             issues.append(
                 _invalid(
                     "/refinement/pointer",
@@ -167,8 +162,12 @@ def verify_benchmark(
     mesher: Component,
     backend: Component,
     limits: Limits | None = None,
+    requested_wall_time: float | None = None,
 ) -> VerificationResult:
-    """Run the benchmark in ``benchmark_file`` into the new or empty ``directory``."""
+    """Run the benchmark in ``benchmark_file`` into the new or empty ``directory``.
+
+    ``requested_wall_time`` bounds each level's run, as in ``run_case``.
+    """
     benchmark, issues = load_benchmark(benchmark_file)
     if benchmark is None:
         return VerificationResult(None, issues)
@@ -177,23 +176,14 @@ def verify_benchmark(
     except ReaderUnavailable as err:
         return VerificationResult(None, [err.issue])
     directory = directory.absolute()
-    if directory.exists() and any(directory.iterdir()):
-        raise RunDirectoryNotEmpty(
-            Issue(
-                "run.directory_not_empty",
-                "",
-                f"the verification directory {directory} is not empty",
-                fix="choose a new directory; a run never overwrites another",
-            )
-        )
-    (directory / "cases").mkdir(parents=True, exist_ok=True)
+    claim(directory, "verification", "cases")
     refinement = benchmark.data["refinement"]
-    tokens = _pointer_tokens(refinement["pointer"])
+    path = tokens(refinement["pointer"])
     runs: list[RunResult] = []
     levels: list[dict[str, Any]] = []
     for n, value in enumerate(refinement["values"], start=1):
         case = copy.deepcopy(benchmark.case)
-        _set(case, tokens, value)
+        _set(case, path, value)
         case_file = directory / "cases" / f"level-{n}.json"
         case_file.write_text(json.dumps(case, indent=2) + "\n", "utf-8")
         run = run_case(
@@ -202,6 +192,7 @@ def verify_benchmark(
             mesher=mesher,
             backend=backend,
             limits=limits,
+            requested_wall_time=requested_wall_time,
             source_directory=benchmark.case_file.parent,
         )
         runs.append(run)

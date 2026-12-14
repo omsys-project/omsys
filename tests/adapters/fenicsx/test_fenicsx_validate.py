@@ -83,6 +83,8 @@ def test_problem_holds_si_values_trees_and_solver_choice(tmp_path: Path) -> None
     problem = build_problem(si, mesh)
     assert problem.conditions[0].value == 300.0
     assert problem.conditions[0].tag == 2
+    assert problem.conditions[0].pointer == "/physics/body/boundary_conditions/0"
+    assert problem.physics == "/physics/body"
     assert problem.time is not None and problem.time.end == 60.0
     assert problem.time.scheme == "crank_nicolson"
     initial = problem.initial_temperature

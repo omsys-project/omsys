@@ -250,7 +250,7 @@
       "properties": {
         "environment": { "type": "string" },
         "step": { "type": "string" },
-        "exit_code": { "description": "Null when the step was stopped for running too long.", "type": ["integer", "null"] },
+        "exit_code": { "description": "Null when omsys stopped the step, at its time limit or the disk limit; the issues say which.", "type": ["integer", "null"] },
         "log": { "$ref": "#/$defs/path" }
       }
     },

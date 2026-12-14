@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import ValidationError
 
 from omsys.model.case_text import CaseTextError, parse_case_text
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
@@ -28,7 +28,8 @@ from omsys.model.parameters import (
     misplaced,
     substitute,
 )
-from omsys.model.schema import SCHEMA_VERSIONS, load_schema
+from omsys.model.pointers import escape, join, tokens
+from omsys.model.schema import SCHEMA_VERSIONS, case_validator, load_schema
 from omsys.model.units import ConvertedValue, case_to_si
 
 _UNIT_CODES = {
@@ -39,6 +40,7 @@ _UNIT_CODES = {
     "bare_number": "units.bare_number",
     "unknown_property": "material.unknown_property",
     "unused_material": "material.unused",
+    "not_schema_valid": "schema.no_matching_form",
 }
 
 _FORMATS = {
@@ -184,8 +186,7 @@ def _unquoted_placeholder(text: str, mark: Any) -> bool:
 
 def _value_at(data: Any, pointer: str) -> Any:
     node = data
-    for part in pointer.split("/")[1:]:
-        part = part.replace("~1", "/").replace("~0", "~")
+    for part in tokens(pointer):
         if isinstance(node, list) and part.isdigit() and int(part) < len(node):
             node = node[int(part)]
         elif isinstance(node, dict) and part in node:
@@ -252,19 +253,6 @@ def _check_version(data: dict[str, Any]) -> list[Issue]:
 # --- JSON Schema ------------------------------------------------------------------
 
 
-@cache
-def _validator() -> Draft202012Validator:
-    return Draft202012Validator(load_schema())
-
-
-def _escape(key: str) -> str:
-    return key.replace("~", "~0").replace("/", "~1")
-
-
-def _pointer(base: str, path: Any) -> str:
-    return base + "".join(f"/{_escape(str(part))}" for part in path)
-
-
 def _resolve(node: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
     ref = node.get("$ref")
     if ref is None:
@@ -277,14 +265,14 @@ def _resolve(node: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
 def schema_issues(data: Any) -> list[Issue]:
     """Return coded issues for every JSON Schema violation in ``data``."""
     issues: list[Issue] = []
-    for error in _validator().iter_errors(data):
+    for error in case_validator().iter_errors(data):
         issues.extend(_from_error(error, ""))
     return issues
 
 
 def _from_error(error: ValidationError, base: str) -> list[Issue]:
     """Translate one jsonschema error, found under ``base``, into coded issues."""
-    pointer = _pointer(base, error.absolute_path)
+    pointer = join(base, error.absolute_path)
     keyword = error.validator
     schema: dict[str, Any] = error.schema if isinstance(error.schema, dict) else {}
     value: Any = error.validator_value  # set on every error jsonschema yields
@@ -315,7 +303,7 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
             issues.append(
                 Issue(
                     "schema.unknown_key",
-                    f"{pointer}/{_escape(key)}",
+                    f"{pointer}/{escape(key)}",
                     f"unknown key {key!r}",
                     found=key,
                     alternatives=close or tuple(known),
@@ -348,7 +336,7 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
         return [
             Issue(
                 "schema.invalid_name",
-                f"{pointer}/{_escape(str(instance))}",
+                f"{pointer}/{escape(str(instance))}",
                 f"{instance!r} is not a valid name",
                 found=str(instance),
             )
@@ -456,7 +444,7 @@ def _from_one_of(instance: Any, branches: list[dict[str, Any]], pointer: str) ->
                 return [
                     Issue(
                         "schema.invalid_value",
-                        f"{pointer}/{_escape(key)}",
+                        f"{pointer}/{escape(key)}",
                         f"{instance[key]!r} is not allowed here",
                         found=repr(instance[key]),
                         alternatives=tuple(str(v) for v in values),
@@ -576,7 +564,7 @@ def _flatten(branches: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _against(instance: Any, branch: dict[str, Any], pointer: str) -> list[Issue]:
     issues: list[Issue] = []
-    for error in _validator().evolve(schema=branch).iter_errors(instance):
+    for error in case_validator().evolve(schema=branch).iter_errors(instance):
         issues.extend(_from_error(error, pointer))
     return issues or [Issue("schema.no_matching_form", pointer, "value matches no allowed form")]
 
@@ -595,7 +583,7 @@ def _non_finite(node: Any, pointer: str) -> list[Issue]:
             )
         ]
     if isinstance(node, dict):
-        return [i for k, v in node.items() for i in _non_finite(v, f"{pointer}/{_escape(str(k))}")]
+        return [i for k, v in node.items() for i in _non_finite(v, f"{pointer}/{escape(str(k))}")]
     if isinstance(node, list):
         return [i for n, v in enumerate(node) for i in _non_finite(v, f"{pointer}/{n}")]
     return []
@@ -676,7 +664,7 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
 
     analysis = analysis_of(data)
     for name, block in data["physics"].items():
-        base = f"/physics/{_escape(name)}"
+        base = f"/physics/{escape(name)}"
         region(block["region"], "domain", f"{base}/region")
         for n, bc in enumerate(block.get("boundary_conditions", [])):
             region(bc["boundary"], "boundary", f"{base}/boundary_conditions/{n}/boundary")
@@ -710,7 +698,7 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                 issues.append(
                     Issue(
                         "material.missing_property",
-                        f"/materials/{_escape(material)}",
+                        f"/materials/{escape(material)}",
                         f"material {material!r} needs {prop['name']!r} for a {analysis} "
                         f"{block['type']} run",
                         expected=prop["name"],

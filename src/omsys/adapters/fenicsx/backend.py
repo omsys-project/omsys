@@ -19,7 +19,9 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
+from omsys.adapters.environments import environment_python
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.generated import plain
 from omsys.model.generated.omsys_v0_1 import Material
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
@@ -51,8 +53,8 @@ FENICSX_BACKEND = "omsys.adapters.fenicsx:FenicsxBackend"
 """The factory the runner uses to make the backend in its environment."""
 
 ADAPTER_VERSION = "0.1.0"
-TIMED_OUT = 124
-"""Exit status reported when the engine run passed its wall-time limit and was stopped."""
+TIMED_OUT = "timed_out"
+"""File ``run`` leaves in the native case when it stopped the solver at the wall time."""
 
 
 MPI_DEFAULTS = {"MPIR_CVAR_CH4_NETMOD": "ofi"}
@@ -71,14 +73,7 @@ def fenicsx_environment_python() -> list[str]:
     ``OMSYS_FENICSX_PYTHON`` names it; otherwise the ``fenicsx`` pixi environment of
     this checkout, if installed; otherwise the current interpreter.
     """
-    explicit = os.environ.get("OMSYS_FENICSX_PYTHON")
-    if explicit:
-        return explicit.split()
-    for parent in Path(__file__).resolve().parents:
-        candidate = parent / ".pixi" / "envs" / "fenicsx" / "bin" / "python"
-        if candidate.exists():
-            return [str(candidate)]
-    return [sys.executable]
+    return environment_python("fenicsx", "OMSYS_FENICSX_PYTHON")
 
 
 class FenicsxBackend:
@@ -112,11 +107,11 @@ class FenicsxBackend:
         """Write ``problem.json`` and a copy of the mesh into ``directory``."""
         directory.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(mesh.path, directory / "mesh.msh")
-        problem = build_problem(case, mesh)
         # An inconsistent case never reaches the solver, even when validate was skipped.
         errors = [i for i in validate_case(case) if i.severity == "error"]
         if errors:
             raise ValueError(errors[0].message)
+        problem = build_problem(case, mesh)
         (directory / "problem.json").write_text(problem.model_dump_json(indent=2), encoding="utf-8")
         return NativeCase(
             backend="fenicsx",
@@ -133,7 +128,7 @@ class FenicsxBackend:
             mpiexec = Path(python).parent / "mpiexec"
             command = [str(mpiexec), "-n", str(resources.ranks), *command]
         log = native.directory / "engine.log"
-        for stale in ("results.json", "diagnostics.json", "temperature.vtkhdf"):
+        for stale in ("results.json", "diagnostics.json", "temperature.vtkhdf", TIMED_OUT):
             (native.directory / stale).unlink(missing_ok=True)
         start = time.monotonic()
         with log.open("wb") as out:
@@ -149,7 +144,8 @@ class FenicsxBackend:
                 exit_code = process.wait(timeout=resources.wall_time)
             except subprocess.TimeoutExpired:
                 _stop(process)
-                exit_code = TIMED_OUT
+                exit_code = process.returncode
+                (native.directory / TIMED_OUT).touch()
             except BaseException:
                 _stop(process)
                 raise
@@ -174,7 +170,7 @@ class FenicsxBackend:
         path = native.directory / "diagnostics.json"
         if path.is_file():
             return Diagnostics.from_json(path.read_bytes())
-        if outcome.exit_code == TIMED_OUT:
+        if (native.directory / TIMED_OUT).is_file():
             message = "the run passed its wall-time limit and was stopped"
             return Diagnostics(
                 converged=False,
@@ -244,12 +240,11 @@ def validate_case(case: SICase) -> list[Issue]:
     for name, block in case.case.physics.items():
         physics = block.root
         types = {entry.root.type for entry in physics.boundary_conditions or []}
-        steady = solver is None or solver.time is None
-        if steady and not types & {"temperature", "convection"}:
+        if case.analysis == "steady" and not types & {"temperature", "convection"}:
             issues.append(
                 Issue(
                     "backend.not_well_posed",
-                    f"/physics/{_v(name)}/boundary_conditions",
+                    f"/physics/{plain(name)}/boundary_conditions",
                     "a steady run needs a temperature or convection condition on some "
                     "boundary; with heat flux conditions only, the temperature is not "
                     "determined",
@@ -304,7 +299,7 @@ def _backend_options(case: SICase) -> dict[str, Any]:
     solver = case.case.solver
     if solver is None or solver.backend_options is None:
         return {}
-    options = {_v(k): _v(v) for k, v in _v(solver.backend_options).items()}
+    options = {plain(k): plain(v) for k, v in plain(solver.backend_options).items()}
     found = options.get("fenicsx")
     return dict(found) if isinstance(found, dict) else {}
 
@@ -330,73 +325,65 @@ register(
 # --- translate -------------------------------------------------------------------------
 
 
-def _v(value: Any) -> Any:
-    while hasattr(value, "root"):
-        value = value.root
-    return value
-
-
 def _value(case: SICase, pointer: str, value: Any) -> Value | None:
     """Return a value in SI, or the expression entry for its pointer."""
     if value is None:
         return None
     if pointer in case.expressions:
         return case.expressions[pointer]
-    return float(_v(value))
+    return float(plain(value))
 
 
 def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
     """Translate the case and its mesh into the solver's native problem."""
     ((name, block),) = case.case.physics.items()
-    name = _v(name)
+    name = plain(name)
     physics = block.root
     base = f"/physics/{name}"
-    material_name = _v(physics.material)
+    material_name = plain(physics.material)
     given = (case.case.materials or {})[material_name]
     if not isinstance(given, Material):  # material files are read before any backend runs
         raise TypeError(f"material {material_name!r} was not read from its file (ADR 0064)")
-    material = {_v(k): _v(v) for k, v in given.root.items()}
-    region = _v(physics.region)
-    pointers = {"conductivity": f"/materials/{material_name}/conductivity"}
+    material = {plain(k): plain(v) for k, v in given.root.items()}
+    region = plain(physics.region)
     conditions = []
     for i, entry in enumerate(physics.boundary_conditions or []):
         condition = entry.root
         pointer = f"{base}/boundary_conditions/{i}"
-        boundary = _v(condition.boundary)
+        boundary = plain(condition.boundary)
         conditions.append(
             Condition(
+                pointer=pointer,
                 region=boundary,
                 tag=mesh.regions[boundary].tag,
                 type=condition.type,
                 value=_value(case, f"{pointer}/value", getattr(condition, "value", None)),
                 coefficient=(
-                    float(_v(condition.coefficient)) if condition.type == "convection" else None
+                    float(plain(condition.coefficient)) if condition.type == "convection" else None
                 ),
                 ambient=_value(case, f"{pointer}/ambient", getattr(condition, "ambient", None)),
             )
         )
-        pointers[f"condition {i}"] = pointer
     time_settings = None
     solver = case.case.solver
     if solver is not None and solver.time is not None:
         t = solver.time
         time_settings = TimeSettings(
-            start=float(_v(t.start)) if t.start is not None else 0.0,
-            end=float(_v(t.end)),
-            step=float(_v(t.step)),
-            scheme=_v(t.scheme) or "implicit_euler",
+            start=float(plain(t.start)) if t.start is not None else 0.0,
+            end=float(plain(t.end)),
+            step=float(plain(t.step)),
+            scheme=plain(t.scheme) or "implicit_euler",
         )
-    pointers["source"] = f"{base}/source"
-    pointers["initial_temperature"] = f"{base}/initial_temperature"
     return FenicsxProblem(
         mesh="mesh.msh",
         dimension=mesh.dimension,
+        physics=base,
         domain_region=region,
         domain_tag=mesh.regions[region].tag,
-        conductivity=float(_v(material["conductivity"])),
-        density=float(_v(material["density"])) if "density" in material else None,
+        conductivity=float(plain(material["conductivity"])),
+        density=float(plain(material["density"])) if "density" in material else None,
         specific_heat=(
-            float(_v(material["specific_heat"])) if "specific_heat" in material else None
+            float(plain(material["specific_heat"])) if "specific_heat" in material else None
         ),
         source=_value(case, f"{base}/source", physics.source),
         initial_temperature=_value(
@@ -406,7 +393,6 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
         time=time_settings,
         linear=_linear(case),
         petsc_options=dict(_backend_options(case).get("petsc_options") or {}),
-        pointers=pointers,
     )
 
 
@@ -415,7 +401,7 @@ def settings_of(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
     linear = problem.linear
     settings: dict[str, Any] = {
         "element": "Lagrange",
-        "degree": problem.degree if problem.degree is not None else "mesh order",
+        "degree": "mesh order",
         "linear_solver": {
             "method": linear.method,
             "preconditioner": linear.preconditioner,

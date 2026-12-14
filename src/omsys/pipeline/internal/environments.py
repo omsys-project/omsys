@@ -67,7 +67,8 @@ def describe_environment(environment: Environment, run_directory: Path) -> Envir
     command = [*environment.python, "-I", "-c", _SCRIPT]
     completed = subprocess.run(command, capture_output=True, check=False, timeout=120, text=True)
     if completed.returncode != 0:
-        raise EnvironmentNotDescribed(completed.stderr.strip().splitlines()[-1:] or ["no output"])
+        last = completed.stderr.strip().splitlines()[-1:]
+        raise EnvironmentNotDescribed(last[0] if last else f"exit status {completed.returncode}")
     found = json.loads(completed.stdout)
     text = "".join(f"{line}\n" for line in found["packages"])
     relative = Path("environments") / f"{environment.name}.txt"

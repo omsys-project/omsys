@@ -8,6 +8,7 @@ package, which is imported only here.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -34,10 +35,24 @@ TOOL_NAMES = ("check", "run", "report", "verify", "schema", "catalog", "backends
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 
 
-def _document(command: str, outcome: Outcome) -> dict[str, Any]:
-    from . import output_document  # the CLI's envelope, so both print the same document
+def _document(command: str, call: Callable[[], Outcome]) -> dict[str, Any]:
+    """Run a command and wrap it in the CLI's envelope, so both return the same document.
 
+    An error the command did not expect is a ``cli.unexpected_error`` document, as on
+    the command line, never a bare tool error.
+    """
+    from . import output_document
+
+    try:
+        outcome = call()
+    except Exception as err:
+        outcome = Outcome(None, [commands.unexpected(command, err)])
     return output_document(command, outcome.result, outcome.issues)
+
+
+async def _in_thread(command: str, call: Callable[[], Outcome]) -> dict[str, Any]:
+    """Run a command that may take long in a worker thread."""
+    return await anyio.to_thread.run_sync(lambda: _document(command, call))
 
 
 def build_server() -> MCPServer:
@@ -48,16 +63,22 @@ def build_server() -> MCPServer:
         title="Check a case file",
         description=(
             "Validate a case file without meshing or solving. With `backend`, also check "
-            "it against that backend's capabilities and the user's limits. `strict` warns "
-            "about numbers written without units."
+            "it against that backend's capabilities and the user's limits, with `wall_time` "
+            'the wall time a run would ask for (e.g. "10 min"). `strict` warns about '
+            "numbers written without units."
         ),
         annotations=_READ_ONLY,
     )
-    async def check(case: str, backend: str | None = None, strict: bool = False) -> dict[str, Any]:
-        outcome = await anyio.to_thread.run_sync(
-            lambda: commands.check(Path(case), backend=backend, strict=strict)
+    async def check(
+        case: str,
+        backend: str | None = None,
+        strict: bool = False,
+        wall_time: str | float | None = None,
+    ) -> dict[str, Any]:
+        return await _in_thread(
+            "check",
+            lambda: commands.check(Path(case), backend=backend, strict=strict, wall_time=wall_time),
         )
-        return _document("check", outcome)
 
     @server.tool(
         title="Run a case",
@@ -65,7 +86,8 @@ def build_server() -> MCPServer:
             "Run a case file: validate, mesh, solve, and write run.json and the report "
             "into a new run directory. `output` names the directory, which must be new or "
             "empty; by default runs/<case name>-<n> under the server's working folder. "
-            "`backend` is needed when several are installed. Returns the status and the "
+            "`backend` is needed when several are installed. `wall_time` asks for less "
+            'than the user\'s limit, e.g. "10 min". Returns the status and the '
             "run directory; read run.json there for the full record."
         ),
         annotations=ToolAnnotations(
@@ -76,13 +98,18 @@ def build_server() -> MCPServer:
         ),
     )
     async def run(
-        case: str, output: str | None = None, backend: str | None = None
+        case: str,
+        output: str | None = None,
+        backend: str | None = None,
+        wall_time: str | float | None = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
-        outcome = await anyio.to_thread.run_sync(
-            lambda: commands.run(Path(case), output=directory, backend=backend)
+        return await _in_thread(
+            "run",
+            lambda: commands.run(
+                Path(case), output=directory, backend=backend, wall_time=wall_time
+            ),
         )
-        return _document("run", outcome)
 
     @server.tool(
         title="Write a run report again",
@@ -95,8 +122,7 @@ def build_server() -> MCPServer:
         ),
     )
     async def report(directory: str) -> dict[str, Any]:
-        outcome = await anyio.to_thread.run_sync(lambda: commands.report(Path(directory)))
-        return _document("report", outcome)
+        return await _in_thread("report", lambda: commands.report(Path(directory)))
 
     @server.tool(
         title="Run a verification benchmark",
@@ -105,7 +131,8 @@ def build_server() -> MCPServer:
             "refinement level, measure each result against the exact solution and report "
             "every rule as passed or failed, with the measured errors and convergence rates. "
             "`output` names the new or empty directory for the runs; by default "
-            "runs/<benchmark name>-<n>. `backend` is needed when several are installed."
+            "runs/<benchmark name>-<n>. `backend` is needed when several are installed. "
+            "`wall_time` bounds each level's run, at most the user's limit."
         ),
         annotations=ToolAnnotations(
             read_only_hint=False,
@@ -115,13 +142,18 @@ def build_server() -> MCPServer:
         ),
     )
     async def verify(
-        benchmark: str, output: str | None = None, backend: str | None = None
+        benchmark: str,
+        output: str | None = None,
+        backend: str | None = None,
+        wall_time: str | float | None = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
-        outcome = await anyio.to_thread.run_sync(
-            lambda: commands.verify(Path(benchmark), output=directory, backend=backend)
+        return await _in_thread(
+            "verify",
+            lambda: commands.verify(
+                Path(benchmark), output=directory, backend=backend, wall_time=wall_time
+            ),
         )
-        return _document("verify", outcome)
 
     @server.tool(
         title="Get a published schema",
@@ -133,7 +165,7 @@ def build_server() -> MCPServer:
         annotations=_READ_ONLY,
     )
     def schema(name: str = "case") -> dict[str, Any]:
-        return _document("schema", commands.schema(name))
+        return _document("schema", lambda: commands.schema(name))
 
     @server.tool(
         title="Read the physics catalog",
@@ -145,7 +177,7 @@ def build_server() -> MCPServer:
         annotations=_READ_ONLY,
     )
     def catalog(name: str | None = None) -> dict[str, Any]:
-        return _document("catalog", commands.catalog(name))
+        return _document("catalog", lambda: commands.catalog(name))
 
     @server.tool(
         title="List the backends",
@@ -156,8 +188,7 @@ def build_server() -> MCPServer:
         annotations=_READ_ONLY,
     )
     async def backends() -> dict[str, Any]:
-        outcome = await anyio.to_thread.run_sync(commands.backends)
-        return _document("backends", outcome)
+        return await _in_thread("backends", commands.backends)
 
     @server.tool(
         title="List the error codes",
@@ -165,7 +196,7 @@ def build_server() -> MCPServer:
         annotations=_READ_ONLY,
     )
     def errors() -> dict[str, Any]:
-        return _document("errors", commands.errors())
+        return _document("errors", commands.errors)
 
     return server
 

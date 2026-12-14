@@ -610,7 +610,7 @@ def _steps(record: dict[str, Any]) -> list[Block]:
                 (
                     (Code(s["environment"]),),
                     (Code(s["step"]),),
-                    ("stopped: ran too long",)
+                    ("stopped by omsys; see Issues",)
                     if s["exit_code"] is None
                     else (_number(s["exit_code"]),),
                     (Code(s["log"]),),

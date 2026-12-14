@@ -12,4 +12,20 @@ schema, all in the accepting direction, are listed in ``tests/model/test_generat
 ``uniqueItems`` is not checked, and ``null`` for an optional key without a default
 is read as "not given". Dump a case with ``exclude_unset=True`` (or
 ``exclude_none=True``) to write a file the schema accepts.
+
+This ``__init__`` is written by hand: it holds :func:`plain`, for reading values
+out of the generated root models.
 """
+
+from typing import Any
+
+
+def plain(value: Any) -> Any:
+    """Return the value inside a generated root model, through any nesting of them.
+
+    Names, tags and single quantities of a parsed case are root models; this gives the
+    plain string or number they hold. Other values are returned unchanged.
+    """
+    while hasattr(value, "root"):
+        value = value.root
+    return value

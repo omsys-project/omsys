@@ -72,7 +72,18 @@ class Issue:
     """1-based line in the case file, when known (parse errors)."""
 
     def __post_init__(self) -> None:
-        """Check the code is registered and fill in the default severity."""
+        """Check the code and fill in the default severity.
+
+        A code registered in this process gives the default severity. A code that is
+        not, such as one a backend registers in its own environment and returns
+        across the contract, must be of the form ``area.name`` and carry its severity.
+        """
+        if self.severity not in (None, "error", "warning"):
+            raise ValueError(f"severity {self.severity!r} is not error or warning")
+        if self.severity is not None and self.code not in _REGISTRY:
+            if not _CODE.match(self.code):
+                raise ValueError(f"error code {self.code!r} is not of the form area.name")
+            return
         registered = error_code(self.code)  # raises KeyError for unknown codes
         if self.severity is None:
             object.__setattr__(self, "severity", registered.severity)

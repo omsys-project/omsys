@@ -31,7 +31,13 @@ from omsys.pipeline.interfaces import (
     RunOutcome,
     SICase,
 )
-from omsys.pipeline.internal.steps import check_capabilities, run_backend
+from omsys.pipeline.internal.steps import (
+    BackendRun,
+    check_capabilities,
+    check_mesh,
+    execute,
+    preflight,
+)
 
 CASES = Path(__file__).parents[1] / "model" / "cases"
 VALID = sorted((CASES / "valid").iterdir())
@@ -58,6 +64,17 @@ def square_mesh(directory: Path) -> Mesh:
     )
 
 
+def run_steps(backend: Backend, case: SICase, mesh: Mesh, directory: Path) -> BackendRun:
+    """Run the backend steps in the order ``run_case`` runs them, without limits."""
+    checked = preflight(backend, case)
+    run = BackendRun(issues=list(checked.issues))
+    if checked.ok:
+        run.issues += check_mesh(checked.manifest, mesh)
+    if run.ok_so_far:
+        execute(backend, checked, case, mesh, directory, None, run)
+    return run
+
+
 def test_fake_backend_implements_the_contract() -> None:
     backend = FakeBackend()
     assert isinstance(backend, Backend)
@@ -65,7 +82,7 @@ def test_fake_backend_implements_the_contract() -> None:
 
 
 def test_six_steps_in_order(tmp_path: Path) -> None:
-    run = run_backend(FakeBackend(), si_case(), square_mesh(tmp_path), tmp_path / "native")
+    run = run_steps(FakeBackend(), si_case(), square_mesh(tmp_path), tmp_path / "native")
     assert run.ok, run.issues
     assert run.native is not None
     assert run.outcome is not None
@@ -83,7 +100,7 @@ def test_six_steps_in_order(tmp_path: Path) -> None:
 
 
 def test_failed_run_is_reported_and_stops_before_collect(tmp_path: Path) -> None:
-    run = run_backend(FakeBackend(fail=True), si_case(), square_mesh(tmp_path), tmp_path)
+    run = run_steps(FakeBackend(fail=True), si_case(), square_mesh(tmp_path), tmp_path)
     assert not run.ok
     assert [i.code for i in run.issues] == ["backend.run_failed"]
     assert run.results is None
@@ -99,7 +116,7 @@ def test_capability_check_stops_before_translate(tmp_path: Path) -> None:
             "ambient": 300,
         }
 
-    run = run_backend(FakeBackend(), si_case(change=convection), square_mesh(tmp_path), tmp_path)
+    run = run_steps(FakeBackend(), si_case(change=convection), square_mesh(tmp_path), tmp_path)
     (issue,) = run.issues
     assert issue.code == "backend.unsupported_boundary_condition"
     assert issue.pointer == "/physics/body/boundary_conditions/0/type"
@@ -283,7 +300,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
 
 def test_mesh_format_is_checked_before_translate(tmp_path: Path) -> None:
     mesh = square_mesh(tmp_path).model_copy(update={"format": "xdmf"})
-    run = run_backend(FakeBackend(), si_case(), mesh, tmp_path / "native")
+    run = run_steps(FakeBackend(), si_case(), mesh, tmp_path / "native")
     assert [(i.code, i.pointer, i.alternatives) for i in run.issues] == [
         ("backend.unsupported_mesh_format", "/mesh", ("msh4",))
     ]
@@ -300,6 +317,15 @@ def test_issues_in_messages_are_written_as_in_the_output_schema() -> None:
     report = CheckReport(issues=[issue])
     assert json.loads(report.to_json()) == {"issues": [issue.to_dict()]}
     assert CheckReport.from_json(report.to_json()) == report
+    assert not report.ok
+
+
+def test_backend_codes_need_not_be_registered_in_omsys() -> None:
+    text = json.dumps(
+        {"issues": [{"code": "mybackend.odd", "severity": "error", "pointer": "", "message": "m"}]}
+    )
+    report = CheckReport.from_json(text)
+    assert [(i.code, i.severity) for i in report.issues] == [("mybackend.odd", "error")]
     assert not report.ok
 
 

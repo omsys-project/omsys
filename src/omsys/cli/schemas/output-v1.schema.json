@@ -76,7 +76,14 @@
       "then": {
         "properties": {
           "result": {
-            "$ref": "#/$defs/errors_result"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/errors_result"
+              }
+            ]
           }
         }
       }

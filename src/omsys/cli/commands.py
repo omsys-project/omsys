@@ -7,7 +7,9 @@ the CLI and the MCP server cannot drift apart (ADR 0027).
 
 from __future__ import annotations
 
+import contextlib
 import json
+import math
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,6 +21,7 @@ from typing import Any
 from omsys.model.catalog import CATALOG_KEY, catalog_entries, render_entry_markdown
 from omsys.model.errors import ErrorCode, Issue, Severity, register, registered_codes
 from omsys.model.schema import load_schema
+from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import SICase
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
@@ -36,7 +39,7 @@ from omsys.pipeline.internal.runner import (
     StepFailed,
     SubprocessRunner,
 )
-from omsys.pipeline.internal.steps import analysis_of, preflight
+from omsys.pipeline.internal.steps import preflight
 from omsys.pipeline.internal.verification import benchmark_schema, verify_benchmark
 
 from . import components
@@ -85,7 +88,7 @@ def errors() -> Outcome:
 
 
 def schema(name: str = "case") -> Outcome:
-    """Return a published schema: ``case`` files, ``run`` records or command ``output``."""
+    """Return a published schema: case files, run records, command output or benchmarks."""
     if name not in SCHEMAS:
         return Outcome(None, [_unknown("cli.unknown_schema", "schema", name, list(SCHEMAS))])
     document = SCHEMAS[name]()
@@ -144,7 +147,9 @@ def backends() -> Outcome:
         with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
             runner = SubprocessRunner(mesher.environment, Path(workdir))
             found["manifest"] = (
-                RemoteMesher(mesher.factory, runner).capabilities().model_dump(mode="json")
+                RemoteMesher(mesher.factory, runner, timeout=QUERY_TIMEOUT)
+                .capabilities()
+                .model_dump(mode="json")
             )
         found["name"] = found["manifest"]["name"]
         found["available"] = True
@@ -153,8 +158,13 @@ def backends() -> Outcome:
     return Outcome({"backends": listed, "meshers": [found]}, issues)
 
 
+QUERY_TIMEOUT = 120.0
+"""Seconds a backend or the mesher may take to describe itself or check a case."""
+
+
 def _remote(component: Component, workdir: Path) -> RemoteBackend:
-    return RemoteBackend(component.factory, SubprocessRunner(component.environment, workdir))
+    runner = SubprocessRunner(component.environment, workdir)
+    return RemoteBackend(component.factory, runner, timeout=QUERY_TIMEOUT)
 
 
 def _unavailable(name: str, err: Exception, severity: Severity) -> Issue:
@@ -190,9 +200,16 @@ def _backend(name: str | None) -> tuple[str, Component] | Issue:
 # --- check -------------------------------------------------------------------------------
 
 
-def check(case_file: Path, *, backend: str | None = None, strict: bool = False) -> Outcome:
+def check(
+    case_file: Path,
+    *,
+    backend: str | None = None,
+    strict: bool = False,
+    wall_time: str | float | None = None,
+) -> Outcome:
     """Validate a case file; with ``backend``, also check it against that backend and the limits.
 
+    ``wall_time`` is the wall time a run would ask for, checked against the limits.
     Nothing is meshed or solved.
     """
     text = _read_case(case_file)
@@ -213,9 +230,10 @@ def check(case_file: Path, *, backend: str | None = None, strict: bool = False) 
     if not validation.ok:
         return outcome
     si = SICase.from_validation(validation, source_directory=case_file.resolve().parent)
-    result["analysis"] = analysis_of(si)
+    result["analysis"] = si.analysis
     result["case_hash"] = si.case_hash
-    result["physics"] = {_name(n): b.root.type for n, b in si.case.physics.items()}
+    result["physics"] = {n: b.root.type for n, b in si.case.physics.items()}
+    requested = _wall_time(wall_time, outcome)  # checked against the limits with a backend
     if backend is None:
         return outcome
     chosen = _backend(backend)
@@ -224,11 +242,16 @@ def check(case_file: Path, *, backend: str | None = None, strict: bool = False) 
         return outcome
     name, component = chosen
     limits = _limits(outcome)
-    if limits is None:
+    if limits is None or not outcome.ok:
         return outcome
     try:
         with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
-            checked = preflight(_remote(component, Path(workdir)), si, limits=limits)
+            checked = preflight(
+                _remote(component, Path(workdir)),
+                si,
+                limits=limits,
+                requested_wall_time=requested,
+            )
     except (StepFailed, OSError) as err:
         outcome.issues.append(_unavailable(name, err, "error"))
         return outcome
@@ -238,21 +261,33 @@ def check(case_file: Path, *, backend: str | None = None, strict: bool = False) 
 
 
 def _read_case(case_file: Path, what: str = "case file") -> str | Issue:
+    missing = _unreadable(case_file, what)
+    if missing is not None:
+        return missing
     try:
         return case_file.read_text("utf-8")
+    except UnicodeDecodeError:
+        return Issue("file.invalid_yaml", "", f"the {what} is not UTF-8 text")
+    except OSError as err:
+        return Issue("cli.file_not_found", "", f"the {what} {case_file} cannot be read: {err}")
+
+
+def _unreadable(path: Path, what: str = "case file") -> Issue | None:
+    """Return why ``path`` cannot be opened, without reading it; None when it can."""
+    try:
+        with path.open("rb"):
+            return None
     except FileNotFoundError:
         why = "does not exist"
     except IsADirectoryError:
         why = "is a directory"
-    except UnicodeDecodeError:
-        return Issue("file.invalid_yaml", "", f"the {what} is not UTF-8 text")
     except OSError as err:
         why = f"cannot be read: {err.strerror}"
     return Issue(
         "cli.file_not_found",
         "",
-        f"the {what} {case_file} {why}",
-        found=str(case_file),
+        f"the {what} {path} {why}",
+        found=str(path),
         fix=f"give the path of a {what}",
     )
 
@@ -276,10 +311,40 @@ def _values(validation: ValidationResult) -> list[dict[str, Any]]:
     ]
 
 
-def _name(value: Any) -> str:
-    while hasattr(value, "root"):
-        value = value.root
-    return str(value)
+def _wall_time(value: str | float | None, outcome: Outcome) -> float | None:
+    """Read a requested wall time, such as ``"2 h"``; a plain number is seconds."""
+    if value is None:
+        return None
+    try:
+        seconds = float(value)  # a plain number is seconds, as in the limits
+    except ValueError:
+        seconds = math.nan
+    try:
+        if math.isnan(seconds):
+            seconds = quantity_to_si(value, "time")
+    except UnitError:
+        seconds = math.nan
+    if not (math.isfinite(seconds) and seconds > 0):
+        outcome.issues.append(
+            Issue(
+                "cli.invalid_wall_time",
+                "",
+                f"{value!r} is not a positive time",
+                expected='a time with a unit, e.g. "2 h"',
+                found=str(value),
+            )
+        )
+        return None
+    return seconds
+
+
+def unexpected(command: str, err: BaseException) -> Issue:
+    """Return the issue for an error a command did not expect, as the CLI and MCP report it."""
+    return Issue(
+        "cli.unexpected_error",
+        "",
+        f"omsys {command} stopped on an unexpected error: {type(err).__name__}: {err}",
+    )
 
 
 def _limits(outcome: Outcome) -> Limits | None:
@@ -294,30 +359,55 @@ def _limits(outcome: Outcome) -> Limits | None:
 
 
 def default_run_directory(case_file: Path, base: Path = Path("runs")) -> Path:
-    """Return ``runs/<case name>-<n>`` with the smallest ``n`` that is not taken."""
+    """Create and return ``runs/<case name>-<n>`` with the smallest ``n`` not taken.
+
+    The directory is created here, atomically, so two runs started at once never get
+    the same one.
+    """
+    base.mkdir(parents=True, exist_ok=True)
     n = 1
-    while (base / f"{case_file.stem}-{n}").exists():
-        n += 1
-    return base / f"{case_file.stem}-{n}"
+    while True:
+        directory = base / f"{case_file.stem}-{n}"
+        try:
+            directory.mkdir()
+        except FileExistsError:
+            n += 1
+            continue
+        return directory
 
 
-def run(case_file: Path, *, output: Path | None = None, backend: str | None = None) -> Outcome:
-    """Run a case into a new run directory: validate, mesh, solve, record and report."""
-    text = _read_case(case_file)
-    if isinstance(text, Issue):
-        return Outcome(None, [text])
+def run(
+    case_file: Path,
+    *,
+    output: Path | None = None,
+    backend: str | None = None,
+    wall_time: str | float | None = None,
+) -> Outcome:
+    """Run a case into a new run directory: validate, mesh, solve, record and report.
+
+    ``wall_time`` asks for less than the limit's wall time, such as ``"10 min"``.
+    """
+    missing = _unreadable(case_file)
+    if missing is not None:
+        return Outcome(None, [missing])
     chosen = _backend(backend)
     if isinstance(chosen, Issue):
         return Outcome(None, [chosen])
     _, component = chosen
     outcome = Outcome()
+    requested = _wall_time(wall_time, outcome)
     limits = _limits(outcome)
-    if limits is None:
+    if limits is None or not outcome.ok:
         return outcome
     directory = default_run_directory(case_file) if output is None else output
     try:
         done = run_case(
-            case_file, directory, mesher=components.mesher(), backend=component, limits=limits
+            case_file,
+            directory,
+            mesher=components.mesher(),
+            backend=component,
+            limits=limits,
+            requested_wall_time=requested,
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
@@ -348,28 +438,50 @@ def report(directory: Path) -> Outcome:
 
 
 def verify(
-    benchmark_file: Path, *, output: Path | None = None, backend: str | None = None
+    benchmark_file: Path,
+    *,
+    output: Path | None = None,
+    backend: str | None = None,
+    wall_time: str | float | None = None,
 ) -> Outcome:
-    """Run a verification benchmark and judge it by its rules (ADR 0062)."""
-    text = _read_case(benchmark_file, "benchmark file")
-    if isinstance(text, Issue):
-        return Outcome(None, [text])
+    """Run a verification benchmark and judge it by its rules (ADR 0062).
+
+    ``wall_time`` bounds each level's run, at most the limit.
+    """
+    missing = _unreadable(benchmark_file, "benchmark file")
+    if missing is not None:
+        return Outcome(None, [missing])
     chosen = _backend(backend)
     if isinstance(chosen, Issue):
         return Outcome(None, [chosen])
     _, component = chosen
     outcome = Outcome()
+    requested = _wall_time(wall_time, outcome)
     limits = _limits(outcome)
-    if limits is None:
+    if limits is None or not outcome.ok:
         return outcome
     directory = default_run_directory(benchmark_file) if output is None else output
     try:
         done = verify_benchmark(
-            benchmark_file, directory, mesher=components.mesher(), backend=component, limits=limits
+            benchmark_file,
+            directory,
+            mesher=components.mesher(),
+            backend=component,
+            limits=limits,
+            requested_wall_time=requested,
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
+    finally:
+        if output is None:
+            _drop_if_empty(directory)
     return Outcome(done.result, outcome.issues + done.issues)
+
+
+def _drop_if_empty(directory: Path) -> None:
+    """Remove a default directory that a command claimed and then left unused."""
+    with contextlib.suppress(OSError):  # it holds the command's files, or is gone
+        directory.rmdir()
 
 
 def _unknown(code: str, what: str, name: str, known: list[str]) -> Issue:
@@ -387,8 +499,8 @@ register(
     ErrorCode(
         "cli.file_not_found",
         "error",
-        "The case file does not exist or cannot be read.",
-        "Give the path of a case file.",
+        "The case or benchmark file does not exist or cannot be read.",
+        "Give the path of a case or benchmark file.",
     ),
     ErrorCode(
         "cli.unknown_backend",
@@ -419,7 +531,13 @@ register(
         "cli.unknown_schema",
         "error",
         "There is no published schema with this name.",
-        "Use case, run or output.",
+        "Use case, run, output or benchmark.",
+    ),
+    ErrorCode(
+        "cli.invalid_wall_time",
+        "error",
+        "The wall time asked for is not a positive time.",
+        'Give a time with a unit, e.g. "2 h"; a plain number is seconds.',
     ),
     ErrorCode(
         "cli.unexpected_error",

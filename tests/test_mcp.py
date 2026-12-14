@@ -124,3 +124,32 @@ def test_check_reads_material_files_beside_the_case(fakes: Path) -> None:
     assert [(i["code"], i["pointer"]) for i in documents[1]["issues"]] == [
         ("material.file_not_found", f"/materials/{name}/$ref")
     ]
+
+
+def test_unexpected_errors_are_documents_with_codes(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(commands, "run", broken)
+    monkeypatch.setattr(commands, "errors", broken)
+    _, documents = session([("run", {"case": str(fakes / "case.yaml")}), ("errors", {})])
+    for name, document in zip(("run", "errors"), documents, strict=True):
+        Draft202012Validator(output_schema()).validate(document)
+        assert document["command"] == name
+        assert [i["code"] for i in document["issues"]] == ["cli.unexpected_error"]
+        assert "No space left on device" in document["issues"][0]["message"]
+
+
+def test_run_takes_a_wall_time(fakes: Path) -> None:
+    (fakes / "no-config.toml").write_text('[limits]\nwall_time = "1 h"\n', "utf-8")
+    case = str(fakes / "case.yaml")
+    _, documents = session(
+        [
+            ("run", {"case": case, "output": str(fakes / "a"), "wall_time": "2 h"}),
+            ("run", {"case": case, "output": str(fakes / "b"), "wall_time": 7200}),
+        ]
+    )
+    for document in documents:
+        assert [i["code"] for i in document["issues"]] == ["limits.wall_time_exceeded"]

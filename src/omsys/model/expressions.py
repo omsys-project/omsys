@@ -359,16 +359,3 @@ def evaluate(
         return float(left**right)
 
     return walk(node)
-
-
-def to_text(node: ExpressionNode) -> str:
-    """Write a tree back as a fully parenthesised formula (for reports)."""
-    if isinstance(node, NumberNode):
-        return repr(node.value)
-    if isinstance(node, VariableNode | ConstantNode):
-        return node.name
-    if isinstance(node, NegateNode):
-        return f"(-{to_text(node.operand)})"
-    if isinstance(node, CallNode):
-        return f"{node.function}({to_text(node.argument)})"
-    return f"({to_text(node.left)} {node.op} {to_text(node.right)})"

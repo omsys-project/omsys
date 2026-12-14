@@ -31,7 +31,7 @@ from omsys.pipeline.internal.runner import (
     RemoteMesher,
     SubprocessRunner,
 )
-from omsys.pipeline.internal.steps import BackendRun, run_backend
+from omsys.pipeline.internal.steps import BackendRun, check_mesh, execute, preflight
 
 # Every FEniCSx process these tests start, directly or through the runner, gets
 # the environment's MPI settings (ADR 0057).
@@ -92,7 +92,14 @@ def mesh_of(case: SICase, tmp_path: Path) -> Mesh:
 def solve(case: SICase, tmp_path: Path) -> BackendRun:
     remote = backend(tmp_path)
     assert isinstance(remote, Backend)
-    return run_backend(remote, case, mesh_of(case, tmp_path), tmp_path / "native")
+    mesh = mesh_of(case, tmp_path)
+    checked = preflight(remote, case)
+    run = BackendRun(issues=list(checked.issues))
+    if checked.ok:
+        run.issues += check_mesh(checked.manifest, mesh)
+    if run.ok_so_far:
+        execute(remote, checked, case, mesh, tmp_path / "native", None, run)
+    return run
 
 
 def read(run: BackendRun) -> dict[str, Any]:
@@ -294,7 +301,8 @@ def test_wall_time_stops_the_solver(tmp_path: Path) -> None:
     remote = backend(tmp_path)
     native = remote.translate(case, mesh_of(case, tmp_path), tmp_path / "native")
     outcome = remote.run(native, Resources(wall_time=0.2))
-    assert outcome.exit_code == 124
+    assert not outcome.succeeded
+    assert (native.directory / "timed_out").is_file()
     diagnostics = remote.diagnostics(native, outcome)
     assert [i.code for i in diagnostics.issues] == ["backend.timed_out"]
     left = subprocess.run(

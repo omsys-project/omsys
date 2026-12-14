@@ -18,11 +18,11 @@ from functools import cache
 from typing import Any, Literal
 
 import pint
-from jsonschema import Draft202012Validator
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.dimensions import DIMENSIONS
-from omsys.model.schema import load_schema
+from omsys.model.pointers import escape
+from omsys.model.schema import case_validator, load_schema
 
 IssueKind = Literal[
     "unknown_unit",
@@ -196,8 +196,14 @@ def quantity_to_si(value: Any, dimension: str) -> float:
     A bare number is already SI. Raises UnitError for unknown units, a wrong
     dimension, or an absolute temperature below absolute zero.
     """
+    return _convert(value, dimension)[0]
+
+
+def _convert(value: Any, dimension: str) -> tuple[float, Conversion, bool]:
+    """Return the SI value of a quantity, its conversion, and whether it had a unit."""
     number, unit = _split(value)
-    si = number if unit is None else unit_to_si(unit, dimension).apply(number)
+    conversion = Conversion(1.0) if unit is None else unit_to_si(unit, dimension)
+    si = conversion.apply(number)
     if DIMENSIONS[dimension].absolute and si < 0:
         raise UnitError(
             "below_absolute_zero",
@@ -205,15 +211,10 @@ def quantity_to_si(value: Any, dimension: str) -> float:
             "a temperature of at least 0 K",
             str(value),
         )
-    return si
+    return si, conversion, unit is not None
 
 
 # --- Whole case files ----------------------------------------------------------
-
-
-@cache
-def _validator() -> Draft202012Validator:
-    return Draft202012Validator(load_schema())
 
 
 class _Converter:
@@ -228,13 +229,11 @@ class _Converter:
 
     def quantity(self, value: Any, dimension: str, pointer: str) -> Any:
         try:
-            si = quantity_to_si(value, dimension)
-            _, unit = _split(value)
-            conversion = Conversion(1.0) if unit is None else unit_to_si(unit, dimension)
+            si, conversion, has_unit = _convert(value, dimension)
         except UnitError as err:
             self.error(pointer, err)
             return value
-        if unit is None and self.strict:
+        if not has_unit and self.strict:
             self.issues.append(
                 UnitIssue(
                     "bare_number",
@@ -292,7 +291,7 @@ class _Converter:
             return self.expression(value, dimension, pointer)
         if "oneOf" in node:
             for branch in node["oneOf"]:
-                if _validator().evolve(schema=branch).is_valid(value):
+                if case_validator().evolve(schema=branch).is_valid(value):
                     return self.walk(value, branch, pointer, dimension)
             # The case is not schema-valid here. Never skip a value silently: schema
             # validation reports the details, and conversion fails.
@@ -307,7 +306,7 @@ class _Converter:
             out = {}
             for key, item in value.items():
                 child = properties.get(key, extra if isinstance(extra, dict) else None)
-                path = f"{pointer}/{_escape(key)}"
+                path = f"{pointer}/{escape(key)}"
                 out[key] = item if child is None else self.walk(item, child, path, None)
             return out
         if isinstance(value, list) and isinstance(node.get("items"), dict):
@@ -329,7 +328,7 @@ class _Converter:
 
         out: dict[str, Any] = {}
         for name, properties in case.get("materials", {}).items():
-            pointer = f"/materials/{_escape(name)}"
+            pointer = f"/materials/{escape(name)}"
             if name not in dimensions:
                 self.error(
                     pointer,
@@ -339,7 +338,7 @@ class _Converter:
                 continue
             converted = {}
             for prop, value in properties.items():
-                path = f"{pointer}/{_escape(prop)}"
+                path = f"{pointer}/{escape(prop)}"
                 if prop not in dimensions[name]:
                     known = sorted(dimensions[name])
                     close = tuple(difflib.get_close_matches(prop, known, n=3))
@@ -362,10 +361,6 @@ class _Converter:
         return out
 
 
-def _escape(key: str) -> str:
-    return key.replace("~", "~0").replace("/", "~1")
-
-
 def case_to_si(case: dict[str, Any], *, strict: bool = False) -> SIResult:
     """Convert every quantity in a schema-valid case to SI.
 
@@ -378,9 +373,10 @@ def case_to_si(case: dict[str, Any], *, strict: bool = False) -> SIResult:
     """
     schema = load_schema()
     converter = _Converter(strict, schema)
+    case = copy.deepcopy(case)  # the result shares nothing with the input
     without_materials = {k: v for k, v in case.items() if k != "materials"}
-    data = converter.walk(copy.deepcopy(without_materials), schema, "", None)
+    data = converter.walk(without_materials, schema, "", None)
     if "materials" in case:
-        data["materials"] = converter.materials(copy.deepcopy(case))
+        data["materials"] = converter.materials(case)
         data = {key: data[key] for key in case}  # keep the original key order
     return SIResult(data, converter.issues, converter.conversions)

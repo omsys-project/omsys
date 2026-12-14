@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Refines: [0023](0023-materials.md), [0046](0046-schema-v0-1-part-1.md), [0063](0063-parameters-and-placeholders.md)
+- Refined by: [0065](0065-trusted-input-files-and-whole-run-limits.md)
 
 ## Context
 

@@ -104,7 +104,7 @@ class MeshFile(BaseModel):
     )
     file: Annotated[StrictStr, Field(min_length=1)]
     """
-    Path to an existing mesh (Gmsh .msh, or any format meshio reads), relative to the case file. Its physical groups become named regions.
+    Path to an existing mesh in a format Gmsh reads, normally .msh, relative to the case file. Gmsh opens it, so a Gmsh script in it runs. Its physical groups become named regions.
     """
 
 

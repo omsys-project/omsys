@@ -16,15 +16,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from omsys.model.errors import Issue
+from omsys.model.pointers import escape
 
 PLACEHOLDER = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 """A whole placeholder; anything else holding ``${`` is refused."""
 
 PARAMETERS_KEY = "parameters"
-
-
-def _escape(key: str) -> str:
-    return key.replace("~", "~0").replace("/", "~1")
 
 
 @dataclass
@@ -41,12 +38,11 @@ class Substitution:
 def substitute(case: dict[str, Any]) -> Substitution:
     """Replace every placeholder in a case that passed the schema as written."""
     parameters: dict[str, Any] = case.get(PARAMETERS_KEY) or {}
-    resolved = {k: copy.deepcopy(v) for k, v in case.items() if k != PARAMETERS_KEY}
-    result = Substitution(resolved)
+    result = Substitution(None)
 
     def walk(node: Any, pointer: str) -> Any:
         if isinstance(node, dict):
-            return {k: walk(v, f"{pointer}/{_escape(k)}") for k, v in node.items()}
+            return {k: walk(v, f"{pointer}/{escape(k)}") for k, v in node.items()}
         if isinstance(node, list):
             return [walk(v, f"{pointer}/{i}") for i, v in enumerate(node)]
         if not isinstance(node, str) or "${" not in node:
@@ -82,12 +78,13 @@ def substitute(case: dict[str, Any]) -> Substitution:
         result.used[pointer] = name
         return copy.deepcopy(parameters[name])
 
-    result.data = {k: walk(v, f"/{_escape(k)}") for k, v in resolved.items()}
+    # walk builds new mappings and lists, so the result shares nothing with ``case``.
+    result.data = {k: walk(v, f"/{escape(k)}") for k, v in case.items() if k != PARAMETERS_KEY}
     for name in sorted(set(parameters) - set(result.used.values())):
         result.issues.append(
             Issue(
                 "parameter.unused",
-                f"/{PARAMETERS_KEY}/{_escape(name)}",
+                f"/{PARAMETERS_KEY}/{escape(name)}",
                 f"parameter {name!r} is not used",
                 severity="warning",
                 fix="remove it, or use it as `${" + name + "}`",
@@ -115,6 +112,6 @@ def misplaced(used: dict[str, str], quantities: set[str]) -> list[Issue]:
 def from_parameter(issue: Issue, used: dict[str, str]) -> Issue:
     """Name the parameter behind a value an issue points at, since the file shows ``${name}``."""
     name = used.get(issue.pointer)
-    if name is None or "parameter" in issue.message:
+    if name is None or issue.code.startswith("parameter."):  # those name it already
         return issue
     return dataclasses.replace(issue, message=f"{issue.message} (from parameter {name!r})")

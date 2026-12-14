@@ -51,10 +51,10 @@ def run(
 ) -> RunResult:
     case = tmp_path / "case.yaml"
     case.write_text(text, encoding="utf-8")
+    kwargs.setdefault("mesher", MESHER)
     return run_case(
         case,
         tmp_path / name,
-        mesher=MESHER,
         backend=Component(f"fake_backend:{backend}", ENVIRONMENT),
         **kwargs,
     )
@@ -390,3 +390,13 @@ def test_a_backend_issue_about_a_material_file_points_at_its_ref(tmp_path: Path)
     (issue,) = [i for i in record["issues"] if i["code"] == "backend.not_well_posed"]
     assert issue["pointer"] == "/materials/steel/$ref"
     assert "(at /conductivity in the material file steel.yaml)" in issue["message"]
+
+
+def test_home_folder_is_written_as_a_whole_segment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from omsys.model.errors import Issue
+    from omsys.pipeline.internal.run import _relative
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/ann")))
+    issue = Issue("run.unexpected_error", "", "in /home/ann/x and /home/anna/y and /home/ann")
+    message = _relative(issue, Path("/runs/r"), Path("/cases")).message
+    assert message == "in ~/x and /home/anna/y and ~"

@@ -165,6 +165,16 @@ def test_unregistered_code_is_refused() -> None:
         Issue("schema.not_a_code", "", "x")
 
 
+def test_unregistered_code_with_its_severity_is_accepted() -> None:
+    # A backend's own codes are registered in its environment, not in omsys's process.
+    issue = Issue("thirdparty.some_problem", "", "x", severity="warning")
+    assert issue.severity == "warning"
+    with pytest.raises(ValueError, match=r"area\.name"):
+        Issue("NotDotted", "", "x", severity="error")
+    with pytest.raises(ValueError, match="severity"):
+        Issue("thirdparty.some_problem", "", "x", severity="fatal")  # type: ignore[arg-type]
+
+
 def test_register_checks_codes() -> None:
     with pytest.raises(ValueError, match=r"area\.name"):
         register(ErrorCode("NotDotted", "error", "x", "y"))

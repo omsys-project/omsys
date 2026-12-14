@@ -22,6 +22,7 @@ import yaml
 
 from omsys.model.case_text import parse_case_text
 from omsys.model.errors import Issue
+from omsys.model.pointers import escape
 
 REF = "$ref"
 
@@ -50,13 +51,9 @@ class Resolved:
     files: list[MaterialFile] = field(default_factory=list)
 
 
-def _escape(key: str) -> str:
-    return key.replace("~", "~0").replace("/", "~1")
-
-
 def _placeholders(node: Any, pointer: str = "") -> list[str]:
     if isinstance(node, dict):
-        return [p for k, v in node.items() for p in _placeholders(v, f"{pointer}/{_escape(k)}")]
+        return [p for k, v in node.items() for p in _placeholders(v, f"{pointer}/{escape(k)}")]
     if isinstance(node, list):
         return [p for i, v in enumerate(node) for p in _placeholders(v, f"{pointer}/{i}")]
     return [pointer] if isinstance(node, str) and "${" in node else []
@@ -74,7 +71,7 @@ def read_material_files(case: dict[str, Any], directory: Path | None) -> Resolve
     for name, entry in materials.items():
         if not (isinstance(entry, dict) and REF in entry):
             continue
-        pointer = f"/materials/{_escape(name)}/{REF}"
+        pointer = f"/materials/{escape(name)}/{REF}"
         written = str(entry[REF])
         content = _read(name, pointer, written, directory, result)
         if content is not None:
@@ -140,7 +137,7 @@ def _read(
             "write the material's properties as `name: quantity` lines",
         )
         return None
-    if isinstance(data, dict) and REF in data:
+    if REF in data:
         problem(
             "material.invalid_file",
             f"the material file {written} refers to another file; a material file holds "
@@ -149,10 +146,10 @@ def _read(
         )
         return None
     # The properties themselves are checked with the case, as an inline material is.
-    if _placeholders(data):
+    if placeholders := _placeholders(data):
         problem(
             "material.invalid_file",
-            f"the material file {written} holds a placeholder at {_placeholders(data)[0]}; "
+            f"the material file {written} holds a placeholder at {placeholders[0]}; "
             "a material file holds no placeholders",
             "write the value out, or give the material inline in the case to use a parameter",
         )
@@ -164,7 +161,7 @@ def _read(
 def from_file(issue: Issue, files: list[MaterialFile]) -> Issue:
     """Point an issue about a property read from a file at the case's ``$ref``."""
     for file in files:
-        prefix = f"/materials/{_escape(file.name)}"
+        prefix = f"/materials/{escape(file.name)}"
         if issue.pointer == prefix or issue.pointer.startswith(prefix + "/"):
             inner = issue.pointer[len(prefix) :]
             where = f"at {inner} in" if inner else "in"

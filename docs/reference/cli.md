@@ -3,10 +3,12 @@
 Every command prints text for people. With `--json`, it prints one JSON document following the output schema `omsys-output/v1` instead, which `omsys schema output` returns ([ADR 0060](../adr/0060-cli-commands.md)).
 
 ```text
-omsys check CASE [--backend NAME] [--strict]   validate a case; with --backend, check it against that backend and the limits
-omsys run CASE [--backend NAME] [--output DIR]  run a case into a new run directory
+omsys check CASE [--backend NAME [--wall-time TIME]] [--strict]
+                                               validate a case; with --backend, check it against that backend and the limits
+omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME]
+                                               run a case into a new run directory
 omsys report DIR                               write a run's report again from its run.json
-omsys verify BENCHMARK [--backend NAME] [--output DIR]
+omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a verification benchmark and judge its rules
 omsys schema [case|run|output|benchmark]       print a published schema
 omsys catalog [NAME]                           list the physics catalog, or show one entry
@@ -21,15 +23,27 @@ omsys mcp                                      serve these commands as MCP tools
 omsys check case.yaml --backend fenicsx
 omsys run case.yaml
 omsys run case.yaml --json
+omsys run case.yaml --wall-time "10 min"
 ```
 
-`omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another. The [run directory](run-record.md) holds `run.json` and the report.
+`omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report.
+
+`--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify`, it bounds the run of each refinement level.
 
 `omsys verify` runs a [verification benchmark](verification.md) once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.
 
 `check` never meshes or solves. It reads the case's [material files](materials.md) from beside the case file. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 
 When `--backend` is left out and only one backend is installed, that backend is used. When several are installed, name one.
+
+## Trusted input
+
+A case file never runs commands, but the files it names are opened by the tools that read them ([ADR 0065](../adr/0065-trusted-input-files-and-whole-run-limits.md)):
+
+- a `.geo` geometry, or a `mesh.file`, is opened by Gmsh, which runs any Gmsh script in it, including its `SystemCall` commands, with your rights;
+- a [material file](materials.md) may be anywhere you can read, and its values are written to the run record.
+
+Run only cases whose Gmsh files you trust, or run omsys inside a container.
 
 ## JSON output
 

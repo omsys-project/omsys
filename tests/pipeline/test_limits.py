@@ -4,12 +4,13 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
-from fake_backend import FakeBackend
-from test_interfaces import si_case, square_mesh
+from test_run_record import CASE, ENVIRONMENT, run
 
+import omsys.pipeline.internal.run as run_module
 from omsys.pipeline.interfaces import Resources
 from omsys.pipeline.internal.limits import (
     DEFAULT_WALL_TIME,
@@ -22,7 +23,7 @@ from omsys.pipeline.internal.limits import (
     load_limits,
     parse_limits,
 )
-from omsys.pipeline.internal.steps import run_backend
+from omsys.pipeline.internal.run import Component
 
 LIMITS = Limits(ranks=2, wall_time=600.0, disk=None, jobs=1)
 
@@ -59,6 +60,20 @@ def test_plain_numbers_are_seconds_and_bytes() -> None:
     assert parse_limits({"wall_time": 90, "disk": 1000}) == Limits.defaults().__class__(
         ranks=Limits.defaults().ranks, wall_time=90.0, disk=1000, jobs=1
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "size"),
+    [("1 kB", 1000), ("1 KiB", 1024), ("2 MiB", 2 * 1024**2), ("1.5 GB", 1_500_000_000)],
+)
+def test_sizes_take_si_and_iec_units(text: str, size: int) -> None:
+    assert parse_limits({"disk": text}).disk == size
+
+
+@pytest.mark.parametrize("text", ["1 kiB", "1 KB", "1 kb", "-1 MB"])
+def test_other_size_spellings_are_refused(text: str) -> None:
+    with pytest.raises(ConfigError):
+        parse_limits({"disk": text})
 
 
 def test_config_path_follows_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,46 +131,52 @@ def test_over_limit_resources() -> None:
 
 
 def test_over_limit_run_is_rejected_before_anything_runs(tmp_path: Path) -> None:
-    case = si_case(change=lambda d: d.update(resources={"ranks": 4}))
-    backend = FakeBackend(manifest=FakeBackend().manifest.model_copy(update={"parallel": True}))
-    run = run_backend(
-        backend,
-        case,
-        square_mesh(tmp_path),
-        tmp_path / "native",
-        limits=LIMITS,
-        jobs_directory=tmp_path / "jobs",
-    )
-    assert [i.code for i in run.issues] == ["limits.ranks_exceeded"]
-    assert run.native is None
-    assert not (tmp_path / "native").exists()
+    text = CASE + "resources: {ranks: 4}\n"
+    result = run(tmp_path, text=text, limits=LIMITS, jobs_directory=tmp_path / "jobs")
+    assert result.record["status"] == "refused"
+    assert "limits.ranks_exceeded" in [i.code for i in result.issues]
+    assert not (result.directory / "mesh").exists()
+    assert not (result.directory / "native").exists()
 
 
 def test_run_within_limits(tmp_path: Path) -> None:
-    run = run_backend(
-        FakeBackend(),
-        si_case(),
-        square_mesh(tmp_path),
-        tmp_path / "native",
-        limits=LIMITS,
-        jobs_directory=tmp_path / "jobs",
-    )
-    assert run.ok, run.issues
+    result = run(tmp_path, limits=LIMITS, jobs_directory=tmp_path / "jobs")
+    assert result.ok, result.issues
     assert list((tmp_path / "jobs").glob("job-*.lock")) == []  # the slot was released
 
 
 def test_disk_limit_stops_the_run(tmp_path: Path) -> None:
     limits = Limits(ranks=1, wall_time=600.0, disk=10, jobs=1)
-    run = run_backend(
-        FakeBackend(),
-        si_case(),
-        square_mesh(tmp_path),
-        tmp_path / "native",
+    result = run(tmp_path, limits=limits, jobs_directory=tmp_path / "jobs")
+    assert result.record["status"] == "failed"
+    assert [i.code for i in result.issues] == ["limits.disk_exceeded"]
+    assert not (result.directory / "native").exists()  # stopped at the first step
+
+
+def test_disk_limit_stops_the_engine_while_it_runs(tmp_path: Path) -> None:
+    limits = Limits(ranks=1, wall_time=600.0, disk=1_000_000, jobs=1)
+    start = time.monotonic()
+    result = run(tmp_path, "FillingBackend", limits=limits, jobs_directory=tmp_path / "jobs")
+    assert time.monotonic() - start < 30  # not the engine's 60 s
+    assert [i.code for i in result.issues] == ["limits.disk_exceeded"]
+    assert result.record["status"] == "failed"
+    stopped = [s for s in result.record["steps"] if s["step"] == "backend.run"]
+    assert [s["exit_code"] for s in stopped] == [None]
+
+
+def test_wall_time_bounds_meshing_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_module, "RUN_GRACE", 0.5)
+    limits = Limits(ranks=1, wall_time=1.0, disk=None, jobs=1)
+    start = time.monotonic()
+    result = run(
+        tmp_path,
         limits=limits,
         jobs_directory=tmp_path / "jobs",
+        mesher=Component("fake_backend:SlowMesher", ENVIRONMENT),
     )
-    assert [i.code for i in run.issues] == ["limits.disk_exceeded"]
-    assert run.outcome is None  # stopped after translate wrote its files
+    assert time.monotonic() - start < 30  # not the mesher's 60 s
+    assert [i.code for i in result.issues] == ["runner.timeout"]
+    assert result.record["status"] == "failed"
 
 
 def test_job_slots(tmp_path: Path) -> None:
@@ -171,16 +192,10 @@ def test_job_slots(tmp_path: Path) -> None:
 
 def test_too_many_jobs_run_is_rejected(tmp_path: Path) -> None:
     with job_slot(LIMITS, tmp_path / "jobs"):
-        run = run_backend(
-            FakeBackend(),
-            si_case(),
-            square_mesh(tmp_path),
-            tmp_path / "native",
-            limits=LIMITS,
-            jobs_directory=tmp_path / "jobs",
-        )
-    assert [i.code for i in run.issues] == ["limits.too_many_jobs"]
-    assert run.native is None
+        result = run(tmp_path, limits=LIMITS, jobs_directory=tmp_path / "jobs")
+    assert [i.code for i in result.issues] == ["limits.too_many_jobs"]
+    assert result.record["status"] == "refused"
+    assert not (result.directory / "mesh").exists()
 
 
 def test_slot_of_a_dead_job_is_freed(tmp_path: Path) -> None:

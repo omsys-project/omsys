@@ -11,7 +11,6 @@ from pathlib import Path
 from omsys.model.errors import Issue
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
-    Analysis,
     Backend,
     Diagnostics,
     Manifest,
@@ -22,19 +21,7 @@ from omsys.pipeline.interfaces import (
     RunOutcome,
     SICase,
 )
-from omsys.pipeline.internal.limits import (
-    Limits,
-    TooManyJobs,
-    check_disk,
-    check_resources,
-    job_slot,
-)
-
-
-def analysis_of(case: SICase) -> Analysis:
-    """Return whether the case asks for a steady or a transient run (ADR 0055)."""
-    solver = case.case.solver
-    return "transient" if solver is not None and solver.time is not None else "steady"
+from omsys.pipeline.internal.limits import Limits, check_disk, check_resources
 
 
 def resources_of(case: SICase) -> Resources:
@@ -59,7 +46,7 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
             )
         ]
     issues: list[Issue] = []
-    analysis = analysis_of(case)
+    analysis = case.analysis
     for name, block in case.case.physics.items():
         physics = block.root
         pointer = f"/physics/{name}"
@@ -157,39 +144,6 @@ class BackendRun:
         return not any(issue.severity == "error" for issue in self.issues)
 
 
-def run_backend(
-    backend: Backend,
-    case: SICase,
-    mesh: Mesh,
-    directory: Path,
-    *,
-    limits: Limits | None = None,
-    requested_wall_time: float | None = None,
-    jobs_directory: Path | None = None,
-) -> BackendRun:
-    """Run the six backend steps in order, stopping at the first that fails.
-
-    With ``limits``, the run is refused before anything runs if it asks for more
-    than the limits allow, holds a job slot while it runs, and is stopped when it
-    writes more than the disk limit (ADR 0028, ADR 0053).
-    """
-    checked = preflight(backend, case, limits=limits, requested_wall_time=requested_wall_time)
-    run = BackendRun(issues=list(checked.issues))
-    if not checked.ok:
-        return run
-    run.issues += check_mesh(checked.manifest, mesh)
-    if not run.ok_so_far:
-        return run
-    if limits is None:
-        return execute(backend, checked, case, mesh, directory, None, run)
-    try:
-        with job_slot(limits, jobs_directory):
-            return execute(backend, checked, case, mesh, directory, limits, run)
-    except TooManyJobs as err:
-        run.issues.append(err.issue)
-        return run
-
-
 @dataclass
 class Preflight:
     """The checks made before anything runs: the manifest, the resources granted, issues."""
@@ -237,29 +191,20 @@ def execute(
     directory: Path,
     limits: Limits | None,
     run: BackendRun,
+    *,
+    disk_root: Path | None = None,
 ) -> BackendRun:
     """Run ``translate``, ``run``, ``collect`` and ``diagnostics`` after the checks passed.
 
-    The caller holds the job slot when ``limits`` are given.
+    With ``limits``, what was written under ``disk_root`` (by default ``directory``) is
+    checked against the disk limit after each step that writes. The caller holds the
+    job slot (ADR 0053).
     """
-    return _execute(
-        backend, checked.manifest, case, mesh, directory, checked.resources, limits, run
-    )
+    manifest, resources = checked.manifest, checked.resources
 
-
-def _execute(
-    backend: Backend,
-    manifest: Manifest,
-    case: SICase,
-    mesh: Mesh,
-    directory: Path,
-    resources: Resources,
-    limits: Limits | None,
-    run: BackendRun,
-) -> BackendRun:
     def over_disk() -> bool:
         if limits is not None:
-            run.issues += check_disk(directory, limits)
+            run.issues += check_disk(disk_root or directory, limits)
         return any(issue.severity == "error" for issue in run.issues)
 
     run.native = backend.translate(case, mesh, directory)
