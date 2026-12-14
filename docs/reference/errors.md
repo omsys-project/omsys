@@ -49,6 +49,8 @@ returns this list.
 | `limits.ranks_exceeded` | error | The case asks for more MPI ranks than the user's limits allow. | Lower `resources.ranks`, or raise `ranks` under [limits] in the configuration. |
 | `limits.too_many_jobs` | error | As many runs as the user's limit allows are already going. | Wait for a run to finish, or raise `jobs` under [limits] in the configuration. |
 | `limits.wall_time_exceeded` | error | The wall time asked for is above the user's limit. | Ask for less, or raise `wall_time` under [limits] in the configuration. |
+| `material.file_not_found` | error | A material's `$ref` names a file that does not exist or cannot be read. | Give the path of a material file, relative to the case file. |
+| `material.invalid_file` | error | A material file is not valid YAML or JSON, is not a map of properties, or holds a `$ref` or placeholder of its own. Its properties are checked as an inline material's are, and those issues point at the case's `$ref`. | Fix the material file at the place the message names. |
 | `material.missing_property` | error | A material lacks a property its physics needs. | Add the property named in `expected` to the material. |
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |

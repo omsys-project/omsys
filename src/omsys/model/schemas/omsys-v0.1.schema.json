@@ -32,10 +32,12 @@
       "additionalProperties": { "$ref": "#/$defs/region" }
     },
     "materials": {
-      "description": "Materials by name. Assigned to regions by the physics section.",
+      "description": "Materials by name, each inline or read from a material file. Assigned to regions by the physics section.",
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/name" },
-      "additionalProperties": { "$ref": "#/$defs/material" }
+      "additionalProperties": {
+        "oneOf": [{ "$ref": "#/$defs/material" }, { "$ref": "#/$defs/material_file" }]
+      }
     },
     "physics": {
       "description": "Physics from the catalog, by a name of your choice. Exactly one in omsys/v0.1; several come with coupling.",
@@ -306,6 +308,20 @@
       "minProperties": 1,
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/quantity" }
+    },
+    "material_file": {
+      "title": "MaterialFile",
+      "description": "A material read from a file (ADR 0023, ADR 0064): the file holds the material's properties, as a material written inline does, and nothing else. It is read when the case is checked, replacing this object.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["$ref"],
+      "properties": {
+        "$ref": {
+          "description": "Local path to a .yaml, .yml or .json material file, relative to the case file. Never a URL; no `#` fragment.",
+          "type": "string",
+          "pattern": "^(?![A-Za-z][A-Za-z0-9+.-]*:)[^#]+\\.(yaml|yml|json)$"
+        }
+      }
     },
     "expression": {
       "title": "Expression",

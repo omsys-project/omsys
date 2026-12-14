@@ -11,6 +11,7 @@ import pytest
 from omsys.model import dimensions as dimensions_module
 from omsys.model.case_text import parse_case_text
 from omsys.model.dimensions import DIMENSIONS, Dimension
+from omsys.model.material_files import read_material_files
 from omsys.model.parameters import substitute
 from omsys.model.units import (
     Conversion,
@@ -208,6 +209,7 @@ def has_unit_key(node: Any) -> bool:
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
 def test_every_valid_example_converts(path: Path) -> None:
     case = substitute(parse_case_text(path.read_text("utf-8"))).data  # placeholders resolved
+    case = read_material_files(case, path.parent).data  # material files read
     original = copy.deepcopy(case)
     result = case_to_si(case)
     assert result.ok, result.issues

@@ -340,3 +340,18 @@ def test_the_directory_must_be_new(tmp_path: Path) -> None:
     (tmp_path / "runs" / "old").write_text("", encoding="utf-8")
     with pytest.raises(RunDirectoryNotEmpty):
         verify_benchmark(benchmark(tmp_path), tmp_path / "runs", mesher=MESHER, backend=BACKEND)
+
+
+def test_a_material_file_resolves_against_the_case(tmp_path: Path) -> None:
+    (tmp_path / "unit.yaml").write_text("conductivity: 1\n", encoding="utf-8")
+    path = benchmark(tmp_path)
+    case = (tmp_path / "case.yaml").read_text("utf-8")
+    inline = "materials: {unit: {conductivity: 1}}"
+    assert inline in case
+    case = case.replace(inline, "materials: {unit: {$ref: unit.yaml}}")
+    (tmp_path / "case.yaml").write_text(case, encoding="utf-8")
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=BACKEND)
+    assert done.result is not None
+    assert [level["status"] for level in done.result["levels"]] == ["succeeded"] * 2
+    record = json.loads((tmp_path / "runs" / "level-1" / "run.json").read_text("utf-8"))
+    assert [f["file"] for f in record["case"]["inputs"]] == ["unit.yaml"]

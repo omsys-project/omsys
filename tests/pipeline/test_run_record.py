@@ -1,5 +1,6 @@
 """Tests for a whole run and its record, run.json (ADR 0014, ADR 0058)."""
 
+import hashlib
 import json
 from importlib.resources import files
 from pathlib import Path
@@ -346,3 +347,46 @@ def test_relative_paths_are_made_absolute(tmp_path: Path, monkeypatch: pytest.Mo
     )
     assert result.directory == tmp_path / "runs" / "one"
     assert written(result)["status"] == "succeeded"
+
+
+def test_material_files_are_read_and_hashed(tmp_path: Path) -> None:
+    (tmp_path / "lib").mkdir()
+    material = b"conductivity: 45 W/(m*K)\n"
+    (tmp_path / "lib" / "steel.yaml").write_bytes(material)
+    text = CASE.replace(
+        "materials: {steel: {conductivity: 45 W/(m*K)}}",
+        "materials: {steel: {$ref: lib/steel.yaml}}",
+    )
+    record = written(run(tmp_path, text=text))
+    assert record["status"] == "succeeded"
+    (entry,) = record["case"]["inputs"]
+    assert entry == {
+        "pointer": "/materials/steel/$ref",
+        "file": "lib/steel.yaml",
+        "sha256": hashlib.sha256(material).hexdigest(),
+    }
+    inline = written(run(tmp_path, name="inline"))
+    assert record["case"]["hash"] == inline["case"]["hash"]  # the material, not where it is
+
+
+def test_a_missing_material_file_stops_the_run(tmp_path: Path) -> None:
+    text = CASE.replace(
+        "materials: {steel: {conductivity: 45 W/(m*K)}}",
+        "materials: {steel: {$ref: lib/steel.yaml}}",
+    )
+    record = written(run(tmp_path, text=text))
+    assert record["status"] == "invalid"
+    assert [(i["code"], i["pointer"]) for i in record["issues"]] == [
+        ("material.file_not_found", "/materials/steel/$ref")
+    ]
+
+
+def test_a_backend_issue_about_a_material_file_points_at_its_ref(tmp_path: Path) -> None:
+    (tmp_path / "steel.yaml").write_text("conductivity: 45 W/(m*K)\n", encoding="utf-8")
+    text = CASE.replace(
+        "materials: {steel: {conductivity: 45 W/(m*K)}}", "materials: {steel: {$ref: steel.yaml}}"
+    )
+    record = written(run(tmp_path, backend="MaterialRefusingBackend", text=text))
+    (issue,) = [i for i in record["issues"] if i["code"] == "backend.not_well_posed"]
+    assert issue["pointer"] == "/materials/steel/$ref"
+    assert "(at /conductivity in the material file steel.yaml)" in issue["message"]

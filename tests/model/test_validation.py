@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from omsys.model.case_text import parse_case_text
 from omsys.model.errors import ErrorCode, Issue, register, registered_codes
@@ -65,7 +66,7 @@ def resolve(data: Any, pointer: str) -> Any:
 
 
 def run(path: Path, strict: bool = False) -> ValidationResult:
-    return validate_case_text(path.read_text("utf-8"), strict=strict)
+    return validate_case_text(path.read_text("utf-8"), strict=strict, directory=path.parent)
 
 
 @pytest.mark.parametrize("path", FAILING, ids=lambda p: f"{p.parent.name}/{p.name}")
@@ -84,16 +85,20 @@ def test_failing_case_reports_exactly_its_issues(path: Path) -> None:
 @pytest.mark.parametrize("path", FAILING, ids=lambda p: f"{p.parent.name}/{p.name}")
 def test_every_pointer_resolves_in_the_file(path: Path) -> None:
     result = run(path)
+    try:
+        written = parse_case_text(path.read_text("utf-8"))  # the case as written
+    except yaml.YAMLError:
+        written = None
     for issue in result.issues:
         assert issue.pointer == "" or issue.pointer.startswith("/")
-        if result.data is not None and isinstance(result.data, dict):
+        if isinstance(written, dict):
             try:
-                resolve(result.data, issue.pointer)
+                resolve(written, issue.pointer)
             except (KeyError, IndexError, TypeError):
                 # An unknown or misnamed key points at the key itself; its parent must exist.
                 assert issue.code in {"schema.unknown_key", "schema.invalid_name"}, issue
                 parent = issue.pointer.rsplit("/", 1)[0]
-                resolve(result.data, parent)
+                resolve(written, parent)
 
 
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)

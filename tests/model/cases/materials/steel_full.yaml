@@ -1,0 +1,4 @@
+# More properties than a steady heat_transfer case uses: one file serves many cases.
+conductivity: 45 W/(m*K)
+density: 7850 kg/m^3
+specific_heat: 470 J/(kg*K)

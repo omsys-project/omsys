@@ -1,4 +1,4 @@
-# expect: oneOf "/materials/steel/conductivity"
+# expect: oneOf "/materials/steel"
 # reason: does not match
 # issue: schema.invalid_format "/materials/steel/conductivity"
 schema: omsys/v0.1

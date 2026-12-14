@@ -132,6 +132,22 @@ class SelectTags(BaseModel):
     """
 
 
+class MaterialFile(BaseModel):
+    """A material read from a file (ADR 0023, ADR 0064): the file holds the material's properties, as a material written inline does, and nothing else. It is read when the case is checked, replacing this object."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        regex_engine="python-re",
+    )
+    field_ref: Annotated[
+        StrictStr,
+        Field(alias="$ref", pattern="^(?![A-Za-z][A-Za-z0-9+.-]*:)[^#]+\\.(yaml|yml|json)$"),
+    ]
+    """
+    Local path to a .yaml, .yml or .json material file, relative to the case file. Never a URL; no `#` fragment.
+    """
+
+
 class Expression(BaseModel):
     """A formula in x, y, z (metres) and t (seconds), parsed by omsys and never evaluated as code (ADR 0047). Grammar: numbers, x, y, z, t, pi, the operators + - * / ^, parentheses, and the functions sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs."""
 
@@ -543,12 +559,12 @@ class CaseFile(BaseModel):
     materials: (
         dict[
             Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
-            Material,
+            Material | MaterialFile,
         ]
         | None
     ) = None
     """
-    Materials by name. Assigned to regions by the physics section.
+    Materials by name, each inline or read from a material file. Assigned to regions by the physics section.
     """
     physics: Annotated[
         dict[

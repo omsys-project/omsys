@@ -1,0 +1,2 @@
+# A material file (ADR 0064): property names and quantities, and nothing else.
+conductivity: 45 W/(m*K)

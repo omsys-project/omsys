@@ -31,7 +31,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 |---|---|
 | `status` | `invalid` (the case file did not validate), `refused` (checks before the run stopped it), `failed` (any error during the run, an interrupt included) or `succeeded` |
 | `omsys` | omsys version |
-| `case` | the case file and its SHA-256, the schema version, `hash` (the case in SI with its expressions), digests of the geometry or mesh files it names, and every value as written, a [placeholder](parameters.md) shown as its parameter's value, with its SI value or conversion |
+| `case` | the case file and its SHA-256, the schema version, `hash` (the case in SI with its expressions), digests of the geometry, mesh or [material files](materials.md) it names, and every value as written, a [placeholder](parameters.md) shown as its parameter's value, with its SI value or conversion |
 | `analysis`, `formulation`, `character` | steady or transient; each physics block's summary, equation and assumptions as the catalog stated them at the run; and its mathematical character |
 | `mesh` | mesher and version, the mesh file, its size and named regions |
 | `backend` | backend, adapter and engine versions, methods, the settings it applied (defaults it chose included) and the native case files |

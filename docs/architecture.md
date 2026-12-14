@@ -41,7 +41,7 @@ Each run writes into a new run directory: the case as given, each environment's 
 - **Physics** come from a versioned **physics catalog** of named modules (`heat_transfer`, `linear_elasticity`, `incompressible_flow`, ...). Raw weak forms are a later, opt-in capability ([0011](adr/0011-physics-catalog.md)). Each entry declares its **mathematical character** (steady/transient, linear/nonlinear, SPD, elliptic/parabolic/hyperbolic), and omsys computes the character of the whole model ([0036](adr/0036-mathematical-characterisation.md)).
 - **Units** are allowed on any quantity and converted centrally to SI with pint. Backends only see SI ([0013](adr/0013-units.md), [0049](adr/0049-unit-conversion-rules.md)).
 - **Named regions** carry boundary conditions, materials and coupling interfaces; never node or element IDs ([0014](adr/0014-neutral-formats-and-run-record.md)).
-- **Materials** inline or by `$ref`; constants, tables or expressions ([0023](adr/0023-materials.md)).
+- **Materials** inline or read from local files by `$ref`, which hold properties only ([0023](adr/0023-materials.md), [0064](adr/0064-material-files.md), [materials](reference/materials.md)); constant properties now, tables and expressions later.
 - **Geometry** from files or a few built-in shapes through Gmsh/OpenCASCADE ([0024](adr/0024-geometry.md)).
 - **Solver settings**: a common portable set plus `backend_options.<name>` passed through unchanged and flagged as not portable; a case with `solver.time` is transient ([0022](adr/0022-solver-settings.md), [0055](adr/0055-solver-section.md)).
 - **Coupling** described independently of strategy; resource hints for MPI ([0006](adr/0006-partitioned-coupling-precice.md), [0009](adr/0009-mpi-from-first-release.md)).

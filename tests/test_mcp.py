@@ -102,3 +102,25 @@ def test_failures_are_documents_with_codes(fakes: Path) -> None:
     for document in documents:
         Draft202012Validator(output_schema()).validate(document)
         assert document["ok"] is False
+
+
+def test_check_reads_material_files_beside_the_case(fakes: Path) -> None:
+    text = (fakes / "case.yaml").read_text("utf-8")
+    materials = [line for line in text.splitlines() if line.startswith("materials:")]
+    assert len(materials) == 1, text
+    (fakes / "lib").mkdir()
+    (fakes / "lib" / "steel.yaml").write_text("conductivity: 45 W/(m*K)\n", encoding="utf-8")
+    name = materials[0].split("{", 1)[1].split(":", 1)[0].strip()
+    with_file = text.replace(materials[0], f"materials: {{{name}: {{$ref: lib/steel.yaml}}}}")
+    (fakes / "with_file.yaml").write_text(with_file, encoding="utf-8")
+    (fakes / "missing_file.yaml").write_text(with_file.replace("lib/", "nowhere/"), "utf-8")
+    _, documents = session(
+        [
+            ("check", {"case": str(fakes / "with_file.yaml")}),
+            ("check", {"case": str(fakes / "missing_file.yaml")}),
+        ]
+    )
+    assert documents[0]["ok"] is True and documents[0]["result"]["valid"] is True
+    assert [(i["code"], i["pointer"]) for i in documents[1]["issues"]] == [
+        ("material.file_not_found", f"/materials/{name}/$ref")
+    ]

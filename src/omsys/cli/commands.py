@@ -198,7 +198,7 @@ def check(case_file: Path, *, backend: str | None = None, strict: bool = False) 
     text = _read_case(case_file)
     if isinstance(text, Issue):
         return Outcome(None, [text])
-    validation = validate_case_text(text, strict=strict)
+    validation = validate_case_text(text, strict=strict, directory=case_file.resolve().parent)
     result: dict[str, Any] = {
         "case": str(case_file),
         "valid": validation.ok,

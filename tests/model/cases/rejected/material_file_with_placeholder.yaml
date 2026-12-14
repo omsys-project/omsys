@@ -1,0 +1,20 @@
+# issue: material.invalid_file "/materials/steel/$ref"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.05
+materials:
+  steel: { $ref: ../materials/with_placeholder.yaml }
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 0 }

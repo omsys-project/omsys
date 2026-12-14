@@ -133,6 +133,19 @@ register(
         "A number is NaN or infinite.",
         "Give a finite number.",
     ),
+    # Material files (ADR 0064).
+    _e(
+        "material.file_not_found",
+        "A material's `$ref` names a file that does not exist or cannot be read.",
+        "Give the path of a material file, relative to the case file.",
+    ),
+    _e(
+        "material.invalid_file",
+        "A material file is not valid YAML or JSON, is not a map of properties, or holds a "
+        "`$ref` or placeholder of its own. Its properties are checked as an inline material's "
+        "are, and those issues point at the case's `$ref`.",
+        "Fix the material file at the place the message names.",
+    ),
     # Parameters and placeholders (ADR 0063).
     _e(
         "parameter.undefined",

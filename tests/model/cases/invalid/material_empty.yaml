@@ -1,4 +1,4 @@
-# expect: minProperties "/materials/steel"
+# expect: oneOf "/materials/steel"
 # issue: schema.out_of_range "/materials/steel"
 schema: omsys/v0.1
 problem:

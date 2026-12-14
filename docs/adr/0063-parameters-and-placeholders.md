@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Refines: [0025](0025-deferred-features.md), [0046](0046-schema-v0-1-part-1.md)
+- Refined by: [0064](0064-material-files.md)
 
 ## Context
 
@@ -47,7 +48,7 @@ So `size: ${h}` with `h: 0.1` hashes like `size: 0.1`: the hash identifies the p
 
 ### Scope
 
-- **Case files only:** substitution covers the case file. Whether a material file read by `$ref` can use the case's parameters is decided with material files (#62).
+- **Case files only:** substitution covers the case file. A material file read by `$ref` holds no placeholders ([0064](0064-material-files.md)).
 - **No value from outside yet:** nothing sets a parameter from the command line or the API. A sweep can write a case per value, or change `parameters` in the parsed data. Overrides come with the first feature that needs them.
 - **No escape:** a string in a case file cannot contain a literal `${`. No current string position needs one.
 

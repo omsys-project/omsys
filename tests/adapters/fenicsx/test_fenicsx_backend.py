@@ -71,7 +71,9 @@ if _MISSING:
 
 def case_from(text: str) -> SICase:
     path = VALID / text
-    result = validate_case(parse_case_text(path.read_text("utf-8") if path.is_file() else text))
+    result = validate_case(
+        parse_case_text(path.read_text("utf-8") if path.is_file() else text), directory=VALID
+    )
     assert result.ok, result.issues
     return SICase.from_validation(result, source_directory=VALID)
 

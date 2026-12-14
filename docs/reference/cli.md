@@ -27,7 +27,7 @@ omsys run case.yaml --json
 
 `omsys verify` runs a [verification benchmark](verification.md) once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.
 
-`check` never meshes or solves. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
+`check` never meshes or solves. It reads the case's [material files](materials.md) from beside the case file. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 
 When `--backend` is left out and only one backend is installed, that backend is used. When several are installed, name one.
 

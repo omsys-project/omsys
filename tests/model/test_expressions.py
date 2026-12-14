@@ -123,7 +123,7 @@ def test_variables_and_text() -> None:
 def test_every_expression_in_the_examples_parses() -> None:
     seen = 0
     for path in sorted((CASES / "valid").iterdir()):
-        result = validate_case(parse_case_text(path.read_text("utf-8")))
+        result = validate_case(parse_case_text(path.read_text("utf-8")), directory=path.parent)
         assert result.ok, (path.name, result.issues)
         expressions = [c for c in result.conversions if c.si_value is None]
         assert set(result.expressions) == {c.pointer for c in expressions}

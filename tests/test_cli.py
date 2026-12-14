@@ -60,7 +60,7 @@ def test_every_issue_fits_the_output_schema() -> None:
     cases = Path(__file__).parent / "model" / "cases"
     paths = sorted((cases / "invalid").iterdir()) + sorted((cases / "rejected").iterdir())
     for path in paths:
-        result = validate_case_text(path.read_text("utf-8"), strict=True)
+        result = validate_case_text(path.read_text("utf-8"), strict=True, directory=path.parent)
         document = output_document("check", None, result.issues)
         validator.validate(document)
         assert document["ok"] is False
@@ -311,6 +311,19 @@ def test_check_resolves_parameters(capsys: pytest.CaptureFixture[str]) -> None:
     code, document = call(capsys, "check", str(cases / "rejected" / "parameter_undefined.yaml"))
     assert code == 1
     assert codes(document) == ["parameter.undefined", "parameter.unused"]
+
+
+def test_check_reads_material_files(capsys: pytest.CaptureFixture[str]) -> None:
+    cases = Path(__file__).parent / "model" / "cases"
+    code, document = call(capsys, "check", str(cases / "valid" / "material_file.yaml"))
+    assert code == 0 and document["issues"] == []
+    values = [v for v in document["result"]["values"] if v["pointer"].startswith("/materials")]
+    assert [(v["pointer"], v["si"]) for v in values] == [("/materials/steel/conductivity", 45)]
+    code, document = call(capsys, "check", str(cases / "rejected" / "material_file_missing.yaml"))
+    assert code == 1
+    assert [(i["code"], i["pointer"]) for i in document["issues"]] == [
+        ("material.file_not_found", "/materials/steel/$ref")
+    ]
 
 
 def test_verify_command(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:

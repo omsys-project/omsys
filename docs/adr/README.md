@@ -70,3 +70,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0061](0061-mcp-server.md) | The MCP server | Accepted |
 | [0062](0062-verification-harness.md) | The verification harness | Accepted |
 | [0063](0063-parameters-and-placeholders.md) | Parameters and `${name}` placeholders | Accepted |
+| [0064](0064-material-files.md) | Material files by `$ref` | Accepted |

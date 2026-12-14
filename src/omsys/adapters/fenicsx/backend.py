@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.generated.omsys_v0_1 import Material
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     CheckReport,
@@ -351,7 +352,10 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
     physics = block.root
     base = f"/physics/{name}"
     material_name = _v(physics.material)
-    material = {_v(k): _v(v) for k, v in (case.case.materials or {})[material_name].root.items()}
+    given = (case.case.materials or {})[material_name]
+    if not isinstance(given, Material):  # material files are read before any backend runs
+        raise TypeError(f"material {material_name!r} was not read from its file (ADR 0064)")
+    material = {_v(k): _v(v) for k, v in given.root.items()}
     region = _v(physics.region)
     pointers = {"conductivity": f"/materials/{material_name}/conductivity"}
     conditions = []

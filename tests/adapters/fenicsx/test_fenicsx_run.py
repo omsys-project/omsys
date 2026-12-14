@@ -6,6 +6,7 @@ installed; in CI they must run.
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -246,6 +247,7 @@ SWEEP = {
     "transient_plate.yaml": ("succeeded", ["backend.setting_not_used"]),
     "parameters.yaml": ("succeeded", ["backend.setting_not_used"]),
     "unit_square.yaml": ("succeeded", []),
+    "material_file.yaml": ("succeeded", []),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
     "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),
     "existing_mesh.yaml": ("failed", ["mesh.file_not_found"]),
@@ -263,8 +265,10 @@ def test_sweep_covers_every_valid_case() -> None:
 
 @pytest.mark.parametrize("name", sorted(SWEEP))
 def test_valid_case_runs_or_is_refused_with_codes(name: str, tmp_path: Path) -> None:
-    case = tmp_path / name
+    case = tmp_path / "valid" / name
+    case.parent.mkdir()
     case.write_bytes((VALID / name).read_bytes())
+    shutil.copytree(VALID.parent / "materials", tmp_path / "materials")  # material files
     result = run_case(
         case,
         tmp_path / "run",
