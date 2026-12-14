@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0053](0053-limits-configuration.md) (configuration file, defaults, enforcement)
 
 ## Context
 

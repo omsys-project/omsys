@@ -33,4 +33,5 @@ nav:
           - reference/catalog/index.md
           - heat_transfer: reference/catalog/heat_transfer.md
       - Error codes: reference/errors.md
+      - Configuration: reference/configuration.md
   - Decisions: adr/README.md

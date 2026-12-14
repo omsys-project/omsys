@@ -16,12 +16,19 @@ returns this list.
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
+| `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |
+| `config.invalid_value` | error | A setting in the omsys configuration file has an invalid value. | Give a value of the kind in `expected`. |
+| `config.unknown_key` | error | The omsys configuration file has a setting omsys does not know. | Remove it, or correct its name (see `alternatives`). |
 | `file.alias_not_allowed` | error | The file uses a YAML alias (`*name`); case files may not, since aliases can expand without bound. | Write the value out in full. |
 | `file.duplicate_key` | error | A key appears twice in the same mapping; YAML would silently keep only the last. | Remove or rename one of the two keys. |
 | `file.invalid_yaml` | error | The file is not valid YAML or JSON. | Fix the syntax at the line given. |
 | `file.non_finite_number` | error | A number is NaN or infinite. | Give a finite number. |
 | `file.non_string_key` | error | A key is not text: YAML reads `on`, `yes`, `no` and numbers as booleans or numbers. | Quote the key, e.g. `'on':`, or rename it. |
 | `file.not_a_mapping` | error | The file does not hold a mapping of keys to values at the top level. | Start the file with `schema: omsys/v0.1`. |
+| `limits.disk_exceeded` | error | The run wrote more to disk than the user's limit allows, and was stopped. | Make the case smaller, or raise `disk` under [limits] in the configuration. |
+| `limits.ranks_exceeded` | error | The case asks for more MPI ranks than the user's limits allow. | Lower `resources.ranks`, or raise `ranks` under [limits] in the configuration. |
+| `limits.too_many_jobs` | error | As many runs as the user's limit allows are already going. | Wait for a run to finish, or raise `jobs` under [limits] in the configuration. |
+| `limits.wall_time_exceeded` | error | The wall time asked for is above the user's limit. | Ask for less, or raise `wall_time` under [limits] in the configuration. |
 | `material.missing_property` | error | A material lacks a property its physics needs. | Add the property named in `expected` to the material. |
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
