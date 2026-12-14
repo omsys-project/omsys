@@ -398,3 +398,9 @@ def test_mcp_without_the_mcp_package(
     captured = capsys.readouterr()
     assert captured.out == ""  # stdout belongs to the MCP client
     assert "error: cli.mcp_unavailable" in captured.err
+
+
+def test_fenicsx_environment_gets_its_mpi_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MPIR_CVAR_CH4_NETMOD", raising=False)
+    fenicsx = components.backends()["fenicsx"]
+    assert fenicsx.environment.variables == {"MPIR_CVAR_CH4_NETMOD": "ofi"}

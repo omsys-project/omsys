@@ -12,6 +12,8 @@ pixi install -e fenicsx
 
 `OMSYS_FENICSX_PYTHON` names another Python with dolfinx 0.10 to use instead.
 
+MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-forge's MPICH would otherwise pick UCX, which fails to start on some machines. Set the variable yourself to choose another layer.
+
 ## What it supports
 
 | | |
