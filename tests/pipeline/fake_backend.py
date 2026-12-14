@@ -227,3 +227,16 @@ class MissingFileMesher(FakeMesher):
         path = case.resolve("part.step")
         issue = Issue("mesh.file_not_found", "/geometry/file", f"no geometry file {path}")
         return MeshOutcome(mesh=None, issues=[issue])
+
+
+class MaterialRefusingBackend(FakeBackend):
+    """Refuses the conductivity of the first material, as a backend's own check may."""
+
+    def validate(self, case: SICase) -> CheckReport:
+        from omsys.model.errors import Issue
+
+        name = sorted(case.case.materials or {})[0]
+        pointer = f"/materials/{name}/conductivity"
+        return CheckReport(
+            issues=[Issue("backend.not_well_posed", pointer, "not this conductivity")]
+        )

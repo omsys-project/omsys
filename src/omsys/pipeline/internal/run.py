@@ -37,6 +37,7 @@ from omsys import __version__
 from omsys.model.catalog import catalog_entries
 from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, Mesh, SICase
 from omsys.pipeline.internal.environments import (
@@ -253,7 +254,11 @@ class _Record:
         return not any(issue.severity == "error" for issue in self.issues)
 
     def add(self, issues: list[Issue]) -> None:
-        self.issues += [_relative(i, self.directory, self.case_directory) for i in issues]
+        # A later issue about a property read from a material file points at its `$ref`.
+        files = self.validation.material_files if self.validation else []
+        self.issues += [
+            _relative(from_file(i, files), self.directory, self.case_directory) for i in issues
+        ]
 
     def fail(self, issue: Issue) -> None:
         """Record an error that stopped the run."""

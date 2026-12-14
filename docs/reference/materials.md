@@ -35,6 +35,7 @@ The file holds what an inline material holds, and nothing else:
 
 - **No `$ref` of its own:** a file never refers to another file, so there are no chains or loops.
 - **No placeholders:** the case's parameters do not reach material files, so one file always means one material. A material that varies with the case is written inline.
+- **Extra properties are fine:** a file may hold properties the case's physics does not use, such as `density` for a steady case, so one file can serve many cases.
 
 The file is read when the case is checked, after its placeholders are replaced. Everything after that sees the material in place:
 
@@ -51,7 +52,9 @@ The file is read when the case is checked, after its placeholders are replaced. 
 
 Issues about the file's properties keep their usual codes, such as `units.wrong_dimension`. They point at the case's `$ref` and name the property and the file:
 
-```text
-units.wrong_dimension at /materials/steel/$ref: 'kg' is not a unit of thermal conductivity
-(expected e.g. 'W/(m*K)') (at /conductivity in the material file lib/steel.yaml)
+```console
+$ omsys check material_file_wrong_dimension.yaml
+error: units.wrong_dimension /materials/steel/$ref: 'kg' is not a unit of thermal conductivity (expected e.g. 'W/(m*K)') (at /conductivity in the material file ../materials/wrong_dimension.yaml)
 ```
+
+Issues that a backend raises later about such a property point at the `$ref` in the same way.

@@ -379,3 +379,14 @@ def test_a_missing_material_file_stops_the_run(tmp_path: Path) -> None:
     assert [(i["code"], i["pointer"]) for i in record["issues"]] == [
         ("material.file_not_found", "/materials/steel/$ref")
     ]
+
+
+def test_a_backend_issue_about_a_material_file_points_at_its_ref(tmp_path: Path) -> None:
+    (tmp_path / "steel.yaml").write_text("conductivity: 45 W/(m*K)\n", encoding="utf-8")
+    text = CASE.replace(
+        "materials: {steel: {conductivity: 45 W/(m*K)}}", "materials: {steel: {$ref: steel.yaml}}"
+    )
+    record = written(run(tmp_path, backend="MaterialRefusingBackend", text=text))
+    (issue,) = [i for i in record["issues"] if i["code"] == "backend.not_well_posed"]
+    assert issue["pointer"] == "/materials/steel/$ref"
+    assert "(at /conductivity in the material file steel.yaml)" in issue["message"]

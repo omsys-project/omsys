@@ -35,6 +35,7 @@ density: 7850 kg/m^3
 
 - **No `$ref` of its own.** A file that refers on, to another file or to itself, is refused with `material.invalid_file`. This rules out chains and cycles without tracking them.
 - **No placeholders.** The case's parameters do not reach material files. This settles [0063](0063-parameters-and-placeholders.md)'s open scope bullet. A material file is a reusable record of one material, and the same file must mean the same material in every case. A material that varies with the case is written inline, where placeholders work. A placeholder in a material file gives `material.invalid_file`.
+- **Extra properties are allowed**, as in an inline material: a file can hold `density` for a steady case that does not use it, so one file serves many cases.
 - **Syntax:** YAML or JSON, read as case files are. Invalid syntax or a value that is not a map gives `material.invalid_file`.
 
 ### Reading
@@ -67,7 +68,7 @@ The loader runs inside validation, between substitution and the second schema pa
 Everything after validation sees the material in place, as for parameters:
 
 - the SI case, the backends and the case hash: a case with a material file hashes like its inline twin;
-- the values in `check` and `run.json`, whose pointers are into the resolved case (`/materials/steel/conductivity`).
+- the values in `check` and `run.json`, whose pointers are into the resolved case (`/materials/steel/conductivity`), and whose `as_written` is the value in the material file.
 
 `ValidationResult.material_files` lists each file read: the material, the pointer of its `$ref`, the path as written, and the SHA-256 of the bytes read. The run record adds each one to `case.inputs` beside the geometry and mesh files, with that digest. The case is reproducible from the run directory together with these inputs.
 
@@ -76,6 +77,8 @@ Everything after validation sees the material in place, as for parameters:
 - The generated `Materials` type becomes `Material | MaterialFile`. A backend that reads a material narrows it to `Material`. A `MaterialFile` never reaches a backend, since validation reads every file first.
 - Material libraries can be shared between cases and kept under version control. The run record says which version of each file a run read.
 - Tables and expressions as material properties ([0023](0023-materials.md)) stay deferred.
+- **Reading is not executing:** a case can point `$ref` at any local `.yaml`, `.yml` or `.json` file the process can read. Values from that file can then be quoted back in issue messages and their `found` field, which `check` returns, including over MCP. Nothing in the file is run, so [0028](0028-resource-limits-and-no-command-execution.md) holds. A server that checks case files from untrusted sources limits which files the process can read.
+- Issues raised after validation, by a mesher or a backend, about a property read from a file are pointed at its `$ref` in the run record in the same way.
 
 ## Alternatives rejected
 

@@ -97,3 +97,10 @@ def test_a_placeholder_in_the_case_still_sets_other_values() -> None:
     text = text.replace("  size: 0.05\n", '  size: "${h}"\n')
     result = validate_case_text(text, directory=MATERIALS)
     assert result.ok, result.issues
+
+
+def test_a_file_may_hold_properties_the_case_does_not_use() -> None:
+    text = with_material("{ $ref: steel_full.yaml }")
+    result = validate_case_text(text, directory=MATERIALS, strict=True)
+    assert [i.code for i in result.issues if i.code != "units.bare_number"] == []
+    assert result.ok
