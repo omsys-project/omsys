@@ -20,6 +20,13 @@ returns this list.
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
+| `cli.backend_required` | error | More than one backend is installed and none was named. | Pass --backend with a name `omsys backends` lists. |
+| `cli.backend_unavailable` | warning | A backend is installed but its environment could not be started; an error when the command needed it. | Install its environment, for example `pixi install -e <name>`. |
+| `cli.file_not_found` | error | The case file does not exist or cannot be read. | Give the path of a case file. |
+| `cli.unknown_backend` | error | No installed backend has this name. | Use a name `omsys backends` lists. |
+| `cli.unknown_physics` | error | The physics catalog has no entry with this name. | Use a name `omsys catalog` lists. |
+| `cli.unknown_schema` | error | There is no published schema with this name. | Use case, run or output. |
+| `cli.usage` | error | The command line is not valid. | Run `omsys <command> --help`. |
 | `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |
 | `config.invalid_value` | error | A setting in the omsys configuration file has an invalid value. | Give a value of the kind in `expected`. |
 | `config.unknown_key` | error | The omsys configuration file has a setting omsys does not know. | Remove it, or correct its name (see `alternatives`). |

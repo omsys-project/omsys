@@ -1,7 +1,11 @@
-"""Layer 4: the command-line interface.
+"""Layer 4: the command-line interface (ADR 0050, ADR 0060).
 
 Every command prints text for people by default and, with ``--json``, one JSON
-document following the published output schema ``omsys-output/v1`` (ADR 0050).
+document following the published output schema ``omsys-output/v1``. The work is
+done by :mod:`omsys.cli.commands`, which the MCP server calls too.
+
+Exit codes: 0 when no issue is an error, 1 when one is, 2 when the command line
+is not valid, 130 when interrupted.
 """
 
 from __future__ import annotations
@@ -9,8 +13,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any, NoReturn
 
 import omsys.adapters.fenicsx
 import omsys.adapters.gmsh
@@ -18,9 +23,16 @@ import omsys.pipeline.interfaces
 import omsys.pipeline.internal.limits
 import omsys.pipeline.internal.run  # noqa: F401  (register their error codes)
 from omsys import __version__
-from omsys.model.errors import Issue, registered_codes
+from omsys.model.errors import Issue
+
+from . import commands
+from .commands import Outcome
 
 OUTPUT_FORMAT = "omsys-output/v1"
+EXIT_OK = 0
+EXIT_ISSUES = 1
+EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
 
 
 def output_document(command: str, result: Any, issues: Sequence[Issue] = ()) -> dict[str, Any]:
@@ -35,47 +47,180 @@ def output_document(command: str, result: Any, issues: Sequence[Issue] = ()) -> 
     }
 
 
-def _errors(args: argparse.Namespace) -> int:
-    codes = registered_codes()
-    if args.json:
-        result = {
-            "codes": [
-                {"code": c.code, "severity": c.severity, "summary": c.summary, "fix": c.fix}
-                for c in codes
-            ]
-        }
-        print(json.dumps(output_document("errors", result), indent=2))
-        return 0
-    width = max(len(c.code) for c in codes)
+class UsageError(Exception):
+    """The command line is not valid."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise UsageError(f"{self.prog}: {message}")
+
+
+# --- text for people ---------------------------------------------------------------------
+
+
+def _print_issues(issues: Sequence[Issue]) -> None:
+    for issue in issues:
+        where = f" {issue.pointer}" if issue.pointer else ""
+        line = f" (line {issue.line})" if issue.line else ""
+        print(f"{issue.severity}: {issue.code}{where}{line}: {issue.message}", file=sys.stderr)
+        if issue.alternatives:
+            print(f"  accepted: {', '.join(issue.alternatives)}", file=sys.stderr)
+        if issue.fix:
+            print(f"  fix: {issue.fix}", file=sys.stderr)
+
+
+def _text_errors(result: dict[str, Any]) -> None:
+    codes = result["codes"]
+    width = max(len(c["code"]) for c in codes)
     for c in codes:
-        print(f"{c.code:<{width}}  {c.severity:<7}  {c.summary}")
-    return 0
+        print(f"{c['code']:<{width}}  {c['severity']:<7}  {c['summary']}")
+
+
+def _text_schema(result: dict[str, Any]) -> None:
+    print(json.dumps(result["schema"], indent=2, ensure_ascii=False))
+
+
+def _text_catalog(result: dict[str, Any]) -> None:
+    if "entries" in result:
+        width = max((len(e["name"]) for e in result["entries"]), default=0)
+        for entry in result["entries"]:
+            print(f"{entry['name']:<{width}}  {entry['summary']}")
+    else:
+        print(result["documentation"], end="")
+
+
+def _text_backends(result: dict[str, Any]) -> None:
+    for backend in result["backends"]:
+        manifest = backend["manifest"]
+        if manifest is None:
+            print(f"{backend['name']}  unavailable (environment {backend['environment']})")
+            continue
+        physics = ", ".join(manifest["physics"])
+        parallel = "parallel" if manifest["parallel"] else "serial"
+        print(f"{backend['name']}  {manifest['engine']}  {parallel}  physics: {physics}")
+    for mesher in result["meshers"]:
+        print(f"{mesher['name']}  mesher (environment {mesher['environment']})")
+
+
+def _text_check(result: dict[str, Any]) -> None:
+    if result["valid"]:
+        physics = ", ".join(f"{n} ({t})" for n, t in result["physics"].items())
+        print(f"{result['case']}: valid, {result['analysis']} {physics}")
+    else:
+        print(f"{result['case']}: not valid")
+    if result["backend"] is not None:
+        verdict = "accepts" if result["backend"]["accepted"] else "refuses"
+        print(f"{result['backend']['name']} {verdict} it")
+
+
+def _text_run(result: dict[str, Any]) -> None:
+    print(f"{result['status']}: {result['directory']}")
+    if result["report"] is not None:
+        print(f"report: {Path(result['directory']) / result['report']['markdown']}")
+
+
+def _text_report(result: dict[str, Any]) -> None:
+    for key in ("markdown", "html"):
+        print(Path(result["directory"]) / result[key])
+
+
+_TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
+    "errors": _text_errors,
+    "schema": _text_schema,
+    "catalog": _text_catalog,
+    "backends": _text_backends,
+    "check": _text_check,
+    "run": _text_run,
+    "report": _text_report,
+}
+
+
+# --- the commands ------------------------------------------------------------------------
+
+
+def _call(args: argparse.Namespace) -> Outcome:
+    command = args.command
+    if command == "errors":
+        return commands.errors()
+    if command == "schema":
+        return commands.schema(args.name)
+    if command == "catalog":
+        return commands.catalog(args.name)
+    if command == "backends":
+        return commands.backends()
+    if command == "check":
+        return commands.check(Path(args.case), backend=args.backend, strict=args.strict)
+    if command == "run":
+        output = None if args.output is None else Path(args.output)
+        return commands.run(Path(args.case), output=output, backend=args.backend)
+    assert command == "report"
+    return commands.report(Path(args.directory))
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level ``omsys`` argument parser."""
-    parser = argparse.ArgumentParser(
-        prog="omsys",
-        description="Orchestrator for engineering simulation.",
-    )
+    parser = _Parser(prog="omsys", description="Orchestrator for engineering simulation.")
     parser.add_argument("--version", action="version", version=f"omsys {__version__}")
-    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND", parser_class=_Parser)
 
-    errors = commands.add_parser(
-        "errors", help="list every error code omsys can report, with how to fix it"
-    )
-    errors.add_argument("--json", action="store_true", help="print omsys-output/v1 JSON")
-    errors.set_defaults(handler=_errors)
+    def command(name: str, help: str) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help, description=help[0].upper() + help[1:] + ".")
+        p.add_argument("--json", action="store_true", help="print omsys-output/v1 JSON")
+        return p
+
+    command("errors", "list every error code omsys can report, with how to fix it")
+    p = command("schema", "print a published schema: case files, run records or command output")
+    p.add_argument("name", nargs="?", default="case", choices=sorted(commands.SCHEMAS))
+    p = command("catalog", "list the physics catalog, or show one entry")
+    p.add_argument("name", nargs="?", help="a catalog entry, such as heat_transfer")
+    command("backends", "list the installed backends and their capabilities")
+    p = command("check", "validate a case file without meshing or solving")
+    p.add_argument("case", help="the case file")
+    p.add_argument("--backend", help="also check the case against this backend and the limits")
+    p.add_argument("--strict", action="store_true", help="warn about numbers without units")
+    p = command("run", "run a case into a new run directory, with its run.json and report")
+    p.add_argument("case", help="the case file")
+    p.add_argument("--backend", help="the backend to use; needed when several are installed")
+    p.add_argument("--output", "-o", help="the new run directory (default: runs/<case name>-<n>)")
+    p = command("report", "write the report of a run again from its run.json")
+    p.add_argument("directory", help="the run directory")
     return parser
+
+
+def _emit(command: str, outcome: Outcome, as_json: bool) -> int:
+    if as_json:
+        print(json.dumps(output_document(command, outcome.result, outcome.issues), indent=2))
+    else:
+        if outcome.result is not None:
+            _TEXT[command](outcome.result)
+        _print_issues(outcome.issues)
+    return EXIT_OK if outcome.ok else EXIT_ISSUES
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``omsys`` command and return its exit code."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    as_json = "--json" in argv
     parser = build_parser()
-    args = parser.parse_args(argv)
-    handler = getattr(args, "handler", None)
-    if handler is None:
+    try:
+        args = parser.parse_args(argv)
+    except UsageError as err:
+        issue = Issue("cli.usage", "", str(err), fix="run `omsys <command> --help`")
+        if as_json:
+            print(json.dumps(output_document("omsys", None, [issue]), indent=2))
+        else:
+            parser.print_usage(sys.stderr)
+            print(str(err), file=sys.stderr)
+        return EXIT_USAGE
+    if args.command is None:
         parser.print_help(sys.stdout)
-        return 0
-    code: int = handler(args)
-    return code
+        return EXIT_OK
+    try:
+        outcome = _call(args)
+    except KeyboardInterrupt:
+        issue = Issue("run.interrupted", "", f"omsys {args.command} was interrupted")
+        if args.json:
+            print(json.dumps(output_document(args.command, None, [issue]), indent=2))
+        return EXIT_INTERRUPTED
+    return _emit(args.command, outcome, args.json)

@@ -108,6 +108,19 @@ def test_results_open_with_vtk(text: str, steps: int, tmp_path: Path) -> None:
         assert seen["times"] == pytest.approx([0, 15, 30, 45, 60])
 
 
+def test_case_without_source_or_flux_solves(tmp_path: Path) -> None:
+    # Only a fixed temperature and insulated sides: the right-hand side is empty, and
+    # the exact solution is that temperature everywhere.
+    text = STEADY.replace(
+        "      - {boundary: xmax, type: convection, coefficient: 25 W/(m^2*K), ambient: 20 degC}\n",
+        "",
+    )
+    result = run(tmp_path, text)
+    assert result.ok, result.issues
+    (step,) = open_with_vtk(result.directory / result.record["results"][0]["file"])["steps"]
+    assert step["range"] == pytest.approx([373.15, 373.15], abs=1e-9)
+
+
 def test_record_of_a_transient_run(tmp_path: Path) -> None:
     record = run(tmp_path, TRANSIENT).record
     assert record["analysis"] == "transient"
@@ -163,3 +176,40 @@ def test_same_case_gives_the_same_record(text: str, tmp_path: Path) -> None:
     assert one == two
     reports = [(r.directory / "report.md").read_text("utf-8") for r in (first, second)]
     assert reports[0].split("## Timing")[0] == reports[1].split("## Timing")[0]
+
+
+def test_cli_runs_a_case_with_fenicsx(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from omsys.cli import main
+    from omsys.cli.commands import output_schema
+
+    monkeypatch.setenv("OMSYS_CONFIG", str(tmp_path / "no-config.toml"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "case.yaml").write_text(TRANSIENT, encoding="utf-8")
+
+    def call(*argv: str) -> tuple[int, dict[str, Any]]:
+        code = main([*argv, "--json"])
+        document: dict[str, Any] = json.loads(capsys.readouterr().out)
+        Draft202012Validator(output_schema()).validate(document)
+        return code, document
+
+    code, document = call("backends")
+    assert code == 0
+    (fenicsx,) = [b for b in document["result"]["backends"] if b["name"] == "fenicsx"]
+    assert fenicsx["available"] is True
+    assert "heat_transfer" in fenicsx["manifest"]["physics"]
+
+    code, document = call("check", "case.yaml", "--backend", "fenicsx")
+    assert code == 0, document["issues"]
+    assert document["result"]["backend"] == {"name": "fenicsx", "accepted": True}
+
+    code, document = call("run", "case.yaml", "--backend", "fenicsx")
+    assert code == 0, document["issues"]
+    result = document["result"]
+    directory = tmp_path / result["directory"]
+    record = json.loads((directory / result["record"]).read_text("utf-8"))
+    assert record["status"] == result["status"] == "succeeded"
+    assert (directory / result["report"]["markdown"]).is_file()
+    assert (directory / result["report"]["html"]).is_file()

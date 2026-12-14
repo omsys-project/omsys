@@ -107,6 +107,7 @@ def run_case(
     jobs_directory: Path | None = None,
 ) -> RunResult:
     """Run ``case_file`` into the new or empty ``directory`` and write ``run.json``."""
+    case_file, directory = case_file.absolute(), directory.absolute()  # steps run elsewhere
     if directory.exists() and any(directory.iterdir()):
         issue = Issue(
             "run.directory_not_empty",

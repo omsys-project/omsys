@@ -333,3 +333,16 @@ def test_mesher_issues_are_recorded_without_local_paths(tmp_path: Path) -> None:
         record.pop("volatile")
         records.append(record)
     assert records[0] == records[1]
+
+
+def test_relative_paths_are_made_absolute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "case.yaml").write_text(CASE, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    result = run_case(
+        Path("case.yaml"),
+        Path("runs") / "one",
+        mesher=MESHER,
+        backend=Component("fake_backend:FakeBackend", ENVIRONMENT),
+    )
+    assert result.directory == tmp_path / "runs" / "one"
+    assert written(result)["status"] == "succeeded"
