@@ -133,6 +133,24 @@ register(
         "A number is NaN or infinite.",
         "Give a finite number.",
     ),
+    # Parameters and placeholders (ADR 0063).
+    _e(
+        "parameter.undefined",
+        "A placeholder `${name}` names no parameter under `parameters`.",
+        "Define the parameter, or use one of the names in `alternatives`.",
+    ),
+    _e(
+        "parameter.misplaced",
+        "A placeholder is not a whole value, stands where no quantity goes, is unquoted "
+        "inside `{ }` or `[ ]`, or is in a parameter's value.",
+        'Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`.',
+    ),
+    _e(
+        "parameter.unused",
+        "A parameter is defined but no placeholder uses it.",
+        "Remove it, or use it as `${name}`.",
+        "warning",
+    ),
     # The schema.
     _e(
         "schema.unsupported_version",

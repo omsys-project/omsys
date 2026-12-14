@@ -18,6 +18,26 @@ from pydantic import (
 )
 
 
+class Parameters(
+    RootModel[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            StrictFloat | Annotated[str, Field(min_length=1, strict=True)],
+        ]
+    ]
+):
+    root: Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            StrictFloat | Annotated[str, Field(min_length=1, strict=True)],
+        ],
+        Field(title="Parameters"),
+    ]
+    """
+    Named values for placeholders (ADR 0063). A placeholder is a string that is exactly `${name}`, quoted inside `{ }` or `[ ]`; it may stand wherever a quantity goes, and is replaced by the parameter's value after the file passes this schema and before anything else is checked. A parameter is a number or a string, such as a quantity with its unit; it holds no placeholder. Placeholders elsewhere, or inside a longer string, are errors, and so is a placeholder naming no parameter.
+    """
+
+
 class Name(RootModel[StrictStr]):
     root: Annotated[StrictStr, Field(pattern="^[A-Za-z_][A-Za-z0-9_]*$")]
     """
@@ -32,6 +52,15 @@ class Problem(BaseModel):
     kind: Literal["field"]
     """
     Kind of problem. Only `field` is supported in v0.1; `dynamic_system`, `algebraic` and `optimisation` are reserved for later versions (ADR 0035).
+    """
+
+
+class Placeholder(RootModel[StrictStr]):
+    root: Annotated[
+        StrictStr, Field(pattern="^\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}$", title="Placeholder")
+    ]
+    """
+    `${name}`: the value of parameter `name`, which replaces it before the case is checked (ADR 0063).
     """
 
 
@@ -181,8 +210,10 @@ class LinearSolver(BaseModel):
     max_iterations: Annotated[StrictInt | None, Field(ge=1)] = None
 
 
-class Quantity(RootModel[StrictFloat | QuantityString | QuantityObject]):
-    root: Annotated[StrictFloat | QuantityString | QuantityObject, Field(title="Quantity")]
+class Quantity(RootModel[StrictFloat | QuantityString | QuantityObject | Placeholder]):
+    root: Annotated[
+        StrictFloat | QuantityString | QuantityObject | Placeholder, Field(title="Quantity")
+    ]
     """
     A physical quantity: a number in SI units, a string of a number followed by a unit (e.g. "2 mm", "20 degC"; the unit must not start with a digit, sign or point), or an object with a value and a unit.
     """
@@ -493,6 +524,10 @@ class CaseFile(BaseModel):
     Schema version this file is written against.
     """
     problem: Problem
+    parameters: Annotated[Parameters | None, Field(title="Parameters")] = None
+    """
+    Named values for placeholders (ADR 0063). A placeholder is a string that is exactly `${name}`, quoted inside `{ }` or `[ ]`; it may stand wherever a quantity goes, and is replaced by the parameter's value after the file passes this schema and before anything else is checked. A parameter is a number or a string, such as a quantity with its unit; it holds no placeholder. Placeholders elsewhere, or inside a longer string, are errors, and so is a placeholder naming no parameter.
+    """
     geometry: Geometry | None = None
     mesh: Mesh
     regions: (

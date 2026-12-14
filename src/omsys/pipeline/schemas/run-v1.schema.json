@@ -67,7 +67,7 @@
           }
         },
         "values": {
-          "description": "Every quantity and expression as written, with its conversion to SI (ADR 0049).",
+          "description": "Every quantity and expression as written, with its conversion to SI (ADR 0049). A `${name}` placeholder is shown as the parameter value that replaced it (ADR 0063).",
           "type": "array",
           "items": {
             "type": "object",
@@ -76,7 +76,7 @@
             "properties": {
               "pointer": { "type": "string" },
               "dimension": { "type": "string" },
-              "as_written": {},
+              "as_written": { "description": "The value in the case file, or the value of the parameter that replaced its placeholder." },
               "si": { "description": "The value in SI; null for an expression.", "type": ["number", "null"] },
               "si_unit": { "type": "string" },
               "scale": { "type": "number" },

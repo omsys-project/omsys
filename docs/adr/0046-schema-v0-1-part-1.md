@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Amends: [0024](0024-geometry.md) (an existing mesh is given under `mesh`, not `geometry`)
+- Refined by: [0063](0063-parameters-and-placeholders.md)
 
 ## Context
 
@@ -113,7 +114,7 @@ Partitioning preferences ([0009](0009-mpi-from-first-release.md)) are added when
 
 ### Deferred
 
-- **`${name}` placeholders and `parameters`** ([0025](0025-deferred-features.md) asks for them from the start). They are left out of part 1 and added as their own task before the first release reads `omsys/v0.1`, so the schema version that ships has them.
+- **`${name}` placeholders and `parameters`** ([0025](0025-deferred-features.md) asks for them from the start). They are left out of part 1 and added as their own task before the first release reads `omsys/v0.1`, so the schema version that ships has them. Added by [0063](0063-parameters-and-placeholders.md).
 - **Material files by `$ref`**, tables and expressions (see above).
 
 ## Alternatives rejected

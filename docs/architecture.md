@@ -45,7 +45,7 @@ Each run writes into a new run directory: the case as given, each environment's 
 - **Geometry** from files or a few built-in shapes through Gmsh/OpenCASCADE ([0024](adr/0024-geometry.md)).
 - **Solver settings**: a common portable set plus `backend_options.<name>` passed through unchanged and flagged as not portable; a case with `solver.time` is transient ([0022](adr/0022-solver-settings.md), [0055](adr/0055-solver-section.md)).
 - **Coupling** described independently of strategy; resource hints for MPI ([0006](adr/0006-partitioned-coupling-precice.md), [0009](adr/0009-mpi-from-first-release.md)).
-- **Parameters** with `${name}` placeholders, so sweeps and optimisation can be built on top later ([0025](adr/0025-deferred-features.md)).
+- **Parameters** with `${name}` placeholders, so sweeps and optimisation can be built on top later: a placeholder stands for a whole quantity and is replaced before the case is checked, so backends never see one ([0025](adr/0025-deferred-features.md), [0063](adr/0063-parameters-and-placeholders.md), [parameters](reference/parameters.md)).
 
 A sketch of what a case file might look like (illustrative; the schema is being written section by section, starting with [0046](adr/0046-schema-v0-1-part-1.md) and [0047](adr/0047-physics-section-and-heat-transfer.md)):
 

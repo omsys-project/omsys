@@ -301,6 +301,18 @@ rules:
 """
 
 
+def test_check_resolves_parameters(capsys: pytest.CaptureFixture[str]) -> None:
+    cases = Path(__file__).parent / "model" / "cases"
+    code, document = call(capsys, "check", str(cases / "valid" / "parameters.yaml"))
+    assert code == 0 and document["issues"] == []
+    assert document["result"]["valid"] is True
+    sizes = [v for v in document["result"]["values"] if v["pointer"] == "/mesh/size"]
+    assert sizes[0]["as_written"] == "5 mm" and sizes[0]["si"] == 0.005
+    code, document = call(capsys, "check", str(cases / "rejected" / "parameter_undefined.yaml"))
+    assert code == 1
+    assert codes(document) == ["parameter.undefined", "parameter.unused"]
+
+
 def test_verify_command(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (fakes / "bench.yaml").write_text(BENCHMARK, encoding="utf-8")
     # The fake mesher does not refine and the fake backend writes no real result: the
