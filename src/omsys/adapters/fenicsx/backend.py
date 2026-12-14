@@ -25,6 +25,7 @@ from omsys.model.generated import plain
 from omsys.model.generated.omsys_v0_1 import HeatTransfer, Material
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
+    CharacterSupport,
     CheckReport,
     Diagnostics,
     EngineMessage,
@@ -97,6 +98,8 @@ class FenicsxBackend:
             },
             mesh_formats=["msh4"],
             parallel=True,
+            platforms=["linux-64", "linux-aarch64", "osx-arm64"],
+            characters=CharacterSupport(linearity=["linear"], types=["elliptic", "parabolic"]),
         )
 
     def validate(self, case: SICase) -> CheckReport:

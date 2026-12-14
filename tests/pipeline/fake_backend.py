@@ -15,6 +15,7 @@ from pydantic import JsonValue
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     Backend,
+    CharacterSupport,
     CheckReport,
     Diagnostics,
     EngineMessage,
@@ -52,6 +53,8 @@ class FakeBackend:
             },
             mesh_formats=["msh4"],
             parallel=False,
+            platforms=["linux-64", "linux-aarch64", "osx-64", "osx-arm64", "win-64"],
+            characters=CharacterSupport(linearity=["linear"], types=["elliptic", "parabolic"]),
         )
 
     def capabilities(self) -> Manifest:

@@ -16,6 +16,7 @@ from omsys.pipeline import interfaces
 from omsys.pipeline.interfaces import (
     CONTRACT_STEPS,
     Backend,
+    CharacterSupport,
     CheckReport,
     ConvergenceRecord,
     Diagnostics,
@@ -30,11 +31,13 @@ from omsys.pipeline.interfaces import (
     ResultWriter,
     RunOutcome,
     SICase,
+    manifest_schema,
 )
 from omsys.pipeline.internal.steps import (
     BackendRun,
     check_capabilities,
     check_mesh,
+    current_platform,
     execute,
     preflight,
 )
@@ -158,6 +161,15 @@ def manifest(**changes: Any) -> Manifest:
             lambda d: d.update(resources={"ranks": 4, "gpu": True}),
             [],
         ),
+        ({"platforms": ["win-64"]}, None, [("backend.unsupported_platform", "")]),
+        (
+            {"characters": CharacterSupport(linearity=["nonlinear"], types=["parabolic"])},
+            None,
+            [
+                ("backend.unsupported_character", "/physics/body"),
+                ("backend.unsupported_character", "/physics/body"),
+            ],
+        ),
     ],
 )
 def test_capability_check(
@@ -266,6 +278,8 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_boundary_condition",
         "backend.unsupported_analysis",
         "backend.unsupported_resources",
+        "backend.unsupported_platform",
+        "backend.unsupported_character",
         "backend.run_failed",
         # Produced by a backend; asserted in tests/adapters/fenicsx.
         "backend.not_well_posed",
@@ -365,9 +379,31 @@ def test_backend_codes_need_not_be_registered_in_omsys() -> None:
 def test_manifest_json_schema_is_valid() -> None:
     from jsonschema import Draft202012Validator
 
-    schema = Manifest.model_json_schema()
+    schema = manifest_schema()
+    assert schema["$id"] == interfaces.MANIFEST_SCHEMA_ID
     Draft202012Validator.check_schema(schema)
     Draft202012Validator(schema).validate(json.loads(FakeBackend().manifest.to_json()))
+    without_platforms = json.loads(FakeBackend().manifest.to_json()) | {"platforms": []}
+    assert not Draft202012Validator(schema).is_valid(without_platforms)
+
+
+@pytest.mark.parametrize(
+    ("system", "machine", "expected"),
+    [
+        ("linux", "x86_64", "linux-64"),
+        ("linux", "aarch64", "linux-aarch64"),
+        ("linux", "arm64", "linux-aarch64"),
+        ("darwin", "arm64", "osx-arm64"),
+        ("darwin", "x86_64", "osx-64"),
+        ("win32", "AMD64", "win-64"),
+    ],
+)
+def test_current_platform(
+    monkeypatch: pytest.MonkeyPatch, system: str, machine: str, expected: str
+) -> None:
+    monkeypatch.setattr("sys.platform", system)
+    monkeypatch.setattr("platform.machine", lambda: machine)
+    assert current_platform() == expected
 
 
 def test_non_finite_residual_round_trips_as_none() -> None:

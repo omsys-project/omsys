@@ -160,7 +160,7 @@ def build_server() -> MCPServer:
         description=(
             "Return a JSON Schema: `case` for case files, `run` for run.json records, "
             "`output` for the documents these tools return, `benchmark` for verification "
-            "benchmark files."
+            "benchmark files, `manifest` for backend capability manifests."
         ),
         annotations=_READ_ONLY,
     )

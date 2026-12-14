@@ -353,7 +353,8 @@
             "case",
             "run",
             "output",
-            "benchmark"
+            "benchmark",
+            "manifest"
           ]
         },
         "id": {

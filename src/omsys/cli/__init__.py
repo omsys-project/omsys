@@ -195,9 +195,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     command("errors", "list every error code omsys can report, with how to fix it")
     p = command(
-        "schema", "print a published schema: case files, run records, benchmarks or command output"
+        "schema",
+        "print a published schema: case files, run records, benchmarks, backend manifests "
+        "or command output",
     )
-    p.add_argument("name", nargs="?", default="case", help="case, run, output or benchmark")
+    p.add_argument(
+        "name", nargs="?", default="case", help="case, run, output, benchmark or manifest"
+    )
     p = command("catalog", "list the physics catalog, or show one entry")
     p.add_argument("name", nargs="?", help="a catalog entry, such as heat_transfer")
     command("backends", "list the installed backends and their capabilities")

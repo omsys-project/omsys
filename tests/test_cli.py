@@ -158,7 +158,7 @@ def test_check_reports_elasticity_codes(
 
 
 def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
-    for name in ("case", "run", "output", "benchmark"):
+    for name in ("case", "run", "output", "benchmark", "manifest"):
         code, document = call(capsys, "schema", name)
         assert code == 0
         assert document["result"]["schema"] == commands.SCHEMAS[name]()
@@ -167,7 +167,13 @@ def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
     code, document = call(capsys, "schema", "mesh")
     assert code == 1
     assert codes(document) == ["cli.unknown_schema"]
-    assert document["issues"][0]["alternatives"] == ["case", "run", "output", "benchmark"]
+    assert document["issues"][0]["alternatives"] == [
+        "case",
+        "run",
+        "output",
+        "benchmark",
+        "manifest",
+    ]
     assert main(["schema", "output"]) == 0
     assert json.loads(capsys.readouterr().out) == output_schema()
 
