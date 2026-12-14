@@ -9,6 +9,13 @@ returns this list.
 
 | Code | Severity | Meaning | Fix |
 |---|---|---|---|
+| `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
+| `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
+| `backend.unsupported_analysis` | error | The backend cannot run this physics steady or transient, as the case asks. | Choose another backend. |
+| `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
+| `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
+| `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
+| `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
 | `file.alias_not_allowed` | error | The file uses a YAML alias (`*name`); case files may not, since aliases can expand without bound. | Write the value out in full. |
 | `file.duplicate_key` | error | A key appears twice in the same mapping; YAML would silently keep only the last. | Remove or rename one of the two keys. |
 | `file.invalid_yaml` | error | The file is not valid YAML or JSON. | Fix the syntax at the line given. |

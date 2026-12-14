@@ -12,6 +12,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
+import omsys.pipeline.interfaces  # noqa: F401  (registers the pipeline's error codes)
 from omsys import __version__
 from omsys.model.errors import Issue, registered_codes
 

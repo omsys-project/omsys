@@ -30,7 +30,7 @@ mkdocs-material = "*"
 [feature.dev.tasks]
 lint = "ruff check . && ruff format --check ."
 format = "ruff format . && ruff check --fix ."
-typecheck = "mypy"
+typecheck = "mypy && mypy --strict tests/pipeline"
 test = "pytest"
 imports = "lint-imports"
 reference-docs = "python tools/render_reference_docs.py"

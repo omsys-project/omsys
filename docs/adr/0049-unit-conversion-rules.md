@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Refines: [0013](0013-units.md)
+- Amended by: [0051](0051-backend-contract-v1.md) (expression conversions kept beside the SI case, not in it)
 
 ## Context
 

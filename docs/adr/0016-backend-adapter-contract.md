@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Amended by: [0039](0039-run-report-and-diagnostics.md) (sixth step, `diagnostics()`)
+- Amended by: [0039](0039-run-report-and-diagnostics.md) (sixth step, `diagnostics()`), [0051](0051-backend-contract-v1.md) (stateless signatures, typed messages)
 
 ## Decision
 

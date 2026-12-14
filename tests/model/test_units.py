@@ -226,11 +226,12 @@ def test_allowed_powers() -> None:
 
 
 def test_a_value_matching_no_quantity_form_is_an_error() -> None:
-    # The SI form is not a case file: converting it again must not pass silently.
-    once = case_to_si(load("expression_forms.yaml")).data
-    twice = case_to_si(once)
-    assert not twice.ok
-    assert [(i.pointer, i.kind) for i in twice.issues] == [("/physics/body", "not_schema_valid")]
+    # Data that is not schema-valid must not convert silently.
+    case = load("unit_square.yaml")
+    case["geometry"] = {"shape": "circle", "radius": 1}
+    result = case_to_si(case)
+    assert not result.ok
+    assert [(i.pointer, i.kind) for i in result.issues] == [("/geometry", "not_schema_valid")]
 
 
 def test_converted_values_in_a_case() -> None:
@@ -244,18 +245,14 @@ def test_converted_values_in_a_case() -> None:
 
 
 def test_expressions_get_an_affine_conversion() -> None:
-    body = case_to_si(load("expression_forms.yaml")).data["physics"]["body"]
-    assert body["initial_temperature"] == {
-        "expression": "20 + 5*x",
-        "si_scale": 1.0,
-        "si_offset": 273.15,
-    }
-    assert body["source"]["si_scale"] == 1.0
-    assert body["boundary_conditions"][0]["value"] == {
-        "expression": "300 + 10*sin(2*pi*t/3600)",
-        "si_scale": 1.0,
-        "si_offset": 0.0,
-    }
+    result = case_to_si(load("expression_forms.yaml"))
+    body = result.data["physics"]["body"]
+    assert body["initial_temperature"] == {"expression": "20 + 5*x"}
+    assert body["boundary_conditions"][0]["value"] == {"expression": "300 + 10*sin(2*pi*t/3600)"}
+    by_pointer = {c.pointer: c for c in result.conversions if c.si_value is None}
+    assert by_pointer["/physics/body/initial_temperature"].conversion == Conversion(1.0, 273.15)
+    assert by_pointer["/physics/body/source"].conversion.scale == 1.0
+    assert by_pointer["/physics/body/boundary_conditions/0/value"].conversion == Conversion(1.0)
 
 
 def test_conversions_are_recorded_for_the_report() -> None:
