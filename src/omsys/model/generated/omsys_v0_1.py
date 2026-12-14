@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -130,6 +130,55 @@ class Resources(BaseModel):
     """
     Whether to use a GPU.
     """
+
+
+class BackendOptions(
+    RootModel[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            dict[str, Any],
+        ]
+    ]
+):
+    root: Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            dict[str, Any],
+        ],
+        Field(title="BackendOptions"),
+    ]
+    """
+    Settings for one backend, by backend name, passed to it unchanged as data (ADR 0022, ADR 0028). A case using them is not portable.
+    """
+
+
+class NonlinearSolver(BaseModel):
+    """Newton iteration settings, used when the model is nonlinear."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    relative_tolerance: Annotated[StrictFloat | None, Field(gt=0.0, lt=1.0)] = None
+    absolute_tolerance: Annotated[StrictFloat | None, Field(gt=0.0)] = None
+    max_iterations: Annotated[StrictInt | None, Field(ge=1)] = None
+
+
+class LinearSolver(BaseModel):
+    """Linear solver settings."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    method: Literal["direct", "iterative"] | None = None
+    """
+    A direct factorisation or an iterative (Krylov) method.
+    """
+    preconditioner: Literal["none", "jacobi", "ilu", "amg"] | None = None
+    """
+    Preconditioner of an iterative method.
+    """
+    relative_tolerance: Annotated[StrictFloat | None, Field(gt=0.0, lt=1.0)] = None
+    max_iterations: Annotated[StrictInt | None, Field(ge=1)] = None
 
 
 class Quantity(RootModel[StrictFloat | QuantityString | QuantityObject]):
@@ -313,6 +362,30 @@ class ConvectionCondition(BaseModel):
     """
 
 
+class TimeStepping(BaseModel):
+    """Time stepping for a transient run, with a fixed step."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    start: Annotated[Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "time"})] = None
+    """
+    Start time. Default 0.
+    """
+    end: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "time"})]
+    """
+    End time; greater than `start`.
+    """
+    step: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "time"})]
+    """
+    Time step; positive and at most `end - start`.
+    """
+    scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] = "implicit_euler"
+    """
+    Time integration scheme.
+    """
+
+
 class Geometry(RootModel[GeometryFile | Rectangle | Box]):
     root: Annotated[GeometryFile | Rectangle | Box, Field(title="Geometry")]
     """
@@ -341,6 +414,21 @@ class HeatTransferBc(RootModel[TemperatureCondition | HeatFluxCondition | Convec
         TemperatureCondition | HeatFluxCondition | ConvectionCondition,
         Field(title="HeatTransferBoundaryCondition"),
     ]
+
+
+class Solver(BaseModel):
+    """Solver settings common to every backend (ADR 0022, ADR 0055). A run is transient when `time` is given, steady otherwise. Settings left out are chosen by omsys or the backend, and recorded in the run record."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    time: TimeStepping | None = None
+    nonlinear: NonlinearSolver | None = None
+    linear: LinearSolver | None = None
+    backend_options: Annotated[BackendOptions | None, Field(title="BackendOptions")] = None
+    """
+    Settings for one backend, by backend name, passed to it unchanged as data (ADR 0022, ADR 0028). A case using them is not portable.
+    """
 
 
 class Region(BaseModel):
@@ -438,3 +526,4 @@ class CaseFile(BaseModel):
     Physics from the catalog, by a name of your choice. Exactly one in omsys/v0.1; several come with coupling.
     """
     resources: Resources | None = None
+    solver: Solver | None = None

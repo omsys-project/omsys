@@ -34,7 +34,8 @@
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/physics_block" }
     },
-    "resources": { "$ref": "#/$defs/resources" }
+    "resources": { "$ref": "#/$defs/resources" },
+    "solver": { "$ref": "#/$defs/solver" }
   },
   "$defs": {
     "name": {
@@ -378,8 +379,8 @@
           "The time term is present only in transient runs."
         ],
         "parameters": [
-          { "name": "source", "symbol": "Q", "dimension": "power_density", "description": "Volumetric heat source; default 0." },
-          { "name": "initial_temperature", "symbol": "T₀", "dimension": "temperature", "description": "Initial temperature; transient runs only." }
+          { "name": "source", "symbol": "Q", "dimension": "power_density", "required_for": [], "description": "Volumetric heat source; default 0." },
+          { "name": "initial_temperature", "symbol": "T₀", "dimension": "temperature", "required_for": ["transient"], "description": "Initial temperature; transient runs only." }
         ],
         "material_properties": [
           { "name": "conductivity", "symbol": "k", "dimension": "thermal_conductivity", "required_for": ["steady", "transient"] },
@@ -488,6 +489,89 @@
           "type": "boolean",
           "default": false
         }
+      }
+    },
+    "solver": {
+      "title": "Solver",
+      "description": "Solver settings common to every backend (ADR 0022, ADR 0055). A run is transient when `time` is given, steady otherwise. Settings left out are chosen by omsys or the backend, and recorded in the run record.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "time": { "$ref": "#/$defs/time_stepping" },
+        "nonlinear": { "$ref": "#/$defs/nonlinear_solver" },
+        "linear": { "$ref": "#/$defs/linear_solver" },
+        "backend_options": {
+          "title": "BackendOptions",
+          "description": "Settings for one backend, by backend name, passed to it unchanged as data (ADR 0022, ADR 0028). A case using them is not portable.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": {
+            "description": "Options of one backend; open on purpose, checked only against a schema the backend publishes.",
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "time_stepping": {
+      "title": "TimeStepping",
+      "description": "Time stepping for a transient run, with a fixed step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["end", "step"],
+      "properties": {
+        "start": {
+          "description": "Start time. Default 0.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "end": {
+          "description": "End time; greater than `start`.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "step": {
+          "description": "Time step; positive and at most `end - start`.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "scheme": {
+          "description": "Time integration scheme.",
+          "type": "string",
+          "enum": ["implicit_euler", "bdf2", "crank_nicolson"],
+          "default": "implicit_euler"
+        }
+      }
+    },
+    "nonlinear_solver": {
+      "title": "NonlinearSolver",
+      "description": "Newton iteration settings, used when the model is nonlinear.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "relative_tolerance": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+        "absolute_tolerance": { "type": "number", "exclusiveMinimum": 0 },
+        "max_iterations": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "linear_solver": {
+      "title": "LinearSolver",
+      "description": "Linear solver settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "description": "A direct factorisation or an iterative (Krylov) method.",
+          "type": "string",
+          "enum": ["direct", "iterative"]
+        },
+        "preconditioner": {
+          "description": "Preconditioner of an iterative method.",
+          "type": "string",
+          "enum": ["none", "jacobi", "ilu", "amg"]
+        },
+        "relative_tolerance": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+        "max_iterations": { "type": "integer", "minimum": 1 }
       }
     }
   }

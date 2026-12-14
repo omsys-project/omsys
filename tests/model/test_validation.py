@@ -21,6 +21,8 @@ from omsys.model.validation import ValidationResult, validate_case, validate_cas
 CASES = Path(__file__).parent / "cases"
 VALID = sorted((CASES / "valid").iterdir())
 FAILING = sorted((CASES / "invalid").iterdir()) + sorted((CASES / "rejected").iterdir())
+WARNING = sorted((CASES / "warnings").iterdir())
+"""Valid cases that produce warnings: each lists them as ``# issue:`` lines."""
 
 MODEL_AREAS = {"file", "schema", "model", "reference", "material", "units"}
 """Areas of the codes the model layer registers; outer layers test their own codes."""
@@ -97,7 +99,7 @@ def test_every_registered_code_is_produced_by_a_test_case() -> None:
     produced: set[str] = set()
     for path in FAILING:
         produced |= {issue.code for issue in run(path).issues}
-    for path in VALID:
+    for path in VALID + WARNING:
         produced |= {issue.code for issue in run(path, strict=True).issues}
     assert not produced & FALLBACK_CODES
     model_codes = {c.code for c in registered_codes() if c.code.split(".")[0] in MODEL_AREAS}
@@ -198,3 +200,13 @@ def test_alias_expansion_is_refused_before_it_happens() -> None:
     text = "\n".join(levels) + "\nschema: omsys/v0.1\n"
     (issue,) = validate_case_text(text).issues
     assert issue.code == "file.alias_not_allowed"
+
+
+@pytest.mark.parametrize("path", WARNING, ids=lambda p: p.name)
+def test_warning_case_reports_exactly_its_warnings(path: Path) -> None:
+    expected, _ = header(path)
+    result = run(path)
+    assert Counter((i.code, i.pointer) for i in result.issues) == expected
+    assert all(i.severity == "warning" for i in result.issues)
+    assert result.ok
+    assert result.si is not None

@@ -10,7 +10,7 @@ import difflib
 import math
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from jsonschema import Draft202012Validator, ValidationError
@@ -89,7 +89,7 @@ def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
         issues = schema_issues(data)
     if not issues:
         issues = _non_finite(data, "") + _cross_field(data)
-    if not issues:
+    if not _has_errors(issues):
         units = case_to_si(data, strict=strict)
         for unit_issue in units.issues:
             issues.append(
@@ -105,9 +105,16 @@ def validate_case(data: Any, *, strict: bool = False) -> ValidationResult:
             )
         result.conversions = units.conversions
         if units.ok:
-            result.si = units.data
+            time_issues = _time_issues(units.data)
+            issues += time_issues
+            if not time_issues:
+                result.si = units.data
     result.issues = sorted(issues, key=lambda i: (i.severity != "error", i.pointer, i.code))
     return result
+
+
+def _has_errors(issues: list[Issue]) -> bool:
+    return any(issue.severity == "error" for issue in issues)
 
 
 # --- Version ----------------------------------------------------------------------
@@ -246,6 +253,8 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
     if keyword in (
         "minimum",
         "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
         "minItems",
         "maxItems",
         "minLength",
@@ -255,6 +264,8 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
         bound = {
             "minimum": f"at least {value}",
             "maximum": f"at most {value}",
+            "exclusiveMinimum": f"more than {value}",
+            "exclusiveMaximum": f"less than {value}",
             "minItems": f"at least {value} items",
             "maxItems": f"at most {value} items",
             "minLength": f"at least {value} characters",
@@ -265,7 +276,7 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
             Issue(
                 "schema.out_of_range",
                 pointer,
-                f"must have {bound}",
+                f"must be {bound}" if keyword in _VALUE_BOUNDS else f"must have {bound}",
                 expected=bound,
                 found=_short(instance),
             )
@@ -280,6 +291,9 @@ def _from_error(error: ValidationError, base: str) -> list[Issue]:
             )
         ]
     return [Issue("schema.no_matching_form", pointer, error.message)]
+
+
+_VALUE_BOUNDS = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
 
 
 @cache
@@ -541,11 +555,22 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                 )
             )
 
+    analysis = analysis_of(data)
     for name, block in data["physics"].items():
         base = f"/physics/{_escape(name)}"
         region(block["region"], "domain", f"{base}/region")
         for n, bc in enumerate(block.get("boundary_conditions", [])):
             region(bc["boundary"], "boundary", f"{base}/boundary_conditions/{n}/boundary")
+        for parameter in entries[block["type"]][CATALOG_KEY]["parameters"]:
+            if analysis in parameter["required_for"] and parameter["name"] not in block:
+                issues.append(
+                    Issue(
+                        "model.missing_parameter",
+                        base,
+                        f"a {analysis} {block['type']} run needs {parameter['name']!r}",
+                        expected=parameter["name"],
+                    )
+                )
         material = block["material"]
         if material not in materials:
             close = tuple(difflib.get_close_matches(material, sorted(materials), n=3))
@@ -560,19 +585,72 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                 )
             )
             continue
-        # Without solver time settings (issue #63) every run is steady, so only the
-        # properties needed by steady runs can be required.
         for prop in entries[block["type"]][CATALOG_KEY]["material_properties"]:
-            if "steady" in prop["required_for"] and prop["name"] not in materials[material]:
+            if analysis in prop["required_for"] and prop["name"] not in materials[material]:
                 near = difflib.get_close_matches(prop["name"], sorted(materials[material]), n=1)
                 issues.append(
                     Issue(
                         "material.missing_property",
                         f"/materials/{_escape(material)}",
-                        f"material {material!r} needs {prop['name']!r} for {block['type']}",
+                        f"material {material!r} needs {prop['name']!r} for a {analysis} "
+                        f"{block['type']} run",
                         expected=prop["name"],
                         found=near[0] if near else None,
                         fix=f"rename `{near[0]}` to `{prop['name']}`" if near else None,
                     )
                 )
+
+    linear = data.get("solver", {}).get("linear", {})
+    if linear.get("method") == "direct" and "preconditioner" in linear:
+        issues.append(
+            Issue(
+                "model.conflicting_solver_settings",
+                "/solver/linear/preconditioner",
+                "a direct solver takes no preconditioner",
+                fix="remove `preconditioner`, or set `method: iterative`",
+            )
+        )
+    if "backend_options" in data.get("solver", {}):
+        issues.append(
+            Issue(
+                "model.not_portable",
+                "/solver/backend_options",
+                "the case uses backend options, so other backends may not run it the same way",
+                found=", ".join(sorted(data["solver"]["backend_options"])),
+            )
+        )
     return issues
+
+
+def analysis_of(data: dict[str, Any]) -> Literal["steady", "transient"]:
+    """Return whether a schema-valid case is a steady or a transient run (ADR 0055)."""
+    return "transient" if "time" in data.get("solver", {}) else "steady"
+
+
+def _time_issues(si: dict[str, Any]) -> list[Issue]:
+    """Check the time range of a case in SI."""
+    time = si.get("solver", {}).get("time")
+    if time is None:
+        return []
+    start, end, step = float(time.get("start", 0.0)), float(time["end"]), float(time["step"])
+    if end <= start:
+        return [
+            Issue(
+                "model.invalid_time_range",
+                "/solver/time/end",
+                f"the end time ({end:g} s) must be after the start ({start:g} s)",
+                expected=f"> {start:g} s",
+                found=f"{end:g} s",
+            )
+        ]
+    if not 0 < step <= end - start:
+        return [
+            Issue(
+                "model.invalid_time_step",
+                "/solver/time/step",
+                f"the time step must be positive and at most end - start ({end - start:g} s)",
+                expected=f"0 < step <= {end - start:g} s",
+                found=f"{step:g} s",
+            )
+        ]
+    return []

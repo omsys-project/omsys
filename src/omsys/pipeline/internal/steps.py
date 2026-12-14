@@ -32,11 +32,9 @@ from omsys.pipeline.internal.limits import (
 
 
 def analysis_of(case: SICase) -> Analysis:
-    """Return whether the case asks for a steady or a transient run.
-
-    Every run is steady until the case file has time settings (issue #63).
-    """
-    return "steady"
+    """Return whether the case asks for a steady or a transient run (ADR 0055)."""
+    solver = case.case.solver
+    return "transient" if solver is not None and solver.time is not None else "steady"
 
 
 def resources_of(case: SICase) -> Resources:
