@@ -169,7 +169,11 @@ def _text_compare(result: dict[str, Any]) -> None:
         print(f"  {backend['name']} ({engine}): {backend['status']}")
     for rule in result["rules"]:
         spread = ", ".join("-" if s is None else f"{s:.3g}" for s in rule["spread"])
-        print(f"  {rule['rule']} {rule['subject']}: spread of the {rule['measured']} {spread}")
+        norm = "" if rule["norm"] is None else f" {rule['norm']}"
+        print(
+            f"  {rule['rule']} {rule['subject']}{norm}: spread of the {rule['measured']}"
+            f" {spread or 'not measured'}"
+        )
     print(f"report: {Path(result['directory']) / 'comparison.md'}")
 
 

@@ -31,11 +31,11 @@ omsys run case.yaml --backend fenicsx --wall-time "10 min"
 
 `omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report.
 
-`--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify`, it bounds the run of each refinement level.
+`--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify` and `compare`, it bounds the run of each refinement level.
 
 `omsys verify` runs a [verification benchmark](verification.md) once, or once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.
 
-`omsys compare` runs a benchmark on each backend named with `--backend`, two or more, or on every installed backend when none is named. Each backend's runs go to a folder of its own in the output directory, and each is judged by the benchmark's rules, as `verify` judges it. The directory then holds `comparison.json`, the command's result, and its report, `comparison.md` and `comparison.html`: what each backend measured for each rule, side by side, and the spread between them. The spread is reported, never judged: the command fails only when a backend fails the benchmark's rules ([verification benchmarks](verification.md#comparing-backends)).
+`omsys compare` runs a benchmark on each backend named with `--backend`, two or more, or on every installed backend when none is named. Each backend's runs go to a folder of its own in the output directory, and each is judged by the benchmark's rules, as `verify` judges it. The directory then holds `comparison.json`, the command's result, and its report, `comparison.md` and `comparison.html`: what each backend measured for each rule, side by side, and the spread between them. The spread is reported, never judged: the command fails only when a backend fails the benchmark's rules or refuses the case ([verification benchmarks](verification.md#comparing-backends)).
 
 ```bash
 omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --backend mfem

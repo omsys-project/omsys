@@ -1092,6 +1092,9 @@
             "required": [
               "rule",
               "subject",
+              "norm",
+              "component",
+              "time",
               "measured",
               "expected",
               "by_backend",
@@ -1109,6 +1112,27 @@
               "subject": {
                 "description": "The rule's field, or the published value's name.",
                 "type": "string"
+              },
+              "norm": {
+                "description": "The rule's norm; null for point_value.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "component": {
+                "description": "The published value's component; null otherwise.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "time": {
+                "description": "The time of the measured step, in seconds; null for the last step.",
+                "type": [
+                  "number",
+                  "null"
+                ]
               },
               "measured": {
                 "description": "Which list of the backends' rule results is compared.",

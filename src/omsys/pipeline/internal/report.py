@@ -201,7 +201,7 @@ def to_html(blocks: list[Block], title: str, source: tuple[str, str] = RUN_SOURC
 # --- values as the record holds them -----------------------------------------------------
 
 
-def _number(value: Any) -> str:
+def number(value: Any) -> str:
     """Write a number exactly as the record holds it (shortest round-trip form)."""
     if isinstance(value, bool):
         return "yes" if value else "no"
@@ -211,7 +211,7 @@ def _number(value: Any) -> str:
 
 
 def _residual(value: Any) -> str:
-    return "not finite" if value is None else _number(value)
+    return "not finite" if value is None else number(value)
 
 
 def _json(value: Any) -> str:
@@ -225,7 +225,7 @@ def _as_written(value: Any) -> Text:
         unit = value.get("unit")
         return _text(Code(value["expression"]), f" in {unit}" if isinstance(unit, str) else None)
     if isinstance(value, int | float) and not isinstance(value, bool):
-        return (Code(_number(value)),)
+        return (Code(number(value)),)
     return (Code(_json(value)),)
 
 
@@ -339,7 +339,7 @@ def _formulation(record: dict[str, Any]) -> list[Block]:
                         (
                             (character["type"],),
                             (character["linearity"],),
-                            (_number(character["symmetric"]),),
+                            (number(character["symmetric"]),),
                             (character["definiteness"].replace("_", " "),),
                             _or_dash(character.get("notes")),
                         ),
@@ -365,10 +365,10 @@ def _inputs(record: dict[str, Any]) -> list[Block]:
         )
         rows: list[tuple[Text, ...]] = []
         for value in case["values"]:
-            conversion = f"× {_number(value['scale'])}"  # noqa: RUF001
+            conversion = f"× {number(value['scale'])}"  # noqa: RUF001
             if value["offset"]:
-                conversion += f" + {_number(value['offset'])}"
-            si: Text = ("expression",) if value["si"] is None else (Code(_number(value["si"])),)
+                conversion += f" + {number(value['offset'])}"
+            si: Text = ("expression",) if value["si"] is None else (Code(number(value["si"])),)
             rows.append(
                 (
                     (Code(value["pointer"]),),
@@ -425,9 +425,9 @@ def _mesh(record: dict[str, Any]) -> list[Block]:
                 (("Mesher",), _component(mesh["mesher"])),
                 (("File",), (Code(mesh["file"]),)),
                 (("Format",), (mesh["format"],)),
-                (("Dimension",), (_number(mesh["dimension"]),)),
-                (("Nodes",), (_number(mesh["nodes"]),)),
-                (("Cells",), (_number(mesh["cells"]),)),
+                (("Dimension",), (number(mesh["dimension"]),)),
+                (("Nodes",), (number(mesh["nodes"]),)),
+                (("Cells",), (number(mesh["cells"]),)),
             ),
         ),
     ]
@@ -436,7 +436,7 @@ def _mesh(record: dict[str, Any]) -> list[Block]:
             Table(
                 ("Region", "Kind", "Tag"),
                 tuple(
-                    ((Code(name),), (region["kind"],), (_number(region["tag"]),))
+                    ((Code(name),), (region["kind"],), (number(region["tag"]),))
                     for name, region in mesh["regions"].items()
                 ),
             )
@@ -493,7 +493,7 @@ def _convergence(record: dict[str, Any]) -> list[Block]:
     if diagnostics is None:
         return [*blocks, Paragraph(("No diagnostics: the backend did not run.",))]
     converged = diagnostics["converged"]
-    said = "not reported" if converged is None else _number(converged)
+    said = "not reported" if converged is None else number(converged)
     blocks.append(Paragraph(("Converged: ", Code(said), ".")))
     history = diagnostics["convergence"]
     if not history:
@@ -511,9 +511,9 @@ def _convergence(record: dict[str, Any]) -> list[Block]:
             if omitted and n == CONVERGENCE_ROWS:
                 gap = (f"{omitted} rows not shown; see run.json",)
                 rows.append((gap, ("…",), ("…",)) if timed else (gap, ("…",)))
-            cells: list[Text] = [(_number(row["iteration"]),)]
+            cells: list[Text] = [(number(row["iteration"]),)]
             if timed:
-                cells.append(_or_dash(None if row.get("time") is None else _number(row["time"])))
+                cells.append(_or_dash(None if row.get("time") is None else number(row["time"])))
             cells.append((_residual(row["residual"]),))
             rows.append(tuple(cells))
         blocks.append(Table(header, tuple(rows)))
@@ -595,7 +595,7 @@ def _environments(record: dict[str, Any]) -> list[Block]:
                     (Code(e["name"]),),
                     (e["python"],),
                     (e["platform"],),
-                    (_number(e["packages"]),),
+                    (number(e["packages"]),),
                     (Code(e["file"]),),
                     (Code(e["sha256"]),),
                 )
@@ -620,7 +620,7 @@ def _steps(record: dict[str, Any]) -> list[Block]:
                     (Code(s["step"]),),
                     ("stopped by omsys; see Issues",)
                     if s["exit_code"] is None
-                    else (_number(s["exit_code"]),),
+                    else (number(s["exit_code"]),),
                     (Code(s["log"]),),
                 )
                 for s in record["steps"]
@@ -639,7 +639,7 @@ def _timing(record: dict[str, Any]) -> list[Block]:
             (
                 (("Started",), (volatile["started"],)),
                 (("Finished",), (volatile["finished"],)),
-                (("Seconds",), (_number(volatile["seconds"]),)),
+                (("Seconds",), (number(volatile["seconds"]),)),
             ),
         ),
     ]
@@ -647,7 +647,7 @@ def _timing(record: dict[str, Any]) -> list[Block]:
         blocks.append(
             Table(
                 ("Engine phase", "Seconds"),
-                tuple(((name,), (_number(s),)) for name, s in volatile["timings"].items()),
+                tuple(((name,), (number(s),)) for name, s in volatile["timings"].items()),
             )
         )
     seconds = volatile.get("steps", [])
@@ -656,7 +656,7 @@ def _timing(record: dict[str, Any]) -> list[Block]:
             Table(
                 ("Step", "Seconds"),
                 tuple(
-                    ((Code(step["step"]),), (_number(s),))
+                    ((Code(step["step"]),), (number(s),))
                     for step, s in zip(record["steps"], seconds, strict=True)
                 ),
             )
@@ -666,7 +666,7 @@ def _timing(record: dict[str, Any]) -> list[Block]:
             Table(
                 ("Result file", "Bytes", "SHA-256"),
                 tuple(
-                    ((Code(r["file"]),), (_number(r["bytes"]),), (Code(r["sha256"]),))
+                    ((Code(r["file"]),), (number(r["bytes"]),), (Code(r["sha256"]),))
                     for r in volatile["results"]
                 ),
             )

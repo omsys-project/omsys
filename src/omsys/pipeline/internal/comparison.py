@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.pipeline.internal.fields import ReaderUnavailable, modules
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.report import (
     Block,
@@ -25,12 +26,12 @@ from omsys.pipeline.internal.report import (
     Paragraph,
     Table,
     Text,
-    _number,
+    number,
     to_html,
     to_markdown,
 )
 from omsys.pipeline.internal.run import Component, claim
-from omsys.pipeline.internal.verification import verify_benchmark
+from omsys.pipeline.internal.verification import load_benchmark, verify_benchmark
 
 FILES = ("comparison.json", "comparison.md", "comparison.html")
 MEASURED = {
@@ -77,11 +78,33 @@ def compare_benchmark(
                 Issue(
                     "compare.backends_required",
                     "",
-                    f"a comparison needs two backends or more, and {len(backends)} was given",
-                    fix="name two backends or more, or install them",
+                    f"a comparison needs two backends or more, and only "
+                    f"{', '.join(backends) or 'none'} can be used",
+                    fix="name two installed backends or more",
                 )
             ],
         )
+    unusable = [n for n in backends if n in FILES or not n or "/" in n or "\\" in n]
+    if unusable:
+        return ComparisonResult(
+            None,
+            [
+                Issue(
+                    "compare.backends_required",
+                    "",
+                    f"a backend's name cannot be a folder of the comparison: {', '.join(unusable)}",
+                    fix="name backends whose names are plain folder names",
+                )
+            ],
+        )
+    # Check the benchmark before anything is written: it is the same for every backend.
+    loaded, problems = load_benchmark(benchmark_file)
+    if loaded is None:
+        return ComparisonResult(None, problems)
+    try:
+        modules()
+    except ReaderUnavailable as err:
+        return ComparisonResult(None, [err.issue])
     directory = directory.absolute()
     names = list(backends)
     claim(directory, "comparison", names[0])
@@ -96,7 +119,7 @@ def compare_benchmark(
             limits=limits,
             requested_wall_time=requested_wall_time,
         )
-        if done.result is None:  # the benchmark itself is invalid: the same for every backend
+        if done.result is None:  # checked above, so only if the file changed meanwhile
             return ComparisonResult(None, done.issues)
         issues += [replace(i, message=f"{name}: {i.message}") for i in done.issues]
         entries.append(_entry(name, directory / name, done.result))
@@ -151,6 +174,9 @@ def _rules(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
             {
                 "rule": rule["rule"],
                 "subject": rule["value"] if rule["rule"] == "point_value" else rule["field"],
+                "norm": rule.get("norm"),
+                "component": rule.get("component"),
+                "time": rule.get("time"),
                 "measured": key,
                 "expected": rule.get("expected"),
                 "by_backend": measured,
@@ -164,7 +190,7 @@ def _rules(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _or_dash(value: Any) -> str:
-    return "-" if value is None else _number(value)
+    return "-" if value is None else number(value)
 
 
 def comparison_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
@@ -194,7 +220,9 @@ def comparison_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
                     (Code(e["directory"]),),
                     (
                         "; ".join(
-                            f"{level['status']}, {_or_dash(level['cells'])} cells"
+                            level["status"]
+                            if level["cells"] is None
+                            else f"{level['status']}, {level['cells']} cells"
                             for level in e["verification"]["levels"]
                         ),
                     ),
@@ -204,20 +232,37 @@ def comparison_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         ),
         Heading(2, "Rules"),
     ]
+    first = record["backends"][0]["verification"]["levels"]
+    levels = [
+        str(n) if level["value"] is None else f"{n} ({level['value']})"
+        for n, level in enumerate(first, start=1)
+    ]
     for n, rule in enumerate(record["rules"]):
         _, what = MEASURED[rule["rule"]]
         verdicts = ", ".join(
             f"{e['name']} {e['verification']['rules'][n]['status']}" for e in record["backends"]
         )
-        blocks.append(Heading(3, f"{rule['rule']}: {rule['subject']}"))
+        details = [
+            "" if rule["norm"] is None else f"{rule['norm']} norm",
+            "" if rule["component"] is None else f"component {rule['component']}",
+            "" if rule["time"] is None else f"at t = {number(rule['time'])} s",
+        ]
+        shown = ", ".join(filter(None, details))
+        blocks.append(
+            Heading(3, f"{rule['rule']}: {rule['subject']}" + (f" ({shown})" if shown else ""))
+        )
         reference = []
         if rule["expected"] is not None:
             label = "Published value" if rule["rule"] == "point_value" else "Expected rate"
-            reference = [f" {label}: {_number(rule['expected'])}."]
-        blocks.append(Paragraph((f"Each backend's {what}s, in SI units. {verdicts}.", *reference)))
+            reference = [f" {label}: {number(rule['expected'])}."]
+        units = "" if what == "rate" else ", in SI units"
+        blocks.append(Paragraph((f"Each backend's {what}s{units}. {verdicts}.", *reference)))
+        if not rule["spread"]:
+            blocks.append(Paragraph(("No backend measured it.",)))
+            continue
         rows = []
         for k, spread in enumerate(rule["spread"]):
-            level = f"{k + 1} to {k + 2}" if rule["measured"] == "rates" else str(k + 1)
+            level = f"{k + 1} to {k + 2}" if rule["measured"] == "rates" else levels[k]
             row: list[Text] = [(level,)]
             for name in names:
                 values = rule["by_backend"][name]

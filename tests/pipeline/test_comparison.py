@@ -137,7 +137,7 @@ def test_an_invalid_benchmark_runs_nowhere(tmp_path: Path) -> None:
     )
     assert done.result is None
     assert {i.code for i in done.issues} == {"verify.invalid_benchmark"}
-    assert not (tmp_path / "runs" / "b").exists()
+    assert not (tmp_path / "runs").exists()
 
 
 def test_two_backends_are_needed(tmp_path: Path) -> None:
@@ -167,3 +167,66 @@ def test_the_report_is_a_function_of_the_record(tmp_path: Path) -> None:
     markdown, html = render_comparison(done.result)
     assert markdown == (tmp_path / "runs" / "comparison.md").read_text("utf-8")
     assert html == (tmp_path / "runs" / "comparison.html").read_text("utf-8")
+
+
+def test_a_backend_name_must_be_a_plain_folder(tmp_path: Path) -> None:
+    path = benchmark(tmp_path, [point_value(0.2)])
+    for name in ("comparison.json", "a/b"):
+        done = compare_benchmark(
+            path, tmp_path / "runs", mesher=MESHER, backends={name: FIELD, "b": OFFSET}
+        )
+        assert [i.code for i in done.issues] == ["compare.backends_required"]
+    assert not (tmp_path / "runs").exists()
+
+
+def test_rules_of_one_field_are_told_apart(tmp_path: Path) -> None:
+    rule = {"rule": "max_error", "field": "temperature", "tolerance": 1, "reason": "r"}
+    path = benchmark(
+        tmp_path,
+        [{**rule, "norm": "nodal"}, {**rule, "norm": "l2", "time": 0}],
+        published=None,
+        exact={"temperature": "1 + x"},
+    )
+    done = compare_benchmark(
+        path, tmp_path / "runs", mesher=MESHER, backends={"a": FIELD, "b": OFFSET}
+    )
+    assert done.result is not None
+    assert [(r["norm"], r["time"]) for r in done.result["rules"]] == [("nodal", None), ("l2", 0)]
+    markdown = (tmp_path / "runs" / "comparison.md").read_text("utf-8")
+    assert "### max\\_error: temperature (nodal norm)" in markdown
+    assert "### max\\_error: temperature (l2 norm, at t = 0 s)" in markdown
+
+
+def test_a_rate_no_backend_measured_says_so() -> None:
+    from omsys.pipeline.internal.comparison import render_comparison
+
+    verification = {
+        "levels": [{"value": 0.5, "status": "refused", "cells": None}],
+        "rules": [{"status": "failed"}],
+    }
+    backends = [
+        {
+            "name": n,
+            "engine": None,
+            "status": "failed",
+            "directory": n,
+            "verification": verification,
+        }
+        for n in ("a", "b")
+    ]
+    rule: dict[str, Any] = {
+        "rule": "temporal_rate",
+        "subject": "temperature",
+        "norm": "l2",
+        "component": None,
+        "time": None,
+        "measured": "rates",
+        "expected": 2,
+        "by_backend": {"a": [], "b": []},
+        "spread": [],
+    }
+    record = {"title": "t", "benchmark": "b.yaml", "backends": backends, "rules": [rule]}
+    markdown, _ = render_comparison(record)
+    assert "Each backend's rates. a failed, b failed. Expected rate: 2." in markdown
+    assert "No backend measured it." in markdown
+    assert "| `a` | - | failed | `a` | refused |" in markdown
