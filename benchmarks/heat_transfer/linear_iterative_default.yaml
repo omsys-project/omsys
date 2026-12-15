@@ -1,0 +1,36 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction solved iteratively with the default preconditioner
+problem: |
+  Steady heat conduction on the unit square $\Omega = (0, 1)^2$ with $k = 45$ W/(m K) and
+  no source:
+
+  $$-\nabla \cdot (k \nabla T) = 0 \quad \text{in } \Omega.$$
+
+  The temperature is held at 300 K on $x = 0$, and the face $x = 1$ exchanges heat by
+  convection, $-k\, \partial T / \partial n = h (T - T_\infty)$, with $h = 10$ W/(m² K)
+  and $T_\infty = 850$ K; the other sides are insulated. The ambient is hotter than
+  the face, so heat enters there. With $T = 300 + 100\, x$ K the flux entering through
+  $x = 1$ is $k \cdot 100 = 4500$ W/m², equal to $h (T_\infty - T(1)) = 10 (850 - 400)$,
+  so that is the solution.
+
+  The solution is linear, so linear Lagrange elements hold it exactly: the only error
+  is the rounding of the linear solve, far below the tolerance of $10^{-6}$ K.
+
+  The linear system is solved with conjugate gradients to a relative residual of
+  $10^{-12}$ with the preconditioner each backend chooses when the case names none:
+  algebraic multigrid on FEniCSx, Jacobi on MFEM. The tolerance of $10^{-6}$ K bounds
+  the error the iterative solve leaves at that residual on this mesh.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.
+  Linear Lagrange elements contain every linear function: S. C. Brenner and L. R. Scott, "The
+  mathematical theory of finite element methods", 3rd ed., Springer, 2008, chapter 0.'
+case: linear_iterative_default.case.yaml
+exact:
+  temperature: "300 + 100*x"
+rules:
+- rule: max_error
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-06
+  reason: an iterative solve to a relative residual of 1e-12 leaves an error far below 1e-6
+    K here

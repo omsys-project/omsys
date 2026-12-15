@@ -8,7 +8,7 @@ problem: |
 
   The displacement is that of uniaxial tension,
   $u = (2.5 \times 10^{-4} x,\ -6.25 \times 10^{-5} y,\ 0)$ m, held exactly by linear
-  elements; a pressure applied with the wrong sign would double or cancel it.
+  elements; a pressure applied with the wrong sign would reverse it.
 source: 'Uniaxial stress and Hooke''s law: S. P. Timoshenko and J. N. Goodier, "Theory of
   elasticity", 3rd ed., McGraw-Hill, 1970, chapters 1 and 2. Linear and quadratic Lagrange
   elements reproduce linear and quadratic displacements exactly (the patch test): O. C. Zienkiewicz,
@@ -25,5 +25,5 @@ rules:
   field: displacement
   norm: nodal
   tolerance: 2.5e-14
-  reason: a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the largest
-    displacement
+  reason: a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the strain
+    S / E over a unit length

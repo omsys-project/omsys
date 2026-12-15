@@ -1,8 +1,8 @@
-"""The verification harness on FEniCSx: the shipped benchmarks pass, wrong ones fail (ADR 0062).
+"""The verification harness on FEniCSx: wrong benchmarks fail (ADR 0062).
 
 Locally skipped when the ``gmsh`` or ``fenicsx`` environment is not installed; in CI
-they must run. Every engine passing the shipped benchmark is tested in
-``tests/adapters/test_engines.py``.
+they must run. The shipped benchmarks passing on every engine is tested in
+``tests/adapters/test_benchmarks.py``.
 """
 
 import json
@@ -69,20 +69,3 @@ def test_identical_levels_do_not_refine(tmp_path: Path) -> None:
     assert done.result is not None and done.result["status"] == "failed"
     assert [i.code for i in done.issues] == ["verify.not_refined", "verify.rule_failed"]
     assert done.result["rules"][0]["rates"] == []
-
-
-CUBE = """\
-schema: omsys/v0.1
-problem: {kind: field}
-geometry: {shape: box, min: [0, 0, 0], max: [1, 1, 1]}
-mesh: {generator: gmsh, size: 0.25}
-materials: {unit: {conductivity: 1}}
-physics:
-  body:
-    type: heat_transfer
-    region: domain
-    material: unit
-    boundary_conditions:
-      - {boundary: xmin, type: temperature, value: 300 K}
-      - {boundary: xmax, type: temperature, value: 310 K}
-"""

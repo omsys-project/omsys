@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from engines import (
+    CONVECTION,
     ENGINES,
     FLUX,
     HERE,
@@ -73,6 +74,14 @@ def test_temperature_below_absolute_zero_is_reported(
         ("units.below_absolute_zero", f"/physics/body/boundary_conditions/{pointer}")
     ]
     assert run.results is None
+
+
+def test_an_iterative_solve_reports_its_convergence(engine: str, tmp_path: Path) -> None:
+    extra = "solver: {linear: {method: iterative, relative_tolerance: 1e-12}}"
+    run = solve(case_from(square(CONVECTION, extra=extra)), tmp_path, engine)
+    assert run.issues == []
+    assert run.diagnostics is not None and run.diagnostics.converged
+    assert run.diagnostics.convergence[0].iteration > 0
 
 
 def test_solver_failure_is_reported(engine: str, tmp_path: Path) -> None:

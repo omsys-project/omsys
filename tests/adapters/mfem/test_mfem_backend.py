@@ -1,6 +1,6 @@
 """What only the MFEM backend does: one process, no AMG, its own platforms (ADR 0026, ADR 0070).
 
-The exact solutions every engine must reproduce are in ``tests/adapters/test_engines.py``.
+Its results are checked by the benchmarks, in ``tests/adapters/test_benchmarks.py``.
 """
 
 import json

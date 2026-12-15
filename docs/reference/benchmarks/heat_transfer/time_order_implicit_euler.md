@@ -21,6 +21,10 @@ error in space and the error at $t = 1$ s is that of the time integration alone.
 implicit Euler scheme is of order 1: halving the step from 0.1 s to 0.05 s must divide
 the error by $2^1$, a rate within 0.1 of 1.
 
+The rate is measured at the last step, so a second rule bounds the error at
+$t = 1$ s itself, by 0.05 K, which only a run that reaches that time can meet:
+the error the scheme leaves there at a step of 0.1 s is a fraction of that bound.
+
 ## Reference
 
 Analytical: the exact solution, in SI units, of x, y, z (m) and t (s).
@@ -77,6 +81,7 @@ The case runs once per value of `/solver/time/step`: `0.1 s`, `0.05 s`.
 | Rule | Field | Norm | Expected | Tolerance | Reason |
 |---|---|---|---|---|---|
 | Convergence rate in the time step | `temperature` | L2 | 1 | ± 0.1 | the implicit Euler scheme is of order 1 in time |
+| Maximum error | `temperature` | nodal |  | ≤ 0.05 K at t = 1 s | at a step of 0.1 s the implicit Euler scheme stays within 0.05 K of the solution, and the run must reach t = 1 s |
 
 Changing a tolerance needs review ([ADR 0032](../../../adr/0032-benchmark-tolerances.md)).
 

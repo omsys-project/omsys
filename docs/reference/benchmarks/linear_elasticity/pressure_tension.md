@@ -17,7 +17,7 @@ $n = (1, 0)$, it is the traction $S = 50$ MPa along $x$. Steel with Young's modu
 
 The displacement is that of uniaxial tension,
 $u = (2.5 \times 10^{-4} x,\ -6.25 \times 10^{-5} y,\ 0)$ m, held exactly by linear
-elements; a pressure applied with the wrong sign would double or cancel it.
+elements; a pressure applied with the wrong sign would reverse it.
 
 ## Reference
 
@@ -73,7 +73,7 @@ The case runs once, as written.
 
 | Rule | Field | Norm | Expected | Tolerance | Reason |
 |---|---|---|---|---|---|
-| Maximum error | `displacement` | nodal |  | ≤ 2.5e-14 m | a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the largest displacement |
+| Maximum error | `displacement` | nodal |  | ≤ 2.5e-14 m | a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the strain S / E over a unit length |
 
 Changing a tolerance needs review ([ADR 0032](../../../adr/0032-benchmark-tolerances.md)).
 

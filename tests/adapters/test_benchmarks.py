@@ -7,6 +7,7 @@ skipped, and ``REFUSED`` says which. Locally the tests are skipped when an engin
 environment is not installed; in CI they must run.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -20,15 +21,19 @@ from omsys.pipeline.internal.verification import verify_benchmark
 BENCHMARKS = ROOT / "benchmarks"
 NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark_files(BENCHMARKS)]
 
+ONE_PROCESS = "backend.unsupported_resources"  # MFEM runs on one process (ADR 0070)
+STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 REFUSED = {
-    # engine: benchmarks it refuses, with why. Every other pair must pass.
+    # engine: benchmarks it refuses, with the code its manifest refuses them with.
+    # Every other pair must pass.
     "mfem": {
-        "heat_transfer/linear_two_ranks": "runs on one process (ADR 0070)",
-        "heat_transfer/moving_boundary": "solves steady problems only",
-        "heat_transfer/time_order_bdf2": "solves steady problems only",
-        "heat_transfer/time_order_crank_nicolson": "solves steady problems only",
-        "heat_transfer/time_order_implicit_euler": "solves steady problems only",
-        "linear_elasticity/tension_two_ranks": "runs on one process (ADR 0070)",
+        "heat_transfer/linear_two_ranks": ONE_PROCESS,
+        "heat_transfer/manufactured_two_ranks": ONE_PROCESS,
+        "heat_transfer/moving_boundary": STEADY_ONLY,
+        "heat_transfer/time_order_bdf2": STEADY_ONLY,
+        "heat_transfer/time_order_crank_nicolson": STEADY_ONLY,
+        "heat_transfer/time_order_implicit_euler": STEADY_ONLY,
+        "linear_elasticity/tension_two_ranks": ONE_PROCESS,
     },
 }
 
@@ -51,9 +56,18 @@ def test_benchmark(engine: str, name: str, tmp_path: Path) -> None:
         backend=Component(factory, environment),
     )
     assert done.result is not None, done.issues
-    if name in REFUSED.get(engine, {}):
-        # Refused by the manifest before anything runs, at one level at least.
-        assert "refused" in [level["status"] for level in done.result["levels"]]
-        assert "verify.level_failed" in [i.code for i in done.issues]
+    code = REFUSED.get(engine, {}).get(name)
+    if code is not None:
+        # Each level is refused by the manifest with that code, or runs and succeeds;
+        # one at least is refused.
+        statuses = []
+        for level in done.result["levels"]:
+            record = json.loads((tmp_path / "runs" / level["directory"] / "run.json").read_text())
+            statuses.append(record["status"])
+            if record["status"] == "refused":
+                assert code in [i["code"] for i in record["issues"]], record["issues"]
+            else:
+                assert record["status"] == "succeeded", record["issues"]
+        assert "refused" in statuses
         return
     assert done.passed, [i.message for i in done.issues]

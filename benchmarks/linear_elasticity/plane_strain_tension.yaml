@@ -43,8 +43,8 @@ rules:
   field: displacement
   norm: nodal
   tolerance: 2.5e-14
-  reason: a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the largest
-    displacement
+  reason: a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the strain
+    S / E over a unit length
 - rule: max_error
   field: stress
   norm: nodal

@@ -1,8 +1,9 @@
 benchmark: omsys-benchmark/v1
-title: A plate hanging under its own weight, on second-order elements
+title: A plate standing under its own weight, on second-order elements
 problem: |
-  A plate in plane stress under its own weight $w = 10^6$ N/m³, pointing along $-y$,
-  free at its top $y = 1$. Steel with Young's modulus $E = 200$ GPa and Poisson's ratio $\nu = 0.25$. Equilibrium gives $\sigma_{yy} = w (y - 1)$ and all
+  A plate in plane stress standing on its base $y = 0$ under its own weight
+  $w = 10^6$ N/m³, pointing along $-y$, and free at its top $y = 1$; it is in
+  compression. Steel with Young's modulus $E = 200$ GPa and Poisson's ratio $\nu = 0.25$. Equilibrium gives $\sigma_{yy} = w (y - 1)$ and all
   other stress components 0; the von Mises stress is $w (1 - y)$. The displacement is
   quadratic:
 
@@ -20,7 +21,7 @@ source: 'Uniaxial stress and Hooke''s law: S. P. Timoshenko and J. N. Goodier, "
   elements reproduce linear and quadratic displacements exactly (the patch test): O. C. Zienkiewicz,
   R. L. Taylor and J. Z. Zhu, "The finite element method: its basis and fundamentals", 7th
   ed., Butterworth-Heinemann, 2013, chapter 9.'
-case: hanging_plate.case.yaml
+case: standing_plate.case.yaml
 exact:
   displacement:
   - "-1.25e-6*x*(y - 1)"

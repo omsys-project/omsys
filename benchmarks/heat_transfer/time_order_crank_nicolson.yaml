@@ -11,6 +11,10 @@ problem: |
   error in space and the error at $t = 1$ s is that of the time integration alone. The
   Crank-Nicolson scheme is of order 2: halving the step from 0.1 s to 0.05 s must divide
   the error by $2^2$, a rate within 0.1 of 2.
+
+  The rate is measured at the last step, so a second rule bounds the error at
+  $t = 1$ s itself, by 0.001 K, which only a run that reaches that time can meet:
+  the error the scheme leaves there at a step of 0.1 s is a fraction of that bound.
 source: 'Time integration orders: E. Hairer and G. Wanner, "Solving ordinary differential
   equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapters
   IV.3 and V.1 (implicit Euler order 1, BDF2 and Crank-Nicolson order 2).'
@@ -29,3 +33,10 @@ rules:
   expected: 2
   tolerance: 0.1
   reason: the Crank-Nicolson scheme is of order 2 in time
+- rule: max_error
+  field: temperature
+  norm: nodal
+  tolerance: 0.001
+  time: 1
+  reason: at a step of 0.1 s the Crank-Nicolson scheme stays within 0.001 K of the solution,
+    and the run must reach t = 1 s

@@ -6,11 +6,12 @@ problem: |
 
   $$-\nabla \cdot (k \nabla T) = 0 \quad \text{in } \Omega.$$
 
-  The temperature is held at 300 K on $x = 0$, and the face $x = 1$ loses heat by
+  The temperature is held at 300 K on $x = 0$, and the face $x = 1$ exchanges heat by
   convection, $-k\, \partial T / \partial n = h (T - T_\infty)$, with $h = 10$ W/(m² K)
-  and $T_\infty = 850$ K; the other faces are insulated. With $T = 300 + 100\, x$ K
-  the flux through $x = 1$ is $k \cdot 100 = 4500$ W/m², equal to
-  $h (T_\infty - T(1)) = 10 (850 - 400)$, so that is the solution.
+  and $T_\infty = 850$ K; the other faces are insulated. The ambient is hotter than
+  the face, so heat enters there. With $T = 300 + 100\, x$ K the flux entering through
+  $x = 1$ is $k \cdot 100 = 4500$ W/m², equal to $h (T_\infty - T(1)) = 10 (850 - 400)$,
+  so that is the solution.
 
   The solution is linear, so linear Lagrange elements hold it exactly: the only error
   is the rounding of the linear solve, far below the tolerance of $10^{-8}$ K.

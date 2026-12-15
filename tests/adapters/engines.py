@@ -124,13 +124,13 @@ def solve(case: SICase, tmp_path: Path, engine: str = "fenicsx") -> BackendRun:
     return run
 
 
-def square(physics: str, *, size: str = "0.125", extra: str = "", material: str = "") -> str:
+def square(physics: str, *, extra: str = "", material: str = "") -> str:
     """Return a heat conduction case on the unit square, k = 45 W/(m K)."""
     return f"""
 schema: omsys/v0.1
 problem: {{kind: field}}
 geometry: {{shape: rectangle, min: [0, 0], max: [1, 1]}}
-mesh: {{generator: gmsh, size: {size}}}
+mesh: {{generator: gmsh, size: 0.125}}
 materials:
   steel:
     conductivity: 45
@@ -158,18 +158,15 @@ def elastic(
     conditions: str,
     *,
     plane: str = "plane: stress",
-    shape: str = "{shape: rectangle, min: [0, 0], max: [1, 1]}",
     size: str = "0.25",
-    order: int = 1,
     extra: str = "",
-    body_force: str = "",
 ) -> str:
     """Return a linear elasticity case, steel with E = 200 GPa and nu = 0.25."""
     return f"""
 schema: omsys/v0.1
 problem: {{kind: field}}
-geometry: {shape}
-mesh: {{generator: gmsh, size: {size}, order: {order}}}
+geometry: {{shape: rectangle, min: [0, 0], max: [1, 1]}}
+mesh: {{generator: gmsh, size: {size}}}
 materials: {{steel: {{youngs_modulus: 200 GPa, poisson_ratio: 0.25}}}}
 physics:
   body:
@@ -177,7 +174,6 @@ physics:
     region: domain
     material: steel
     {plane}
-    {body_force}
     boundary_conditions:
 {conditions}
 {extra}
