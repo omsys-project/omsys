@@ -1,0 +1,126 @@
+"""The native case every adapter's solver reads, by its fields (ADR 0057, ADR 0070).
+
+``translate`` writes it as JSON into the native case, next to a copy of the mesh. It
+holds data only: values in SI, expression trees, region tags and solver choices. A
+solver reads it; no source code is generated. Each backend adds its own fields.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from omsys.model.errors import Issue
+from omsys.pipeline.interfaces import ExpressionConversion, Message
+
+Value = float | ExpressionConversion
+"""A value in SI, or an expression with its conversion to SI."""
+
+
+class Condition(Message):
+    """A boundary condition on the facets with one physical-group tag."""
+
+    pointer: str
+    """JSON pointer of the condition in the case, for error messages."""
+    region: str
+    tag: int
+    type: Literal["temperature", "heat_flux", "convection"]
+    value: Value | None = None
+    """Temperature (K) or heat flux into the domain (W/m²)."""
+    coefficient: float | None = None
+    """Heat transfer coefficient, W/(m²·K), for convection."""
+    ambient: Value | None = None
+    """Ambient temperature (K), for convection."""
+
+
+Axis = Literal["x", "y", "z"]
+HEAT_FIELDS = ("temperature",)
+ELASTICITY_FIELDS = ("displacement", "stress", "von_mises_stress")
+"""The result fields the solver writes, one VTKHDF file each (ADR 0057, ADR 0069)."""
+
+
+class ElasticCondition(Message):
+    """A boundary condition of linear elasticity on the facets with one tag."""
+
+    pointer: str
+    region: str
+    tag: int
+    type: Literal["displacement", "traction", "pressure"]
+    components: dict[Axis, Value] = Field(default_factory=dict)
+    """Displacement (m) or traction (Pa) by axis; displacements left out are free,
+    tractions left out are 0."""
+    pressure: Value | None = None
+    """Pressure (Pa) pushing on the boundary, for ``pressure``."""
+
+
+class Elasticity(Message):
+    """Linear elasticity, for the ``linear_elasticity`` catalog entry (ADR 0066)."""
+
+    youngs_modulus: float
+    poisson_ratio: float
+    plane: Literal["stress", "strain"] | None
+    """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
+    body_force: dict[Axis, Value] = Field(default_factory=dict)
+    conditions: list[ElasticCondition] = Field(default_factory=list)
+
+
+class TimeSettings(Message):
+    """Fixed-step time integration."""
+
+    start: float
+    end: float
+    step: float
+    scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"]
+
+
+class LinearSolverSettings(Message):
+    """The linear solver, after omsys's defaults are applied; recorded in the run record."""
+
+    method: Literal["direct", "iterative"]
+    preconditioner: Literal["none", "jacobi", "ilu", "amg"] | None
+    relative_tolerance: float
+    max_iterations: int
+    chosen_by: Literal["case", "default"]
+    """Whether the case set the method or omsys chose it."""
+
+
+class PhysicsProblem(Message):
+    """Heat conduction or linear elasticity on a mesh.
+
+    ``elasticity`` is set for linear elasticity; otherwise the problem is heat
+    conduction, with ``conductivity`` and the fields after it.
+    """
+
+    mesh: str
+    """Mesh file name, relative to the native case directory."""
+    dimension: Literal[2, 3]
+    physics: str
+    """JSON pointer of the physics block in the case, for error messages."""
+    domain_region: str
+    domain_tag: int
+    elasticity: Elasticity | None = None
+    conductivity: float | None = None
+    density: float | None = None
+    specific_heat: float | None = None
+    source: Value | None = None
+    initial_temperature: Value | None = None
+    conditions: list[Condition] = Field(default_factory=list)
+    time: TimeSettings | None = None
+    linear: LinearSolverSettings
+
+
+def sliding(pointer: str, free: list[str]) -> Issue:
+    """Return the issue of an elastic body whose displacement no boundary holds along ``free``.
+
+    The body could slide that way, so the displacement is not determined.
+    """
+    return Issue(
+        "backend.not_well_posed",
+        pointer,
+        "no boundary prescribes the displacement along "
+        + " or ".join(free)
+        + ", so the body is free to move that way and the displacement is not determined",
+        found=", ".join(free),
+        fix="add a displacement condition with " + ", ".join(f"`{a}`" for a in free),
+    )
