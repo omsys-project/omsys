@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Refined by: [0032](0032-benchmark-tolerances.md)
+- Refined by: [0032](0032-benchmark-tolerances.md), [0062](0062-verification-harness.md), [0071](0071-benchmarks-for-every-end-to-end-check.md)
 
 ## Context
 

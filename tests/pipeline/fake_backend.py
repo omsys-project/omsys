@@ -300,3 +300,49 @@ class BrokenManifestBackend(FakeBackend):
 
     def capabilities(self) -> Manifest:
         return self.manifest.model_construct(**{**dict(self.manifest), "parallel": "maybe"})
+
+
+class FieldBackend(FakeBackend):
+    """Writes fixture values for the harness to measure: no engine computes them.
+
+    On the fake mesher's two triangles of the unit square it writes the temperature
+    T = 1 + x + 10 dt^2, with dt the case's time step (0 for a steady case), at the
+    case's end time. Measured against T = 1 + x, the L2 error is 10 dt^2: it falls at
+    exactly second order in the time step.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        heat = self.manifest.physics["heat_transfer"]
+        heat = heat.model_copy(update={"analyses": ["steady", "transient"]})
+        self.manifest = self.manifest.model_copy(update={"physics": {"heat_transfer": heat}})
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        import h5py
+        import numpy as np
+
+        results = super().collect(native, outcome)
+        case = json.loads((native.directory / "case.json").read_text("utf-8"))["case"]
+        time = (case.get("solver") or {}).get("time") or {"step": 0.0, "end": 0.0}
+        points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float)
+        cells = np.array([[0, 1, 3], [0, 3, 2]])
+        values = 1 + points[:, 0] + 10 * time["step"] ** 2
+        with h5py.File(results.files[0].path, "w") as file:
+            root = file.create_group("VTKHDF")
+            root.attrs["Type"] = np.bytes_(b"UnstructuredGrid")
+            root.attrs["Version"] = np.array([2, 2], dtype=np.int32)
+            root["NumberOfPoints"] = np.array([4])
+            root["NumberOfCells"] = np.array([2])
+            root["NumberOfConnectivityIds"] = np.array([6])
+            root["Points"] = points
+            root["Connectivity"] = cells.ravel()
+            root["Offsets"] = np.array([0, 3, 6])
+            root["Types"] = np.array([69, 69])
+            root.create_group("PointData")["temperature"] = values[:, None]
+            steps = root.create_group("Steps")
+            steps["Values"] = np.array([float(time["end"])])
+            for name in ("PointOffsets", "CellOffsets", "PartOffsets", "ConnectivityIdOffsets"):
+                steps[name] = np.array([0])
+            steps["NumberOfParts"] = np.array([1])
+            steps.create_group("PointDataOffsets")["temperature"] = np.array([0])
+        return results
