@@ -18,7 +18,6 @@ failed run never waits for its wall time.
 from __future__ import annotations
 
 import functools
-import json
 import math
 import sys
 import time
@@ -34,15 +33,15 @@ from dolfinx.fem.petsc import LinearProblem
 from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
-from omsys.adapters.fenicsx.problem import (
-    ELASTICITY_FIELDS,
-    HEAT_FIELDS,
-    Axis,
-    FenicsxProblem,
-    Value,
-    petsc_options_for,
-    sliding,
+from omsys.adapters.fenicsx.problem import FenicsxProblem, petsc_options_for
+from omsys.adapters.native.outputs import (
+    CASE_ISSUE_EXIT,
+    CaseIssue,
+    write_diagnostics,
+    write_results,
 )
+from omsys.adapters.native.problem import ELASTICITY_FIELDS, HEAT_FIELDS, Axis, Value
+from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
 from omsys.model.expressions import (
     CallNode,
@@ -52,10 +51,7 @@ from omsys.model.expressions import (
     NumberNode,
     VariableNode,
 )
-from omsys.pipeline.interfaces import ConvergenceRecord, Diagnostics, EngineMessage
-
-CASE_ISSUE_EXIT = 3
-"""Exit status when the case cannot be solved for a reason reported as a coded issue."""
+from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage
 
 _UFL_FUNCTIONS: dict[str, Callable[[Any], Any]] = {
     "sin": ufl.sin,
@@ -72,15 +68,6 @@ _UFL_FUNCTIONS: dict[str, Callable[[Any], Any]] = {
     "sqrt": ufl.sqrt,
     "abs": abs,
 }
-
-
-class CaseIssue(Exception):
-    """The case cannot be solved; reported with a registered code, on every rank."""
-
-    def __init__(self, issue: Issue) -> None:
-        """Carry ``issue``."""
-        super().__init__(issue.message)
-        self.issue = issue
 
 
 def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
@@ -501,17 +488,9 @@ class Solver:
         The backend checks this before the run when the geometry fixes the dimension;
         a mesh file or a ``.geo`` geometry is checked here, once the mesh is read.
         """
-        assert self.problem.elasticity is not None
-        held = {
-            axis
-            for condition in self.problem.elasticity.conditions
-            if condition.type == "displacement"
-            for axis in condition.components
-        }
-        axes = ("x", "y", "z")[: self.problem.dimension]
-        free = [axis for axis in axes if axis not in held]
-        if free:
-            raise CaseIssue(sliding(f"{self.problem.physics}/boundary_conditions", free))
+        issue = unheld_axes(self.problem)
+        if issue is not None:
+            raise CaseIssue(issue)
 
     def rigid_body_modes(self) -> Any:
         """Return the rigid-body motions as a PETSc null space, which multigrid needs."""
@@ -577,7 +556,11 @@ def rename_field(output: Path, field: str) -> None:
 
     with h5py.File(output, "r+") as file:
         root = file["VTKHDF"]
-        root["PointData"].move("u", field)
+        data = root["PointData"]
+        data.move("u", field)
+        for kind, name in list(data.attrs.items()):  # "Vectors": "u", and the like
+            if name in (b"u", "u"):
+                data.attrs.create(kind, np.bytes_(field))
         root["Steps"]["PointDataOffsets"].move("u", field)
 
 
@@ -604,28 +587,16 @@ def main(argv: list[str]) -> int:
     comm.barrier()
     if comm.rank == 0:
         if status == 0:
-            files = []
             for field in fields:
                 rename_field(directory / f"{field}.vtkhdf", field)
-                files.append(
-                    {
-                        "path": f"{field}.vtkhdf",
-                        "format": "vtkhdf",
-                        "fields": [{"name": field, "location": "point"}],
-                    }
-                )
-            (directory / "results.json").write_text(
-                json.dumps({"files": files}, indent=2), encoding="utf-8"
-            )
-        diagnostics = Diagnostics(
-            converged=status == 0,
+            write_results(directory, fields)
+        write_diagnostics(
+            directory,
+            issues=issues,
             convergence=solver.convergence if solver else [],
             timings=solver.timings if solver else {},
-            messages=(solver.messages if solver else [])
-            + [EngineMessage(severity="error", text=i.message) for i in issues],
-            issues=issues,
+            messages=solver.messages if solver else [],
         )
-        (directory / "diagnostics.json").write_text(diagnostics.to_json(), encoding="utf-8")
     return status
 
 

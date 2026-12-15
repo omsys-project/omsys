@@ -1,0 +1,306 @@
+"""Translating the SI case into the shared native problem, and the checks that need no engine.
+
+Every adapter whose solver reads ``PhysicsProblem`` uses these (ADR 0057, ADR 0069,
+ADR 0070).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from omsys.model.errors import Issue
+from omsys.model.generated import plain
+from omsys.model.generated.omsys_v0_1 import (
+    DisplacementCondition,
+    HeatTransfer,
+    LinearElasticity,
+    Material,
+)
+from omsys.pipeline.interfaces import Mesh, SICase
+
+from .problem import (
+    Axis,
+    Condition,
+    ElasticCondition,
+    Elasticity,
+    LinearSolverSettings,
+    PhysicsProblem,
+    TimeSettings,
+    Value,
+    sliding,
+)
+
+Preconditioner = Literal["none", "jacobi", "ilu", "amg"]
+
+
+# --- checks ---------------------------------------------------------------------------------
+
+
+def physics_issues(case: SICase) -> list[Issue]:
+    """Report what a linear solver of the native problem cannot use or determine.
+
+    Nonlinear settings go unused; a body free to move, or a steady temperature fixed
+    nowhere, has no unique solution.
+    """
+    issues: list[Issue] = []
+    solver = case.case.solver
+    if solver is not None and solver.nonlinear is not None:
+        issues.append(
+            Issue(
+                "backend.setting_not_used",
+                "/solver/nonlinear",
+                "the problem is linear, so the nonlinear solver settings are not used",
+                fix="remove `solver.nonlinear`",
+            )
+        )
+    for name, block in case.case.physics.items():
+        physics = block.root
+        if isinstance(physics, LinearElasticity):
+            issues += _elasticity_issues(plain(name), physics, known_dimension(case))
+            continue
+        types = {plain(entry).type for entry in physics.boundary_conditions or []}
+        if case.analysis == "steady" and not types & {"temperature", "convection"}:
+            issues.append(
+                Issue(
+                    "backend.not_well_posed",
+                    f"/physics/{plain(name)}/boundary_conditions",
+                    "a steady run needs a temperature or convection condition on some "
+                    "boundary; with heat flux conditions only, the temperature is not "
+                    "determined",
+                    fix="add a temperature or convection condition, or run transient",
+                )
+            )
+    return issues
+
+
+def known_dimension(case: SICase) -> int | None:
+    """Return the mesh's dimension when the geometry fixes it before meshing."""
+    shape = getattr(plain(case.case.geometry), "shape", None)
+    return {"rectangle": 2, "box": 3}.get(shape) if isinstance(shape, str) else None
+
+
+def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | None) -> list[Issue]:
+    """Report an axis along which no displacement is prescribed: the body would slide.
+
+    ``z`` is checked here only when the geometry is known to be three-dimensional;
+    otherwise the solver checks it once the mesh is read (``unheld_axes``). Rigid
+    rotations are not detected; a case must also prevent those.
+    """
+    axes = ("x", "y", "z") if dimension == 3 else ("x", "y")
+    held = {
+        axis
+        for entry in physics.boundary_conditions or []
+        if isinstance(condition := plain(entry), DisplacementCondition)
+        for axis in axes
+        if getattr(condition, axis) is not None
+    }
+    free = [axis for axis in axes if axis not in held]
+    return [sliding(f"/physics/{name}/boundary_conditions", free)] if free else []
+
+
+def unheld_axes(problem: PhysicsProblem) -> Issue | None:
+    """Return the issue of an elastic body free along an axis of its mesh, if it is."""
+    assert problem.elasticity is not None
+    held = {
+        axis
+        for condition in problem.elasticity.conditions
+        if condition.type == "displacement"
+        for axis in condition.components
+    }
+    free = [axis for axis in ("x", "y", "z")[: problem.dimension] if axis not in held]
+    return sliding(f"{problem.physics}/boundary_conditions", free) if free else None
+
+
+# --- translation ----------------------------------------------------------------------------
+
+
+def value(case: SICase, pointer: str, given: Any) -> Value | None:
+    """Return a value in SI, or the expression entry for its pointer."""
+    if given is None:
+        return None
+    if pointer in case.expressions:
+        return case.expressions[pointer]
+    return float(plain(given))
+
+
+def _components(case: SICase, pointer: str, vector: Any) -> dict[Axis, Value]:
+    """Return the components a vector gives, by axis, in SI."""
+    found: dict[Axis, Value] = {}
+    for axis in ("x", "y", "z"):
+        component = value(case, f"{pointer}/{axis}", getattr(vector, axis, None))
+        if component is not None:
+            found[axis] = component
+    return found
+
+
+def problem_fields(
+    case: SICase, mesh: Mesh, default_preconditioner: Preconditioner
+) -> dict[str, Any]:
+    """Return the fields of ``PhysicsProblem`` for the case's one physics block on ``mesh``.
+
+    ``default_preconditioner`` is the backend's choice for an iterative method when
+    the case names none.
+    """
+    ((name, block),) = case.case.physics.items()
+    name = plain(name)
+    physics = block.root
+    base = f"/physics/{name}"
+    material_name = plain(physics.material)
+    given = (case.case.materials or {})[material_name]
+    if not isinstance(given, Material):  # material files are read before any backend runs
+        raise TypeError(f"material {material_name!r} was not read from its file (ADR 0064)")
+    material = {plain(k): plain(v) for k, v in given.root.items()}
+    region = plain(physics.region)
+    fields: dict[str, Any] = {
+        "mesh": "mesh.msh",
+        "dimension": mesh.dimension,
+        "physics": base,
+        "domain_region": region,
+        "domain_tag": mesh.regions[region].tag,
+        "linear": linear_settings(case, default_preconditioner),
+    }
+    if isinstance(physics, LinearElasticity):
+        return fields | {"elasticity": _elasticity(case, base, physics, material, mesh)}
+    if not isinstance(physics, HeatTransfer):
+        raise TypeError(f"no native problem for {physics.type!r}")
+    return fields | _heat(case, base, physics, material, mesh)
+
+
+def _heat(
+    case: SICase, base: str, physics: HeatTransfer, material: dict[str, Any], mesh: Mesh
+) -> dict[str, Any]:
+    """Translate a ``heat_transfer`` block (ADR 0047)."""
+    conditions = []
+    for i, entry in enumerate(physics.boundary_conditions or []):
+        condition = entry.root
+        pointer = f"{base}/boundary_conditions/{i}"
+        boundary = plain(condition.boundary)
+        conditions.append(
+            Condition(
+                pointer=pointer,
+                region=boundary,
+                tag=mesh.regions[boundary].tag,
+                type=condition.type,
+                value=value(case, f"{pointer}/value", getattr(condition, "value", None)),
+                coefficient=(
+                    float(plain(condition.coefficient)) if condition.type == "convection" else None
+                ),
+                ambient=value(case, f"{pointer}/ambient", getattr(condition, "ambient", None)),
+            )
+        )
+    time_settings = None
+    solver = case.case.solver
+    if solver is not None and solver.time is not None:
+        t = solver.time
+        time_settings = TimeSettings(
+            start=float(plain(t.start)) if t.start is not None else 0.0,
+            end=float(plain(t.end)),
+            step=float(plain(t.step)),
+            scheme=plain(t.scheme) or "implicit_euler",
+        )
+    return {
+        "conductivity": float(plain(material["conductivity"])),
+        "density": float(plain(material["density"])) if "density" in material else None,
+        "specific_heat": (
+            float(plain(material["specific_heat"])) if "specific_heat" in material else None
+        ),
+        "source": value(case, f"{base}/source", physics.source),
+        "initial_temperature": value(
+            case, f"{base}/initial_temperature", physics.initial_temperature
+        ),
+        "conditions": conditions,
+        "time": time_settings,
+    }
+
+
+def _elasticity(
+    case: SICase, base: str, physics: LinearElasticity, material: dict[str, Any], mesh: Mesh
+) -> Elasticity:
+    """Translate a ``linear_elasticity`` block (ADR 0066)."""
+    conditions = []
+    for i, entry in enumerate(physics.boundary_conditions or []):
+        condition = plain(entry)
+        pointer = f"{base}/boundary_conditions/{i}"
+        boundary = plain(condition.boundary)
+        common = {"pointer": pointer, "region": boundary, "tag": mesh.regions[boundary].tag}
+        if isinstance(condition, DisplacementCondition):
+            components = _components(case, pointer, condition)
+            conditions.append(
+                ElasticCondition(type="displacement", components=components, **common)
+            )
+        elif condition.type == "traction":
+            components = _components(case, f"{pointer}/value", condition.value)
+            conditions.append(ElasticCondition(type="traction", components=components, **common))
+        else:
+            pressure = value(case, f"{pointer}/value", condition.value)
+            conditions.append(ElasticCondition(type="pressure", pressure=pressure, **common))
+    return Elasticity(
+        youngs_modulus=float(plain(material["youngs_modulus"])),
+        poisson_ratio=float(plain(material["poisson_ratio"])),
+        plane=plain(physics.plane),
+        body_force=_components(case, f"{base}/body_force", physics.body_force),
+        conditions=conditions,
+    )
+
+
+def linear_settings(case: SICase, default_preconditioner: Preconditioner) -> LinearSolverSettings:
+    """Apply omsys's defaults to the case's linear solver settings (ADR 0057).
+
+    Heat conduction, and linear elasticity held against rigid motion, give symmetric
+    positive-definite systems: the default is a direct factorisation, and an
+    iterative method defaults to the backend's preconditioner.
+    """
+    linear = case.case.solver.linear if case.case.solver else None
+    given = linear.method if linear is not None else None
+    preconditioner = linear.preconditioner if linear is not None else None
+    chosen_by: Literal["case", "default"] = "case" if given is not None else "default"
+    method: Literal["direct", "iterative"] = given or "direct"
+    if method == "iterative" and preconditioner is None:
+        preconditioner = default_preconditioner
+    return LinearSolverSettings(
+        method=method,
+        preconditioner=preconditioner if method == "iterative" else None,
+        relative_tolerance=(
+            float(linear.relative_tolerance)
+            if linear is not None and linear.relative_tolerance is not None
+            else 1e-10
+        ),
+        max_iterations=(
+            int(linear.max_iterations)
+            if linear is not None and linear.max_iterations is not None
+            else 1000
+        ),
+        chosen_by=chosen_by,
+    )
+
+
+def physics_settings(problem: PhysicsProblem) -> dict[str, Any]:
+    """Return the settings every solver of the native problem applies, for the run record."""
+    linear = problem.linear
+    settings: dict[str, Any] = {
+        "element": "Lagrange",
+        "degree": "mesh order",
+        "linear_solver": {
+            "method": linear.method,
+            "preconditioner": linear.preconditioner,
+            "relative_tolerance": linear.relative_tolerance,
+            "max_iterations": linear.max_iterations,
+            "chosen_by": linear.chosen_by,
+        },
+    }
+    if problem.elasticity is not None:
+        settings["element"] = "vector Lagrange"
+        settings["plane"] = problem.elasticity.plane
+        settings["stress"] = "L2 projection onto Lagrange elements of the mesh order"
+    if problem.time is not None:
+        t = problem.time
+        steps = round((t.end - t.start) / t.step)
+        settings["time"] = {
+            "scheme": t.scheme,
+            "start": t.start,
+            "end": t.end,
+            "step": t.step,
+            "steps": steps,
+            "first_step": "implicit_euler" if t.scheme == "bdf2" else t.scheme,
+        }
+    return settings

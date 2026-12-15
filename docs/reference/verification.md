@@ -3,8 +3,8 @@
 A benchmark checks a backend against an exact solution. `omsys verify` runs its case at several refinement levels, measures each result and reports every rule as passed or failed ([ADR 0062](../adr/0062-verification-harness.md)).
 
 ```bash
-omsys verify benchmarks/heat_transfer/manufactured_square.yaml
-omsys verify benchmarks/heat_transfer/manufactured_square.yaml --json
+omsys verify benchmarks/heat_transfer/manufactured_square.yaml --backend fenicsx
+omsys verify benchmarks/heat_transfer/manufactured_square.yaml --backend mfem --json
 ```
 
 The runs go into `runs/<benchmark name>-<n>` unless `--output` names a new directory: one run directory per level, `level-1`, `level-2` and so on, each with its `run.json` and report. Measuring results needs numpy and h5py, the `verify` extra (`pip install 'omsys[verify]'`).

@@ -76,3 +76,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0067](0067-capability-manifest-platforms-and-characters.md) | Capability manifests: platforms, mathematical characters and a published schema | Accepted |
 | [0068](0068-refusal-names-capable-backends.md) | A refusal names the backends that can run the case | Accepted |
 | [0069](0069-fenicsx-linear-elasticity.md) | Linear elasticity in the FEniCSx backend | Accepted |
+| [0070](0070-mfem-backend.md) | The MFEM backend | Accepted |

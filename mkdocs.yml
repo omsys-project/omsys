@@ -42,6 +42,7 @@ nav:
       - Verification benchmarks: reference/verification.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
+          - MFEM: reference/backends/mfem.md
       - Error codes: reference/errors.md
       - Configuration: reference/configuration.md
   - Decisions: adr/README.md

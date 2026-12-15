@@ -1,0 +1,571 @@
+"""The MFEM solver process: reads the native case, solves it, writes VTKHDF results.
+
+Run as ``python -m omsys.adapters.mfem.solver DIRECTORY`` in the ``mfem``
+environment, on one process (ADR 0026). It writes into DIRECTORY the same files as
+the FEniCSx solver (ADR 0057, ADR 0069, ADR 0070):
+
+- for heat conduction, ``temperature.vtkhdf``;
+- for linear elasticity, ``displacement.vtkhdf``, ``stress.vtkhdf`` and
+  ``von_mises_stress.vtkhdf``, the displacement with three components and the
+  stress as a 3-by-3 tensor;
+- ``results.json`` and ``diagnostics.json``.
+
+Each field is at the mesh nodes. Only steady problems: transient heat conduction is
+not in this backend's manifest.
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+import time
+import traceback
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import h5py
+import mfem.ser as mfem
+import numpy as np
+import scipy.sparse
+import scipy.sparse.linalg
+
+from omsys.adapters.mfem.problem import MfemProblem
+from omsys.adapters.native.outputs import (
+    CASE_ISSUE_EXIT,
+    CaseIssue,
+    write_diagnostics,
+    write_results,
+)
+from omsys.adapters.native.problem import ELASTICITY_FIELDS, HEAT_FIELDS, Axis, Value
+from omsys.adapters.native.translate import unheld_axes
+from omsys.model.errors import Issue
+from omsys.model.expressions import evaluate
+from omsys.pipeline.interfaces import ConvergenceRecord
+
+VTK_LAGRANGE = {mfem.Geometry.TRIANGLE: 69, mfem.Geometry.TETRAHEDRON: 71}
+GEOMETRY_NAMES = {
+    mfem.Geometry.POINT: "point",
+    mfem.Geometry.SEGMENT: "segment",
+    mfem.Geometry.TRIANGLE: "triangle",
+    mfem.Geometry.SQUARE: "quadrilateral",
+    mfem.Geometry.TETRAHEDRON: "tetrahedron",
+    mfem.Geometry.CUBE: "hexahedron",
+    mfem.Geometry.PRISM: "prism",
+    mfem.Geometry.PYRAMID: "pyramid",
+}
+"""VTK's Lagrange cell types, as dolfinx writes them; their order-2 nodes follow the
+vertices edge by edge."""
+TETRAHEDRON_EDGES = [0, 1, 2, 3, 4, 7, 5, 6, 8, 9]
+"""VTK's node order of an order-2 tetrahedron, in MFEM's: MFEM numbers the edges
+01, 02, 03, 12, 13, 23; VTK 01, 12, 02, 03, 13, 23."""
+
+KINDS = {1: "Scalars", 3: "Vectors", 9: "Tensors"}
+"""How VTK marks a point array by its number of components."""
+
+Point = Callable[[float, float, float], float]
+
+
+def point_function(value: Value) -> Point:
+    """Return a value in SI as a function of a point, with t = 0 (steady)."""
+    if isinstance(value, float):
+        constant = value
+        return lambda x, y, z: constant
+    tree, scale, offset = value.tree, value.scale, value.offset
+    return lambda x, y, z: scale * evaluate(tree, x=x, y=y, z=z) + offset
+
+
+def scaled(function: Point, factor: float) -> Point:
+    """Return ``function`` times ``factor``."""
+    return lambda x, y, z: factor * function(x, y, z)
+
+
+class PointCoefficient(mfem.PyCoefficient):  # type: ignore[misc]
+    """A scalar coefficient evaluated at each quadrature point, from an expression tree."""
+
+    def __init__(self, function: Point) -> None:
+        """Evaluate ``function``; nothing is evaluated as code."""
+        super().__init__()
+        self.function = function
+
+    def EvalValue(self, x: Any) -> float:
+        """Return the value at ``x``."""
+        return self.function(*_xyz(x))
+
+
+class VectorPointCoefficient(mfem.VectorPyCoefficient):  # type: ignore[misc]
+    """A vector coefficient whose components are evaluated at each quadrature point."""
+
+    def __init__(self, functions: list[Point]) -> None:
+        """One function per component."""
+        super().__init__(len(functions))
+        self.functions = functions
+
+    def EvalValue(self, x: Any) -> list[float]:
+        """Return the vector at ``x``."""
+        point = _xyz(x)
+        return [f(*point) for f in self.functions]
+
+
+class StressCoefficient(mfem.PyCoefficientBase):  # type: ignore[misc]
+    """One entry of the 3-by-3 stress, or the von Mises stress, of a displacement.
+
+    Evaluated from the displacement's gradient at each quadrature point, the same
+    quantity the FEniCSx backend projects (ADR 0069).
+    """
+
+    def __init__(self, solver: Solver, u: Any, entry: tuple[int, int] | None) -> None:
+        """``entry`` is the row and column, or None for the von Mises stress."""
+        super().__init__(0)
+        self.solver, self.u, self.entry = solver, u, entry
+        dimension = solver.dimension
+        self.gradient = mfem.DenseMatrix(dimension, dimension)
+
+    def Eval(self, T: Any, ip: Any) -> float:
+        """Return the entry at the integration point ``ip`` of the element ``T``."""
+        key = (T.ElementNo, ip.x, ip.y, ip.z)
+        sigma = self.solver.stresses.get(key)
+        if sigma is None:  # computed once per point, for all ten projected quantities
+            T.SetIntPoint(ip)
+            self.u.GetVectorGradient(T, self.gradient)
+            sigma = self.solver.stress(self.gradient.GetDataArray().copy())
+            self.solver.stresses[key] = sigma
+        if self.entry is not None:
+            return float(sigma[self.entry])
+        deviator = sigma - np.trace(sigma) / 3 * np.eye(3)
+        return math.sqrt(1.5 * float(np.sum(deviator * deviator)))
+
+
+def _xyz(x: Any) -> tuple[float, float, float]:
+    """Return a point of a 2D or 3D mesh with three coordinates."""
+    point = [float(v) for v in x] + [0.0, 0.0]
+    return point[0], point[1], point[2]
+
+
+class Solver:
+    """Steady heat conduction or static linear elasticity with Lagrange elements."""
+
+    def __init__(self, directory: Path) -> None:
+        """Read the native case in ``directory`` and its mesh."""
+        self.directory = directory
+        text = (directory / "problem.json").read_text("utf-8")
+        self.problem = MfemProblem.model_validate_json(text)
+        self.mesh = mfem.Mesh(str(directory / self.problem.mesh), 1, 1)
+        self.dimension = self.mesh.Dimension()
+        geometries = {self.mesh.GetElementGeometry(e) for e in range(self.mesh.GetNE())}
+        if not geometries <= set(VTK_LAGRANGE):
+            raise CaseIssue(
+                Issue(
+                    "mfem.unsupported_element",
+                    "/mesh",
+                    "the MFEM backend solves on triangles and tetrahedra only",
+                    found=", ".join(
+                        sorted(
+                            GEOMETRY_NAMES.get(g, str(g)) for g in geometries - set(VTK_LAGRANGE)
+                        )
+                    ),
+                )
+            )
+        nodes = self.mesh.GetNodes()
+        self.degree = 1 if nodes is None else nodes.FESpace().GetMaxElementOrder()
+        if self.degree > 2:  # MFEM's nodes and VTK's differ from order 3 on
+            raise CaseIssue(
+                Issue(
+                    "mfem.unsupported_element",
+                    "/mesh",
+                    "the MFEM backend solves on elements of order 1 or 2; the mesh has order "
+                    f"{self.degree}",
+                    found=f"order {self.degree}",
+                )
+            )
+        self.collection = mfem.H1_FECollection(self.degree, self.dimension)
+        self.scalar = mfem.FiniteElementSpace(self.mesh, self.collection)
+        self.points = self.dof_coordinates()
+        self.convergence: list[ConvergenceRecord] = []
+        self.timings: dict[str, float] = {}
+        self.stresses: dict[tuple[int, float, float, float], np.ndarray] = {}
+        self.keep: list[Any] = []  # MFEM holds pointers to these: keep them alive
+        self.domain = self.marker(self.mesh.attributes.Max(), [self.problem.domain_tag])
+
+    # --- mesh helpers -----------------------------------------------------------------------
+
+    def dof_coordinates(self) -> np.ndarray:
+        """Return the coordinates of the scalar space's nodes, three per node."""
+        coordinates = np.zeros((self.scalar.GetNDofs(), 3))
+        for axis in range(self.dimension):
+            function = mfem.GridFunction(self.scalar)
+            function.ProjectCoefficient(PointCoefficient(_coordinate(axis)))
+            coordinates[:, axis] = function.GetDataArray()
+        return coordinates
+
+    def marker(self, size: int, tags: list[int]) -> Any:
+        """Return an MFEM marker array: 1 at each of ``tags``, counted from 1."""
+        marker = mfem.intArray([0] * size)
+        for tag in tags:
+            marker[tag - 1] = 1
+        self.keep.append(marker)
+        return marker
+
+    def boundary(self, tag: int) -> Any:
+        """Return the boundary marker of one physical-group tag."""
+        return self.marker(self.mesh.bdr_attributes.Max(), [tag])
+
+    def essential(self, space: Any, tag: int, component: int = -1) -> np.ndarray:
+        """Return the dofs of ``space`` on the boundary ``tag``, of one component or all."""
+        dofs = mfem.intArray()
+        space.GetEssentialTrueDofs(self.boundary(tag), dofs, component)
+        return np.array(dofs.ToList(), dtype=np.int64)
+
+    # --- linear algebra ---------------------------------------------------------------------
+
+    def solve_system(self, a: Any, b: Any, x: Any, essential: np.ndarray) -> None:
+        """Solve a(x, v) = b(v) with x fixed at the ``essential`` dofs; write into ``x``."""
+        dofs = mfem.intArray(essential.tolist())
+        A, X, B = mfem.SparseMatrix(), mfem.Vector(), mfem.Vector()
+        a.FormLinearSystem(dofs, x, b, A, X, B)
+        linear = self.problem.linear
+        start = time.perf_counter()
+        if linear.method == "direct":
+            matrix = _scipy(A)
+            rhs = B.GetDataArray().copy()
+            solution = scipy.sparse.linalg.spsolve(matrix.tocsc(), rhs)
+            residual = float(np.linalg.norm(rhs - matrix @ solution))
+            X.Assign(solution)
+            iterations, converged = 1, bool(np.all(np.isfinite(solution)))
+            failure = "the direct solve gave non-finite values: the matrix is singular"
+        else:
+            cg = mfem.CGSolver()
+            cg.SetRelTol(linear.relative_tolerance)
+            cg.SetAbsTol(0.0)
+            cg.SetMaxIter(linear.max_iterations)
+            cg.SetPrintLevel(0)
+            cg.SetOperator(A)
+            preconditioner = {
+                "jacobi": lambda: mfem.DSmoother(A),
+                "ilu": lambda: mfem.BlockILU(A, 1),
+                "none": lambda: None,
+            }[linear.preconditioner or "jacobi"]()
+            if preconditioner is not None:
+                cg.SetPreconditioner(preconditioner)
+            cg.Mult(B, X)
+            iterations, converged = cg.GetNumIterations(), bool(cg.GetConverged())
+            residual = float(cg.GetFinalNorm())
+            failure = f"the linear solver stopped without converging after {iterations} iterations"
+        self.timings["linear_solve"] = self.timings.get("linear_solve", 0.0) + (
+            time.perf_counter() - start
+        )
+        self.convergence.append(
+            ConvergenceRecord(
+                iteration=iterations,
+                residual=residual if math.isfinite(residual) else None,
+                time=None,
+            )
+        )
+        if not converged:
+            raise CaseIssue(
+                Issue(
+                    "backend.solver_failed",
+                    "/solver/linear",
+                    failure,
+                    found=str(iterations),
+                )
+            )
+        a.RecoverFEMSolution(X, b, x)
+
+    # --- heat conduction --------------------------------------------------------------------
+
+    def solve(self) -> list[str]:
+        """Solve, writing the result files; return the fields written."""
+        if self.problem.elasticity is not None:
+            self.solve_elasticity()
+            return list(ELASTICITY_FIELDS)
+        self.solve_heat()
+        return list(HEAT_FIELDS)
+
+    def solve_heat(self) -> None:
+        """Solve steady heat conduction: -div(k grad T) = Q, with the case's conditions."""
+        p = self.problem
+        assert p.conductivity is not None
+        start = time.perf_counter()
+        a = mfem.BilinearForm(self.scalar)
+        a.AddDomainIntegrator(mfem.DiffusionIntegrator(self.constant(p.conductivity)), self.domain)
+        b = mfem.LinearForm(self.scalar)
+        if p.source is not None:
+            b.AddDomainIntegrator(
+                mfem.DomainLFIntegrator(self.scalar_coefficient(p.source)), self.domain
+            )
+        T = mfem.GridFunction(self.scalar)
+        T.Assign(0.0)
+        values = T.GetDataArray()
+        essential: list[np.ndarray] = []
+        for condition in p.conditions:
+            if condition.type == "temperature":
+                assert condition.value is not None
+                dofs = self.essential(self.scalar, condition.tag)
+                values[dofs] = self.temperature(condition.value, dofs, f"{condition.pointer}/value")
+                essential.append(dofs)
+            elif condition.type == "heat_flux":
+                assert condition.value is not None
+                b.AddBoundaryIntegrator(
+                    mfem.BoundaryLFIntegrator(self.scalar_coefficient(condition.value)),
+                    self.boundary(condition.tag),
+                )
+            else:  # convection: h (T_ambient - T) into the domain
+                assert condition.coefficient is not None and condition.ambient is not None
+                h = condition.coefficient
+                dofs = self.essential(self.scalar, condition.tag)
+                self.temperature(condition.ambient, dofs, f"{condition.pointer}/ambient")
+                ambient = scaled(point_function(condition.ambient), h)
+                a.AddBoundaryIntegrator(
+                    mfem.BoundaryMassIntegrator(self.constant(h)), self.boundary(condition.tag)
+                )
+                b.AddBoundaryIntegrator(
+                    mfem.BoundaryLFIntegrator(self.keep_alive(PointCoefficient(ambient))),
+                    self.boundary(condition.tag),
+                )
+        a.Assemble()
+        b.Assemble()
+        self.solve_system(a, b, T, _union(essential))
+        self.timings["solve"] = time.perf_counter() - start
+        self.write(HEAT_FIELDS[0], T.GetDataArray().reshape(-1, 1))
+
+    # --- linear elasticity ------------------------------------------------------------------
+
+    def solve_elasticity(self) -> None:
+        """Solve static linear elasticity and write displacement, stress and von Mises stress.
+
+        The same equations, material law and stress projection as the FEniCSx backend
+        (ADR 0069): sigma = lambda tr(eps) I + 2 mu eps, with lambda replaced by
+        2 lambda mu / (lambda + 2 mu) in plane stress.
+        """
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        # validation requires `plane` exactly on a 2D mesh (ADR 0066)
+        assert (self.dimension == 2) == (elasticity.plane is not None)
+        issue = unheld_axes(self.problem)
+        if issue is not None:
+            raise CaseIssue(issue)
+        start = time.perf_counter()
+        E, nu = elasticity.youngs_modulus, elasticity.poisson_ratio
+        self.mu = E / (2 * (1 + nu))
+        self.lam = E * nu / ((1 + nu) * (1 - 2 * nu))
+        plane_stress = elasticity.plane == "stress"
+        self.in_plane = (
+            2 * self.lam * self.mu / (self.lam + 2 * self.mu) if plane_stress else self.lam
+        )
+        self.plane_strain = elasticity.plane == "strain"
+
+        space = mfem.FiniteElementSpace(
+            self.mesh, self.collection, self.dimension, mfem.Ordering.byNODES
+        )
+        a = mfem.BilinearForm(space)
+        a.AddDomainIntegrator(
+            mfem.ElasticityIntegrator(self.constant(self.in_plane), self.constant(self.mu)),
+            self.domain,
+        )
+        b = mfem.LinearForm(space)
+        if elasticity.body_force:
+            b.AddDomainIntegrator(
+                mfem.VectorDomainLFIntegrator(self.vector_coefficient(elasticity.body_force)),
+                self.domain,
+            )
+        u = mfem.GridFunction(space)
+        u.Assign(0.0)
+        values = u.GetDataArray()
+        nodes = self.scalar.GetNDofs()
+        essential: list[np.ndarray] = []
+        for condition in elasticity.conditions:
+            if condition.type == "displacement":
+                for axis, value in condition.components.items():
+                    component = "xyz".index(axis)
+                    dofs = self.essential(space, condition.tag, component)
+                    values[dofs] = self.at_nodes(value, dofs - component * nodes)
+                    essential.append(dofs)
+            elif condition.type == "traction":
+                b.AddBoundaryIntegrator(
+                    mfem.VectorBoundaryLFIntegrator(self.vector_coefficient(condition.components)),
+                    self.boundary(condition.tag),
+                )
+            else:  # a pressure pushes against the outward normal: traction -p n
+                assert condition.pressure is not None
+                pushing = scaled(point_function(condition.pressure), -1.0)
+                b.AddBoundaryIntegrator(
+                    mfem.VectorBoundaryFluxLFIntegrator(self.keep_alive(PointCoefficient(pushing))),
+                    self.boundary(condition.tag),
+                )
+        a.Assemble()
+        b.Assemble()
+        self.solve_system(a, b, u, _union(essential))
+        self.timings["solve"] = time.perf_counter() - start
+
+        start = time.perf_counter()
+        entries: list[tuple[int, int] | None] = [(i, j) for i in range(3) for j in range(3)]
+        stress, von_mises = self.project([StressCoefficient(self, u, e) for e in [*entries, None]])
+        self.timings["stress"] = time.perf_counter() - start
+        displacement = values.reshape(self.dimension, nodes).T
+        self.write("displacement", np.hstack([displacement, np.zeros((nodes, 3 - self.dimension))]))
+        self.write("stress", stress)
+        self.write("von_mises_stress", von_mises)
+
+    def stress(self, gradient: np.ndarray) -> np.ndarray:
+        """Return the 3-by-3 stress of a displacement gradient; sigma_zz as in ADR 0066."""
+        strain = (gradient + gradient.T) / 2
+        sigma = np.zeros((3, 3))
+        d = self.dimension
+        sigma[:d, :d] = self.in_plane * np.trace(strain) * np.eye(d) + 2 * self.mu * strain
+        if d == 2 and self.plane_strain:
+            sigma[2, 2] = self.lam * np.trace(strain)
+        return sigma
+
+    def project(self, coefficients: list[Any]) -> tuple[np.ndarray, np.ndarray]:
+        """Project each coefficient in L2 onto the scalar space; the last is returned apart."""
+        m = mfem.BilinearForm(self.scalar)
+        m.AddDomainIntegrator(mfem.MassIntegrator(), self.domain)
+        m.Assemble()
+        m.Finalize()
+        factor = scipy.sparse.linalg.factorized(_scipy(m.SpMat()).tocsc())
+        columns = []
+        for coefficient in coefficients:
+            b = mfem.LinearForm(self.scalar)
+            b.AddDomainIntegrator(mfem.DomainLFIntegrator(coefficient), self.domain)
+            b.Assemble()
+            columns.append(factor(b.GetDataArray().copy()))
+        projected = np.column_stack(columns)
+        return projected[:, :-1], projected[:, -1:]
+
+    # --- coefficients -----------------------------------------------------------------------
+
+    def keep_alive(self, item: Any) -> Any:
+        """Return ``item``, kept alive as long as the solver: MFEM does not own it."""
+        self.keep.append(item)
+        return item
+
+    def constant(self, value: float) -> Any:
+        """Return a constant coefficient."""
+        return self.keep_alive(mfem.ConstantCoefficient(value))
+
+    def scalar_coefficient(self, value: Value) -> Any:
+        """Return a value in SI as a coefficient."""
+        if isinstance(value, float):
+            return self.constant(value)
+        return self.keep_alive(PointCoefficient(point_function(value)))
+
+    def vector_coefficient(self, components: dict[Axis, Value]) -> Any:
+        """Return a vector of the mesh's dimension from components by axis; 0 where left out."""
+        functions = [
+            point_function(components[axis]) if axis in components else point_function(0.0)
+            for axis in ("x", "y", "z")[: self.dimension]
+        ]
+        return self.keep_alive(VectorPointCoefficient(functions))
+
+    def temperature(self, value: Value, nodes: np.ndarray, pointer: str) -> np.ndarray:
+        """Return a temperature at ``nodes``; refuse one below absolute zero (ADR 0057)."""
+        found = self.at_nodes(value, nodes)
+        lowest = float(found.min()) if found.size else math.inf
+        if lowest < 0:
+            raise CaseIssue(
+                Issue(
+                    "units.below_absolute_zero",
+                    pointer,
+                    f"the temperature is {lowest:g} K at a mesh node, below absolute zero",
+                    found=f"{lowest:g} K",
+                )
+            )
+        return found
+
+    def at_nodes(self, value: Value, nodes: np.ndarray) -> np.ndarray:
+        """Return a value at scalar-space nodes, as Lagrange interpolation needs it."""
+        function = point_function(value)
+        return np.array([function(*self.points[n]) for n in nodes], dtype=float)
+
+    # --- output -----------------------------------------------------------------------------
+
+    def write(self, field: str, values: np.ndarray) -> None:
+        """Write a field at the scalar space's nodes to ``<field>.vtkhdf``, as one step."""
+        cells = []
+        types = []
+        for e in range(self.mesh.GetNE()):
+            dofs = list(self.scalar.GetElementDofs(e))
+            geometry = self.mesh.GetElementGeometry(e)
+            if geometry == mfem.Geometry.TETRAHEDRON and len(dofs) == 10:
+                dofs = [dofs[i] for i in TETRAHEDRON_EDGES]
+            cells.append(dofs)
+            types.append(VTK_LAGRANGE[geometry])
+        per_cell = np.array([len(c) for c in cells], dtype=np.int64)
+        offsets = np.concatenate([[0], np.cumsum(per_cell)])
+        with h5py.File(self.directory / f"{field}.vtkhdf", "w") as file:
+            root = file.create_group("VTKHDF")
+            root.attrs["Version"] = np.array([2, 2], dtype=np.int32)
+            root.attrs.create("Type", np.bytes_("UnstructuredGrid"))
+            root["NumberOfPoints"] = np.array([len(self.points)], dtype=np.int64)
+            root["NumberOfCells"] = np.array([len(cells)], dtype=np.int64)
+            root["NumberOfConnectivityIds"] = np.array([offsets[-1]], dtype=np.int64)
+            root["Points"] = self.points
+            root["Offsets"] = offsets.astype(np.int64)
+            root["Connectivity"] = np.concatenate(cells).astype(np.int64)
+            root["Types"] = np.array(types, dtype=np.uint8)
+            data = root.create_group("PointData")
+            data.attrs.create(KINDS[values.shape[1]], np.bytes_(field))
+            data[field] = values
+            data[field].attrs["NumberOfComponents"] = np.int64(values.shape[1])
+            steps = root.create_group("Steps")
+            steps.attrs["NSteps"] = np.array([1], dtype=np.int32)
+            steps["Values"] = np.array([0.0])
+            for name in ("PartOffsets", "PointOffsets", "CellOffsets", "ConnectivityIdOffsets"):
+                steps[name] = np.array([0], dtype=np.int32)
+            steps["NumberOfParts"] = np.array([1], dtype=np.int32)
+            steps.create_group("PointDataOffsets")[field] = np.array([0], dtype=np.int64)
+
+
+def _coordinate(axis: int) -> Point:
+    """Return the function giving one coordinate of a point."""
+    return lambda x, y, z: (x, y, z)[axis]
+
+
+def _scipy(matrix: Any) -> scipy.sparse.csr_matrix:
+    """Return an MFEM sparse matrix as SciPy's, copying its arrays."""
+    return scipy.sparse.csr_matrix(
+        (
+            matrix.GetDataArray().copy(),
+            matrix.GetJArray().copy(),
+            matrix.GetIArray().copy(),
+        ),
+        shape=(matrix.Height(), matrix.Width()),
+    )
+
+
+def _union(arrays: list[np.ndarray]) -> np.ndarray:
+    """Return the sorted, distinct dofs of ``arrays``."""
+    return np.unique(np.concatenate(arrays)) if arrays else np.zeros(0, dtype=np.int64)
+
+
+def main(argv: list[str]) -> int:
+    """Run the solver on the native case in ``argv[0]``; return the exit status."""
+    directory = Path(argv[0])
+    issues: list[Issue] = []
+    solver: Solver | None = None
+    fields: list[str] = []
+    status = 0
+    try:
+        solver = Solver(directory)
+        fields = solver.solve()
+    except CaseIssue as err:
+        issues.append(err.issue)
+        status = CASE_ISSUE_EXIT
+    except Exception:
+        traceback.print_exc()
+        return 1
+    if status == 0:
+        write_results(directory, fields)
+    write_diagnostics(
+        directory,
+        issues=issues,
+        convergence=solver.convergence if solver else [],
+        timings=solver.timings if solver else {},
+        messages=[],
+    )
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Refines: [0027](0027-ai-agents-first-class.md), [0044](0044-simulator-for-agents.md), [0050](0050-validation-errors.md)
+- Amended by: [0070](0070-mfem-backend.md) (automatic ranking does not come with the second backend)
 
 ## Context
 
