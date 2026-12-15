@@ -114,3 +114,66 @@ physics:
     (root / "heat" / "plate.yaml").rename(root / "plate.yaml")
     with pytest.raises(BenchmarkPageError, match="one folder down"):
         benchmark_files(root)
+
+
+def test_a_page_states_published_values_and_the_geometry(tmp_path: Path) -> None:
+    root = tmp_path / "benchmarks"
+    (root / "solid").mkdir(parents=True)
+    (root / "solid" / "plate.geo").write_text("Rectangle(1) = {0, 0, 0, 1, 1};\n", "utf-8")
+    (root / "solid" / "plate.case.yaml").write_text(
+        """\
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: plate.geo}
+mesh: {generator: gmsh, size: 0.5}
+materials: {steel: {conductivity: 45}}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 300 K}
+""",
+        encoding="utf-8",
+    )
+    benchmark = {
+        "benchmark": "omsys-benchmark/v1",
+        "title": "A plate",
+        "problem": "A test.",
+        "source": "A test.",
+        "case": "plate.case.yaml",
+        "published": {
+            "source": {
+                "authors": ["A. Author", "B. Author"],
+                "title": "Targets",
+                "publication": "J. Tests 1",
+                "year": 2000,
+                "doi": "10.1234/test",
+            },
+            "values": [
+                {
+                    "name": "t_at_a",
+                    "field": "temperature",
+                    "point": [0, 0, 0],
+                    "value": 300,
+                    "location": "Table 1",
+                }
+            ],
+        },
+        "rules": [{"rule": "point_value", "value": "t_at_a", "tolerance": 0.01, "reason": "r"}],
+    }
+    (root / "solid" / "plate.yaml").write_text(yaml.safe_dump(benchmark), "utf-8")
+    pages = render_benchmark_pages(root)
+    page = pages["solid/plate.md"]
+    assert (
+        "Published: A. Author, B. Author, [Targets](https://doi.org/10.1234/test), J. Tests 1,"
+        " 2000." in page
+    )
+    assert "| `t_at_a` | `temperature` |  | (0, 0, 0) | 300 K | Table 1 |" in page
+    assert "The geometry comes from `plate.geo`:\n\n```\nRectangle(1)" in page
+    assert (
+        "| Published value | `t_at_a` | at its point | the published value | ≤ 0.01 relative |"
+        in page
+    )
+    assert "t_at_a ≤ 0.01 relative" in pages["index.md"]

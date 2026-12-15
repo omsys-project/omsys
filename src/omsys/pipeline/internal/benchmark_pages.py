@@ -171,7 +171,7 @@ def _published(published: dict[str, Any]) -> list[str]:
     link = f"https://doi.org/{source['doi']}" if "doi" in source else source.get("url")
     title = f"[{source['title']}]({link})" if link else source["title"]
     lines = [
-        f"Published: {source['authors']}, {title}, {source['publication']},"
+        f"Published: {', '.join(source['authors'])}, {title}, {source['publication']},"
         f" {source['year']}. The values, in SI units:",
         "",
         "| Name | Field | Component | Point (m) | Value | Where in the source |",
@@ -205,8 +205,9 @@ def _inputs(case_file: Path) -> list[str]:
     geometry = (validation.data or {}).get("geometry", {})
     if "file" in geometry:
         path = case_file.parent / geometry["file"]
-        lines += [f"The geometry comes from `{path.name}`:", "", "```"]
-        lines += [path.read_text("utf-8").rstrip(), "```", ""]
+        script = path.read_text("utf-8").rstrip()
+        fence = "~~~~" if "```" in script else "```"
+        lines += [f"The geometry comes from `{path.name}`:", "", fence, script, fence, ""]
     lines += [
         "Every quantity in it, as written and in SI. Materials come last; a value set by a"
         " parameter shows the value it resolved to.",
@@ -277,7 +278,7 @@ def _rule(rule: dict[str, Any]) -> str:
 
 def _summary(rule: dict[str, Any]) -> str:
     if rule["rule"] == "point_value":
-        return f"{rule['value']} within {_tolerance(rule)}"
+        return f"{rule['value']} {_tolerance(rule)}"
     if rule["rule"] == "max_error":
         what = [rule["field"], NORMS[rule["norm"]], "error", _tolerance(rule)]
     else:

@@ -13,6 +13,7 @@ from typing import Any
 import h5py
 import numpy as np
 import pytest
+import yaml
 
 from omsys.model.expressions import FUNCTIONS, evaluate, parse_expression
 from omsys.pipeline.internal.fields import (
@@ -668,3 +669,63 @@ def test_invalid_published_benchmarks_are_reported(
     assert {i.code for i in issues} == {"verify.invalid_benchmark"}, issues
     assert issues[0].pointer == pointer
     assert words in issues[0].message
+
+
+def test_a_published_value_names_its_component_and_time(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path,
+        exact=None,
+        refinement=None,
+        published=published(component=0, value=3.0),
+        rules=[point_value(time=0)],
+    )
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    conforms(done.result)
+    assert "component 0 of temperature at the point of t_at_b at t = 0 s" in done.issues[0].message
+
+
+def test_a_published_field_the_run_did_not_write(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path, exact=None, refinement=None, published=published(field="u"), rules=[point_value()]
+    )
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    assert done.result["rules"][0]["values"] == [None]
+    assert [(i.code, i.pointer) for i in done.issues] == [
+        ("verify.unsupported_result", "/rules/0/value"),
+        ("verify.rule_failed", "/rules/0"),
+    ]
+    conforms(done.result)
+
+
+def conforms(result: dict[str, Any]) -> None:
+    """Check a verification result against the --json output schema."""
+    from jsonschema import Draft202012Validator
+
+    from omsys.cli.commands import output_schema
+
+    document = {"output": "omsys-output/v1", "omsys": "0", "command": "verify", "ok": False}
+    Draft202012Validator(output_schema()).validate({**document, "result": result, "issues": []})
+
+
+@pytest.mark.parametrize(
+    ("line", "change", "pointer"),
+    [
+        ("value: 2.0", "value: .nan", "/published/values/0/value"),
+        ("point: [1, 0, 0]", "point: [1, .nan, 0]", "/published/values/0/point/1"),
+        ("tolerance: 1.0e-12", "tolerance: .inf", "/rules/0/tolerance"),
+    ],
+)
+def test_numbers_that_are_not_finite_are_refused(
+    tmp_path: Path, line: str, change: str, pointer: str
+) -> None:
+    data = json.loads(benchmark(tmp_path, exact=None, published=PUBLISHED).read_text("utf-8"))
+    data["rules"] = [point_value()]
+    text = yaml.safe_dump(data, default_flow_style=None)
+    assert line in text
+    path = tmp_path / "benchmark.yaml"
+    path.write_text(text.replace(line, change), "utf-8")
+    loaded, issues = load_benchmark(path)
+    assert loaded is None
+    assert [(i.pointer, i.message) for i in issues] == [(pointer, "must be a finite number")]

@@ -17,13 +17,15 @@ problem: |
   the point D $= (2, 0)$, where it is largest: 92.7 MPa.
 
   The case uses quadratic triangles, whose edges follow the ellipses, of size 0.05 m.
-  The stress is projected onto the continuous quadratic elements by a second solve,
-  and that projection is least accurate at a corner of the boundary such as D, so the
-  stress there converges more slowly than the displacement: about 2 % below the
+  The stress is projected onto the continuous quadratic elements by a second solve.
+  The stress at D converges more slowly than the displacement, most likely because
+  that projection is least accurate at a corner of the boundary such as D: about 2 % below the
   target at a size of 0.1 m, 0.5 % at 0.05 m and 0.1 % at 0.0125 m, on both engines.
 source: |
-  G. A. O. Davies, R. T. Fenner and R. W. Lewis, "Background to benchmarks", NAFEMS,
-  Glasgow, 1993, test LE1.
+  G. A. O. Davies, R. T. Fenner and R. W. Lewis (eds.), "Background to benchmarks",
+  NAFEMS, Glasgow, 1993, test LE1, as cited, with the target value, by COMSOL's
+  verification model "Stress analysis of an elliptic membrane":
+  https://doc.comsol.com/6.4/doc/com.comsol.help.models.sme.elliptic_membrane/models.sme.elliptic_membrane.pdf
 case: nafems_le1.case.yaml
 published:
   source:
@@ -43,6 +45,7 @@ rules:
     value: stress_yy_at_d
     tolerance: 0.01
     reason: >-
-      omsys's own bound: NAFEMS gives the target to three digits and states no band.
+      omsys's own bound: the target, as COMSOL's LE1 verification model cites it from
+      NAFEMS, is given to three digits with no band.
       At this mesh both engines are 0.5 % below the target, and 2 % below at twice the
       size, so 1 % holds this mesh and fails one twice as coarse.

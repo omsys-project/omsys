@@ -14,11 +14,12 @@ import copy
 import itertools
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import yaml
 from jsonschema import Draft202012Validator
@@ -38,6 +39,8 @@ from omsys.pipeline.internal.fields import (
 )
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.run import Component, RunResult, claim, run_case
+
+T = TypeVar("T")
 
 
 @cache
@@ -143,6 +146,13 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
             issues.append(
                 _invalid("/experimental/data", f"the data file {experimental} cannot be read")
             )
+    issues += [
+        _invalid(pointer, "must be a finite number")
+        for pointer, number in _numbers(data)
+        if not math.isfinite(number)
+    ]
+    if issues:
+        return None, issues
     published: dict[str, dict[str, Any]] = {}
     for i, value in enumerate(data.get("published", {}).get("values", [])):
         if value["name"] in published:
@@ -174,6 +184,19 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
     if issues:
         return None, issues
     return _Benchmark(path.absolute(), data, case_file, case, exact, published), []
+
+
+def _numbers(data: dict[str, Any]) -> list[tuple[str, float]]:
+    """Return every number of the published values and of the rules, with its pointer."""
+    found: list[tuple[str, float]] = []
+    for i, value in enumerate(data.get("published", {}).get("values", [])):
+        found.append((f"/published/values/{i}/value", value["value"]))
+        found += [(f"/published/values/{i}/point/{k}", c) for k, c in enumerate(value["point"])]
+    for i, rule in enumerate(data["rules"]):
+        found += [
+            (f"/rules/{i}/{k}", rule[k]) for k in ("tolerance", "expected", "time") if k in rule
+        ]
+    return found
 
 
 def _rule_issues(
@@ -373,6 +396,46 @@ def _refines(kind: str, runs: list[RunResult]) -> Issue | None:
     )
 
 
+def _per_level(
+    index: int,
+    field_name: str,
+    key: str,
+    runs: list[RunResult],
+    issues: list[Issue],
+    measure: Callable[[Path], T],
+) -> list[T | None]:
+    """Apply ``measure`` to the field's result at every level; None where it cannot be.
+
+    ``key`` is the rule's key that names the field, for the pointer of a missing one.
+    """
+    measured: list[T | None] = []
+    for n, run in enumerate(runs, start=1):
+        if not run.ok:
+            measured.append(None)
+            continue
+        file = _result_file(run, field_name)
+        if file is None:
+            issues.append(
+                Issue(
+                    "verify.unsupported_result",
+                    f"/rules/{index}/{key}",
+                    f"level {n} wrote no result with a field named {field_name!r}",
+                )
+            )
+            measured.append(None)
+            continue
+        try:
+            measured.append(measure(file))
+        except UnsupportedResult as err:
+            issues.append(
+                replace(
+                    err.issue, pointer=f"/rules/{index}", message=f"level {n}: {err.issue.message}"
+                )
+            )
+            measured.append(None)
+    return measured
+
+
 def _measure(
     index: int,
     rule: dict[str, Any],
@@ -383,35 +446,13 @@ def _measure(
     """Measure the rule's field at every level; None where it cannot be measured."""
     field_name, time = rule["field"], rule.get("time")
     exact = benchmark.exact[field_name]
-    measured: list[Measurement | None] = []
-    for n, run in enumerate(runs, start=1):
-        if not run.ok:
-            measured.append(None)
-            continue
-        file = _result_file(run, field_name)
-        if file is None:
-            issues.append(
-                Issue(
-                    "verify.unsupported_result",
-                    f"/rules/{index}/field",
-                    f"level {n} wrote no result with a field named {field_name!r}",
-                )
-            )
-            measured.append(None)
-            continue
-        try:
-            if rule["norm"] == "nodal":
-                measured.append(nodal_error(file, field_name, exact, time))
-            else:
-                measured.append(l2_error(file, field_name, exact[0], time))
-        except UnsupportedResult as err:
-            issues.append(
-                replace(
-                    err.issue, pointer=f"/rules/{index}", message=f"level {n}: {err.issue.message}"
-                )
-            )
-            measured.append(None)
-    return measured
+
+    def measure(file: Path) -> Measurement:
+        if rule["norm"] == "nodal":
+            return nodal_error(file, field_name, exact, time)
+        return l2_error(file, field_name, exact[0], time)
+
+    return _per_level(index, field_name, "field", runs, issues, measure)
 
 
 def _rate(
@@ -507,45 +548,32 @@ def _point_value(
 ) -> dict[str, Any]:
     reference = benchmark.published[rule["value"]]
     field_name, component = reference["field"], reference.get("component")
-    values: list[float | None] = []
-    for n, run in enumerate(runs, start=1):
-        file = _result_file(run, field_name) if run.ok else None
-        if run.ok and file is None:
-            issues.append(
-                Issue(
-                    "verify.unsupported_result",
-                    f"/rules/{index}/value",
-                    f"level {n} wrote no result with a field named {field_name!r}",
-                )
-            )
-        if file is None:
-            values.append(None)
-            continue
-        try:
-            found = value_at(file, field_name, component, reference["point"], rule.get("time"))
-        except UnsupportedResult as err:
-            issues.append(
-                replace(
-                    err.issue, pointer=f"/rules/{index}", message=f"level {n}: {err.issue.message}"
-                )
-            )
-            values.append(None)
-            continue
-        values.append(found.value)
+    point, time = reference["point"], rule.get("time")
+    found = _per_level(
+        index,
+        field_name,
+        "value",
+        runs,
+        issues,
+        lambda file: value_at(file, field_name, component, point, time),
+    )
+    values = [None if f is None else f.value for f in found]
     expected = reference["value"]
     errors = [None if v is None else abs(v - expected) / abs(expected) for v in values]
     if None in errors:
         why = "the value could not be measured at every level"
-    elif any(e > rule["tolerance"] for e in errors if e is not None):
+    elif not all(e is not None and e <= rule["tolerance"] for e in errors):
         why = "measured " + ", ".join(f"{v:.6g}" for v in values if v is not None)
     else:
         why = ""
     if why:
+        what = field_name if component is None else f"component {component} of {field_name}"
+        at = "" if time is None else f" at t = {time:g} s"
         issues.append(
             Issue(
                 "verify.rule_failed",
                 f"/rules/{index}",
-                f"{field_name} at the point of {rule['value']} must be within "
+                f"{what} at the point of {rule['value']}{at} must be within "
                 f"{rule['tolerance']:.3g} of {expected:.6g}, relative; {why}",
             )
         )
@@ -554,10 +582,10 @@ def _point_value(
         "value": rule["value"],
         "field": field_name,
         "component": component,
-        "point": reference["point"],
+        "point": point,
         "expected": expected,
         "tolerance": rule["tolerance"],
-        "time": rule.get("time"),
+        "time": time,
         "status": "failed" if why else "passed",
         "values": values,
         "errors": errors,
