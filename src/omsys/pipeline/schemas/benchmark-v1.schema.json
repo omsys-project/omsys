@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omsys-project.github.io/omsys/schemas/benchmark-v1.schema.json",
   "title": "OmsysBenchmark",
-  "description": "A verification benchmark (ADR 0010, ADR 0032, ADR 0062, ADR 0071): a case file, the problem it poses, the reference it is checked against, the values that vary it, and the pass/fail rules with their tolerances. Paths are relative to the benchmark file.",
+  "description": "A verification benchmark (ADR 0010, ADR 0032, ADR 0062, ADR 0071, ADR 0072): a case file, the problem it poses, the reference it is checked against, the values that vary it, and the pass/fail rules with their tolerances. Paths are relative to the benchmark file.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -72,6 +72,9 @@
     "experimental": {
       "$ref": "#/$defs/experimental"
     },
+    "published": {
+      "$ref": "#/$defs/published"
+    },
     "refinement": {
       "description": "Runs the case once per value, with the value set at `pointer` (a JSON Pointer into the case). Without it, the case runs once as written. The rate rules need each level finer than the one before: more cells for `convergence_rate`, a shorter step for `temporal_rate`.",
       "type": "object",
@@ -111,21 +114,22 @@
             "enum": [
               "convergence_rate",
               "temporal_rate",
-              "max_error"
+              "max_error",
+              "point_value"
             ]
           }
         },
         "allOf": [
           {
             "if": {
+              "required": [
+                "rule"
+              ],
               "properties": {
                 "rule": {
                   "const": "convergence_rate"
                 }
-              },
-              "required": [
-                "rule"
-              ]
+              }
             },
             "then": {
               "$ref": "#/$defs/convergence_rate"
@@ -133,14 +137,14 @@
           },
           {
             "if": {
+              "required": [
+                "rule"
+              ],
               "properties": {
                 "rule": {
                   "const": "temporal_rate"
                 }
-              },
-              "required": [
-                "rule"
-              ]
+              }
             },
             "then": {
               "$ref": "#/$defs/temporal_rate"
@@ -148,17 +152,32 @@
           },
           {
             "if": {
+              "required": [
+                "rule"
+              ],
               "properties": {
                 "rule": {
                   "const": "max_error"
                 }
-              },
-              "required": [
-                "rule"
-              ]
+              }
             },
             "then": {
               "$ref": "#/$defs/max_error"
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "rule"
+              ],
+              "properties": {
+                "rule": {
+                  "const": "point_value"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/point_value"
             }
           }
         ]
@@ -378,6 +397,149 @@
           "minLength": 1
         }
       }
+    },
+    "published": {
+      "description": "The published reference: values a standard benchmark publishes as its target results, at points of the domain (ADR 0072).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "values"
+      ],
+      "properties": {
+        "source": {
+          "description": "The publication the reference values come from. A DOI or a URL is given when the publication has one.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "authors",
+            "title",
+            "publication",
+            "year"
+          ],
+          "properties": {
+            "authors": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "publication": {
+              "description": "The journal, book or report, with volume and pages.",
+              "type": "string",
+              "minLength": 1
+            },
+            "year": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 9999
+            },
+            "doi": {
+              "type": "string",
+              "pattern": "^10\\.[0-9]{4,9}/\\S+$"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https?://\\S+$"
+            }
+          }
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "field",
+              "point",
+              "value",
+              "location"
+            ],
+            "properties": {
+              "name": {
+                "description": "The name rules use for this value.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "field": {
+                "description": "The result field.",
+                "type": "string",
+                "minLength": 1
+              },
+              "component": {
+                "description": "The component, counted from 0, as the result file holds them: x, y, z for vectors and xx, xy, xz, yx, ... for tensors (4 is yy). Left out for a field of one component.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "point": {
+                "description": "Where the value is published, in metres: x, y and z. It must be a node of the mesh, such as a corner of the geometry.",
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "value": {
+                "description": "The published value, in the field's SI unit; not 0, since rules compare relative to it.",
+                "type": "number",
+                "not": {
+                  "const": 0
+                }
+              },
+              "location": {
+                "description": "Where in the source the value is given: a test, table or figure.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "point_value": {
+      "description": "At every level, the field at the published value's point must differ from it by at most `tolerance`, relative to the published value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "value",
+        "tolerance",
+        "reason"
+      ],
+      "properties": {
+        "rule": {
+          "const": "point_value"
+        },
+        "value": {
+          "description": "The name of a value under `published`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "tolerance": {
+          "description": "The largest relative difference, such as 0.01 for 1 %.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "time": {
+          "description": "The time of the step to measure, in seconds; the last step when left out.",
+          "type": "number",
+          "minimum": 0
+        },
+        "reason": {
+          "description": "Why this tolerance holds, with its source.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   },
   "oneOf": [
@@ -389,6 +551,11 @@
     {
       "required": [
         "experimental"
+      ]
+    },
+    {
+      "required": [
+        "published"
       ]
     }
   ]

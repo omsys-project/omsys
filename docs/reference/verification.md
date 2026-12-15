@@ -48,6 +48,7 @@ rules:
 - **A reference, exactly one of:**
     - **`exact`:** the exact solution of each result field, closed-form or manufactured, as an [expression](expressions.md) of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature). A field with several components takes a list, one expression per component as the result file holds them: 3 for a vector and 9 for a tensor, in 2D as in 3D. It is evaluated at the time of the step measured.
     - **`experimental`:** measured data in a file next to the benchmark (`data`), with its `source` (`authors`, `title`, `publication`, `year`, and a `doi` or a `url`), its `location` in the source (a table or a figure), its `uncertainty` and its `licence`, which must allow the data to be redistributed in the repository. The schema refuses an experimental reference without them. The rule comparing results with data at measured points does not exist yet, so an experimental benchmark is valid against the schema but cannot be verified.
+    - **`published`:** the target values a standard benchmark publishes, such as NAFEMS LE1. It gives the `source` (`authors`, `title`, `publication`, `year`, and a `doi` or `url` when there is one) and the `values`: each with a `name`, its `field`, the `component` as the result file holds them (left out for a field of one component), the `point` in metres, which must be a node of the mesh, the `value` in the field's SI unit (not 0) and its `location` in the source ([ADR 0072](../adr/0072-published-benchmark-values.md)).
 - **`refinement`, optional:** the JSON pointer of a value the case sets, and the values to run it with, one run each. Without it, the case runs once as written.
 - **`rules`:** each with its tolerance and the reason for it. Changing a tolerance needs review ([ADR 0032](../adr/0032-benchmark-tolerances.md)).
 - **`source`:** where the reference and the expected behaviour come from.
@@ -59,6 +60,7 @@ rules:
 | `convergence_rate` | The L2 error falls at `expected` ± `tolerance` between every two consecutive levels, against the mesh |
 | `temporal_rate` | The L2 error at the last step falls at `expected` ± `tolerance` between every two consecutive levels, against the time step |
 | `max_error` | At every level, the error is at most `tolerance`, in the field's SI unit |
+| `point_value` | At every level, the field at a published value's point differs from it by at most `tolerance`, relative to it |
 
 The rate between two consecutive levels is
 
@@ -73,6 +75,8 @@ rate = log(e1 / e2) / log(h1 / h2)
 
 - **`nodal`:** the largest difference over all nodes and components. It reads cells of any order.
 - **`l2`:** the L2 norm, in the field's unit times m^(dimension/2).
+
+`point_value` names a published `value`, and takes an optional `time` like `max_error`. It reads the value written at the node at the point, without interpolating, and refuses a result with no node there. A benchmark with a `published` reference has only `point_value` rules, and one with `exact` none. Its tolerance cites where it comes from: the band the source allows, or, where the source states none, the errors measured on the engines at that mesh.
 
 To check that several rank counts give the right answer, refine over `/resources/ranks` and give a `max_error` rule: every rank count must meet it.
 

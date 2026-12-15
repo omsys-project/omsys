@@ -128,9 +128,9 @@ def build_server() -> MCPServer:
         title="Run a verification benchmark",
         description=(
             "Run a verification benchmark file (omsys-benchmark/v1): run its case once per "
-            "refinement level, or once, measure each result against the exact solution and "
-            "report every rule as passed or failed, with the measured errors and, for the "
-            "rate rules, the convergence rates. "
+            "refinement level, or once, measure each result against the exact solution or "
+            "the published values and report every rule as passed or failed, with the "
+            "measured errors and values and, for the rate rules, the convergence rates. "
             "`output` names the new or empty directory for the runs; by default "
             "runs/<benchmark name>-<n>. `backend` is needed when several are installed. "
             "`wall_time` bounds each level's run, at most the user's limit."

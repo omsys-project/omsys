@@ -208,11 +208,12 @@ def test_verify_reports_every_kind_of_rule(fakes: Path, monkeypatch: pytest.Monk
         [
             ("verify", {"benchmark": str(fakes / "single.yaml"), "output": str(fakes / "a")}),
             ("verify", {"benchmark": str(fakes / "temporal.yaml"), "output": str(fakes / "b")}),
+            ("verify", {"benchmark": str(fakes / "published.yaml"), "output": str(fakes / "c")}),
         ]
     )
     for document in documents:
         Draft202012Validator(output_schema()).validate(document)
-    single, temporal = (d["result"]["rules"] for d in documents)
+    single, temporal, published = (d["result"]["rules"] for d in documents)
     assert [r["status"] for r in single] == ["passed", "failed"]
     assert [i["code"] for i in documents[0]["issues"]] == [
         "verify.unsupported_result",
@@ -220,3 +221,5 @@ def test_verify_reports_every_kind_of_rule(fakes: Path, monkeypatch: pytest.Monk
     ]
     assert documents[1]["ok"] is True
     assert temporal[0]["rates"] == pytest.approx([2])
+    assert documents[2]["ok"] is True
+    assert (published[0]["rule"], published[0]["values"]) == ("point_value", [2.0])

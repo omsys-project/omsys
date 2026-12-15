@@ -13,6 +13,7 @@ from typing import Any
 import h5py
 import numpy as np
 import pytest
+import yaml
 
 from omsys.model.expressions import FUNCTIONS, evaluate, parse_expression
 from omsys.pipeline.internal.fields import (
@@ -23,6 +24,7 @@ from omsys.pipeline.internal.fields import (
     modules,
     nodal_error,
     quadrature,
+    value_at,
 )
 from omsys.pipeline.internal.run import Component
 from omsys.pipeline.internal.runner import Environment
@@ -546,3 +548,184 @@ def test_a_steady_case_has_no_time_step(tmp_path: Path) -> None:
     done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
     assert done.result is not None and not done.passed
     assert "a level has no time step" in done.issues[-1].message
+
+
+PUBLISHED: dict[str, Any] = {
+    "source": {k: v for k, v in SOURCE.items() if k != "doi"},
+    "values": [
+        {
+            "name": "t_at_b",
+            "field": "temperature",
+            "point": [1, 0, 0],
+            "value": 2.0,
+            "location": "1",
+        }
+    ],
+}
+"""T = 1 + x, the field the fake backend writes, at (1, 0, 0)."""
+
+
+def point_value(**changes: Any) -> dict[str, Any]:
+    rule = {"rule": "point_value", "value": "t_at_b", "tolerance": 1e-12, "reason": "a test"}
+    return {**rule, **changes}
+
+
+def published(**changes: Any) -> dict[str, Any]:
+    return {**PUBLISHED, "values": [{**PUBLISHED["values"][0], **changes}]}
+
+
+def test_the_value_at_a_node_is_read(tmp_path: Path) -> None:
+    values = [[float(i), 10.0 + i] for i in range(4)]
+    path = write_result(tmp_path / "u.vtkhdf", SQUARE, values, field="u")
+    found = value_at(path, "u", 1, list(SQUARE[0][3]))
+    assert (found.value, found.time) == (13.0, 0.5)
+    with pytest.raises(UnsupportedResult, match=r"no node at \(0.5, 0.5, 0\)"):
+        value_at(path, "u", 0, [0.5, 0.5, 0])
+    with pytest.raises(UnsupportedResult, match="2 components, so no component 2"):
+        value_at(path, "u", 2, [0, 0, 0])
+    with pytest.raises(UnsupportedResult, match="2 components, and none is named"):
+        value_at(path, "u", None, [0, 0, 0])
+    with pytest.raises(UnsupportedResult, match=r"no step at t = 1 s"):
+        value_at(path, "u", 0, [0, 0, 0], time=1)
+
+
+def test_a_published_value_is_met(tmp_path: Path) -> None:
+    path = benchmark(tmp_path, exact=None, published=PUBLISHED, rules=[point_value()])
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.passed, done.issues
+    assert done.result is not None
+    (rule,) = done.result["rules"]
+    assert rule["values"] == [2.0, 2.0] and rule["errors"] == [0.0, 0.0]
+    assert (rule["field"], rule["component"], rule["expected"]) == ("temperature", None, 2.0)
+
+
+def test_a_value_off_the_published_one_fails(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path,
+        exact=None,
+        refinement=None,
+        published=published(value=2.1),
+        rules=[point_value(tolerance=0.01)],
+    )
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    (issue,) = done.issues
+    assert issue.code == "verify.rule_failed" and issue.pointer == "/rules/0"
+    assert "within 0.01 of 2.1, relative; measured 2" in issue.message
+    assert done.result["rules"][0]["errors"] == [pytest.approx(0.1 / 2.1)]
+
+
+def test_a_published_point_off_the_mesh_cannot_be_measured(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path,
+        exact=None,
+        refinement=None,
+        published=published(point=[0.5, 0.5, 0]),
+        rules=[point_value()],
+    )
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert not done.passed
+    assert [i.code for i in done.issues] == ["verify.unsupported_result", "verify.rule_failed"]
+    assert done.issues[0].pointer == "/rules/0"
+    assert "level 1: " in done.issues[0].message and "no node at" in done.issues[0].message
+
+
+@pytest.mark.parametrize(
+    ("changes", "pointer", "words"),
+    [
+        ({"rules": [point_value()]}, "/rules/0/rule", "compares with a published value"),
+        (
+            {"exact": None, "published": PUBLISHED, "rules": [max_error()]},
+            "/rules/0/rule",
+            "checked by point_value rules",
+        ),
+        (
+            {"exact": None, "published": PUBLISHED, "rules": [point_value(value="other")]},
+            "/rules/0/value",
+            "no published value is named 'other'",
+        ),
+        (
+            {
+                "exact": None,
+                "published": {**PUBLISHED, "values": PUBLISHED["values"] * 2},
+                "rules": [point_value()],
+            },
+            "/published/values/1/name",
+            "two published values",
+        ),
+        (
+            {"exact": None, "published": published(value=0), "rules": [point_value()]},
+            "/published/values/0/value",
+            "",
+        ),
+        ({"published": PUBLISHED}, "", "exactly one reference"),
+    ],
+)
+def test_invalid_published_benchmarks_are_reported(
+    tmp_path: Path, changes: dict[str, Any], pointer: str, words: str
+) -> None:
+    loaded, issues = load_benchmark(benchmark(tmp_path, **changes))
+    assert loaded is None
+    assert {i.code for i in issues} == {"verify.invalid_benchmark"}, issues
+    assert issues[0].pointer == pointer
+    assert words in issues[0].message
+
+
+def test_a_published_value_names_its_component_and_time(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path,
+        exact=None,
+        refinement=None,
+        published=published(component=0, value=3.0),
+        rules=[point_value(time=0)],
+    )
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    conforms(done.result)
+    assert "component 0 of temperature at the point of t_at_b at t = 0 s" in done.issues[0].message
+
+
+def test_a_published_field_the_run_did_not_write(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path, exact=None, refinement=None, published=published(field="u"), rules=[point_value()]
+    )
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    assert done.result["rules"][0]["values"] == [None]
+    assert [(i.code, i.pointer) for i in done.issues] == [
+        ("verify.unsupported_result", "/rules/0/value"),
+        ("verify.rule_failed", "/rules/0"),
+    ]
+    conforms(done.result)
+
+
+def conforms(result: dict[str, Any]) -> None:
+    """Check a verification result against the --json output schema."""
+    from jsonschema import Draft202012Validator
+
+    from omsys.cli.commands import output_schema
+
+    document = {"output": "omsys-output/v1", "omsys": "0", "command": "verify", "ok": False}
+    Draft202012Validator(output_schema()).validate({**document, "result": result, "issues": []})
+
+
+@pytest.mark.parametrize(
+    ("line", "change", "pointer"),
+    [
+        ("value: 2.0", "value: .nan", "/published/values/0/value"),
+        ("point: [1, 0, 0]", "point: [1, .nan, 0]", "/published/values/0/point/1"),
+        ("tolerance: 1.0e-12", "tolerance: .inf", "/rules/0/tolerance"),
+    ],
+)
+def test_numbers_that_are_not_finite_are_refused(
+    tmp_path: Path, line: str, change: str, pointer: str
+) -> None:
+    data = json.loads(benchmark(tmp_path, exact=None, published=PUBLISHED).read_text("utf-8"))
+    data["rules"] = [point_value()]
+    text = yaml.safe_dump(data, default_flow_style=None)
+    assert line in text
+    path = tmp_path / "benchmark.yaml"
+    path.write_text(text.replace(line, change), "utf-8")
+    loaded, issues = load_benchmark(path)
+    assert loaded is None
+    assert [(i.pointer, i.message) for i in issues] == [(pointer, "must be a finite number")]

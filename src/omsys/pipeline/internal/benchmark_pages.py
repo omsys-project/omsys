@@ -24,6 +24,7 @@ RULE_NAMES = {
     "convergence_rate": "Convergence rate in the mesh size",
     "temporal_rate": "Convergence rate in the time step",
     "max_error": "Maximum error",
+    "point_value": "Published value",
 }
 NORMS = {"l2": "L2", "nodal": "nodal"}
 
@@ -144,7 +145,9 @@ def _render(root: Path, file: Path) -> tuple[str, str, str]:
 
 
 def _reference(data: dict[str, Any]) -> list[str]:
-    # Only analytical references load: the rule comparing results with experimental
+    if "published" in data:
+        return _published(data["published"])
+    # Only analytical and published references load: the rule comparing results with experimental
     # data, and with it their page, comes with the first benchmark that needs it.
     lines = [
         "Analytical: the exact solution, in SI units, of x, y, z (m) and t (s).",
@@ -156,6 +159,33 @@ def _reference(data: dict[str, Any]) -> list[str]:
         components = [exact] if isinstance(exact, str) else exact
         shown = "<br>".join(_code(c) for c in components)
         lines.append(f"| {_code(field)} | {shown} |")
+    return lines
+
+
+def _with_unit(value: float, unit: str) -> str:
+    return " ".join(filter(None, [f"{value:.6g}", unit]))
+
+
+def _published(published: dict[str, Any]) -> list[str]:
+    source = published["source"]
+    link = f"https://doi.org/{source['doi']}" if "doi" in source else source.get("url")
+    title = f"[{source['title']}]({link})" if link else source["title"]
+    lines = [
+        f"Published: {', '.join(source['authors'])}, {title}, {source['publication']},"
+        f" {source['year']}. The values, in SI units:",
+        "",
+        "| Name | Field | Component | Point (m) | Value | Where in the source |",
+        "|---|---|---|---|---|---|",
+    ]
+    for value in published["values"]:
+        component = "" if "component" not in value else str(value["component"])
+        point = ", ".join(f"{c:g}" for c in value["point"])
+        unit = field_units().get(value["field"], "")
+        lines.append(
+            f"| {_code(value['name'])} | {_code(value['field'])} | {component} | ({point}) |"
+            f" {_with_unit(value['value'], unit)} |"
+            f" {_cell(value['location'])} |"
+        )
     return lines
 
 
@@ -172,6 +202,12 @@ def _inputs(case_file: Path) -> list[str]:
     lines += [fence, ""]
     for material in validation.material_files:
         lines += [f"Material `{material.name}` comes from `{material.path.name}`.", ""]
+    geometry = (validation.data or {}).get("geometry", {})
+    if "file" in geometry:
+        path = case_file.parent / geometry["file"]
+        script = path.read_text("utf-8").rstrip()
+        fence = "~~~~" if "```" in script else "```"
+        lines += [f"The geometry comes from `{path.name}`:", "", fence, script, fence, ""]
     lines += [
         "Every quantity in it, as written and in SI. Materials come last; a value set by a"
         " parameter shows the value it resolved to.",
@@ -215,6 +251,9 @@ def _levels(data: dict[str, Any]) -> list[str]:
 
 
 def _tolerance(rule: dict[str, Any]) -> str:
+    if rule["rule"] == "point_value":
+        at = f" at t = {rule['time']:g} s" if "time" in rule else ""
+        return f"≤ {rule['tolerance']:.3g} relative{at}"
     if rule["rule"] != "max_error":
         return f"± {rule['tolerance']:g}"
     unit = field_units().get(rule["field"], "")
@@ -225,6 +264,11 @@ def _tolerance(rule: dict[str, Any]) -> str:
 
 
 def _rule(rule: dict[str, Any]) -> str:
+    if rule["rule"] == "point_value":
+        return (
+            f"| {RULE_NAMES['point_value']} | {_code(rule['value'])} | at its point |"
+            f" the published value | {_tolerance(rule)} | {_cell(rule['reason'])} |"
+        )
     expected = f"{rule['expected']:g}" if "expected" in rule else ""
     return (
         f"| {RULE_NAMES[rule['rule']]} | {_code(rule['field'])} | {NORMS[rule['norm']]} |"
@@ -233,6 +277,8 @@ def _rule(rule: dict[str, Any]) -> str:
 
 
 def _summary(rule: dict[str, Any]) -> str:
+    if rule["rule"] == "point_value":
+        return f"{rule['value']} {_tolerance(rule)}"
     if rule["rule"] == "max_error":
         what = [rule["field"], NORMS[rule["norm"]], "error", _tolerance(rule)]
     else:

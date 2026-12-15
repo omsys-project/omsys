@@ -1,0 +1,51 @@
+benchmark: omsys-benchmark/v1
+title: "NAFEMS LE1: the elliptic membrane"
+description: |
+  The first of the NAFEMS linear elastic benchmarks, a standard test of plane stress
+  elements: a membrane with an elliptic hole, loaded on its outer edge, with a stress
+  concentration at the tip of the hole.
+problem: |
+  Static linear elasticity, in plane stress, of a membrane between the ellipses
+  $x^2/2^2 + y^2/1^2 = 1$ and $x^2/3.25^2 + y^2/2.75^2 = 1$ (m), of thickness 0.1 m,
+  which does not change the stress. Steel with $E = 210$ GPa and $\nu = 0.3$.
+  A uniform load of 10 MPa pulls on the outer edge along its outward normal; the
+  inner edge is free.
+
+  The load and the geometry are symmetric about both axes, so the case models the
+  quarter $x, y \ge 0$, with $u_x = 0$ on $x = 0$ and $u_y = 0$ on $y = 0$. The
+  benchmark's target is the tangential stress $\sigma_{yy}$ at the tip of the hole,
+  the point D $= (2, 0)$, where it is largest: 92.7 MPa.
+
+  The case uses quadratic triangles, whose edges follow the ellipses, of size 0.05 m.
+  The stress is projected onto the continuous quadratic elements by a second solve.
+  The stress at D converges more slowly than the displacement, most likely because
+  that projection is least accurate at a corner of the boundary such as D: about 2 % below the
+  target at a size of 0.1 m, 0.5 % at 0.05 m and 0.1 % at 0.0125 m, on both engines.
+source: |
+  G. A. O. Davies, R. T. Fenner and R. W. Lewis (eds.), "Background to benchmarks",
+  NAFEMS, Glasgow, 1993, test LE1, as cited, with the target value, by COMSOL's
+  verification model "Stress analysis of an elliptic membrane":
+  https://doc.comsol.com/6.4/doc/com.comsol.help.models.sme.elliptic_membrane/models.sme.elliptic_membrane.pdf
+case: nafems_le1.case.yaml
+published:
+  source:
+    authors: [G. A. O. Davies, R. T. Fenner, R. W. Lewis]
+    title: Background to benchmarks
+    publication: NAFEMS, Glasgow, test LE1
+    year: 1993
+  values:
+    - name: stress_yy_at_d
+      field: stress
+      component: 4
+      point: [2, 0, 0]
+      value: 92.7e6
+      location: test LE1, the target tangential stress at D
+rules:
+  - rule: point_value
+    value: stress_yy_at_d
+    tolerance: 0.01
+    reason: >-
+      omsys's own bound: the target, as COMSOL's LE1 verification model cites it from
+      NAFEMS, is given to three digits with no band.
+      At this mesh both engines are 0.5 % below the target, and 2 % below at twice the
+      size, so 1 % holds this mesh and fails one twice as coarse.
