@@ -78,3 +78,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0069](0069-fenicsx-linear-elasticity.md) | Linear elasticity in the FEniCSx backend | Accepted |
 | [0070](0070-mfem-backend.md) | The MFEM backend | Accepted |
 | [0071](0071-benchmarks-for-every-end-to-end-check.md) | Every end-to-end check of computed numbers is a benchmark | Accepted |
+| [0072](0072-published-benchmark-values.md) | Published benchmark values and the point-value rule | Accepted |

@@ -138,6 +138,13 @@ def _text_verify(result: dict[str, Any]) -> None:
         value = "" if level["value"] is None else f" ({level['value']})"
         print(f"  {level['directory']}: {level['status']}, {cells} cells{value}")
     for rule in result["rules"]:
+        if rule["rule"] == "point_value":
+            values = ", ".join("-" if v is None else f"{v:.6g}" for v in rule["values"])
+            print(
+                f"  {rule['status']}: {rule['field']} at {rule['value']}, {rule['expected']:.6g}"
+                f" within {rule['tolerance']:.3g} relative: {values}"
+            )
+            continue
         if rule["rule"] == "max_error":
             at = "" if rule["time"] is None else f" at t = {rule['time']:g} s"
             errors = ", ".join("-" if e is None else f"{e:.3g}" for e in rule["errors"])

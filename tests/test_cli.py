@@ -412,6 +412,19 @@ rules:
   - {rule: temporal_rate, field: temperature, norm: l2, expected: 2, tolerance: 1e-9,
      reason: a test}
 """
+PUBLISHED = """\
+benchmark: omsys-benchmark/v1
+title: published value
+problem: a test
+source: a test
+case: case.yaml
+published:
+  source: {authors: [A. Author], title: Values, publication: J. Tests 1, year: 2000}
+  values:
+    - {name: t_at_b, field: temperature, point: [1, 0, 0], value: 2.0, location: Table 1}
+rules:
+  - {rule: point_value, value: t_at_b, tolerance: 1e-12, reason: a test}
+"""
 TRANSIENT = (
     CASE.replace(
         "{conductivity: 45 W/(m*K)}", "{conductivity: 45, density: 1, specific_heat: 1}"
@@ -421,10 +434,11 @@ TRANSIENT = (
 
 
 def write_rule_benchmarks(directory: Path) -> None:
-    """Write SINGLE_RUN and TEMPORAL, with their cases, into ``directory``."""
+    """Write SINGLE_RUN, TEMPORAL and PUBLISHED, with their cases, into ``directory``."""
     (directory / "single.yaml").write_text(SINGLE_RUN, encoding="utf-8")
     (directory / "temporal.yaml").write_text(TEMPORAL, encoding="utf-8")
     (directory / "transient.yaml").write_text(TRANSIENT, encoding="utf-8")
+    (directory / "published.yaml").write_text(PUBLISHED, encoding="utf-8")
 
 
 def test_verify_reports_every_kind_of_rule(
@@ -456,6 +470,13 @@ def test_verify_reports_every_kind_of_rule(
     assert "failed: temperature l2 error at t = 5 s ≤ 1e-12: -" in out
     assert main(["verify", "temporal.yaml", "-o", "runs/text-2"]) == 0
     assert "passed: temperature l2 rate in time 2 ± 1e-09: 2.000" in capsys.readouterr().out
+
+    code, document = call(capsys, "verify", "published.yaml")
+    assert code == 0, document["issues"]
+    (rule,) = document["result"]["rules"]
+    assert (rule["rule"], rule["values"], rule["errors"]) == ("point_value", [2.0], [0.0])
+    assert main(["verify", "published.yaml", "-o", "runs/text-3"]) == 0
+    assert "passed: temperature at t_at_b, 2 within 1e-12 relative: 2" in capsys.readouterr().out
 
 
 def test_check_resolves_parameters(capsys: pytest.CaptureFixture[str]) -> None:

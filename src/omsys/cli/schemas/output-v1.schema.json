@@ -897,6 +897,90 @@
                     }
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rule",
+                  "value",
+                  "field",
+                  "component",
+                  "point",
+                  "expected",
+                  "tolerance",
+                  "time",
+                  "status",
+                  "values",
+                  "errors"
+                ],
+                "properties": {
+                  "rule": {
+                    "const": "point_value"
+                  },
+                  "value": {
+                    "description": "The name of the published value.",
+                    "type": "string"
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "component": {
+                    "description": "The component compared, counted from 0; null for a field of one component.",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "point": {
+                    "description": "Where the value is published, in metres.",
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "expected": {
+                    "description": "The published value, in the field's SI unit.",
+                    "type": "number"
+                  },
+                  "tolerance": {
+                    "description": "The largest relative difference.",
+                    "type": "number"
+                  },
+                  "time": {
+                    "description": "The time of the measured step, in seconds; null for the last step.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed"
+                    ]
+                  },
+                  "values": {
+                    "description": "The field at the point at each level, in its SI unit; null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "errors": {
+                    "description": "The difference at each level relative to the published value; null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                }
               }
             ]
           }

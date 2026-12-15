@@ -296,3 +296,42 @@ def nodal_error(
         nodes=read.points.shape[0],
         time=read.time,
     )
+
+
+@dataclass(frozen=True)
+class PointValue:
+    """A result field's value at a node."""
+
+    value: float
+    """In the field's SI unit."""
+    time: float
+    """Time of the measured step."""
+
+
+def value_at(
+    path: Path, field: str, component: int | None, point: list[float], time: float | None = None
+) -> PointValue:
+    """Return one component of ``field`` at the node at ``point``, at the step at ``time``.
+
+    ``component`` is None only for a field of one component. The point must be a node of
+    the mesh, within 1e-9 of the size of the mesh: the value is the one written there,
+    with no interpolation.
+    """
+    np, _ = modules()
+    read = _read(path, field, time)
+    count = read.values.shape[1]
+    if component is None and count != 1:
+        raise _unsupported(path, f"{field!r} has {count} components, and none is named")
+    if component is not None and component >= count:
+        raise _unsupported(path, f"{field!r} has {count} components, so no component {component}")
+    component = component or 0
+    size = float(np.linalg.norm(np.ptp(read.points, axis=0))) or 1.0
+    distances = np.linalg.norm(read.points - np.asarray(point, dtype=float), axis=1)
+    node = int(np.argmin(distances))
+    if distances[node] > 1e-9 * size:
+        where = ", ".join(f"{c:g}" for c in point)
+        raise _unsupported(
+            path,
+            f"the mesh has no node at ({where}); the nearest is {distances[node]:.3g} m away",
+        )
+    return PointValue(value=float(read.values[node, component]), time=read.time)

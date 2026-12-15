@@ -32,7 +32,7 @@ Every case runs through the Gmsh mesher and the backend in their own environment
 - **A run through `omsys run --json` and through the MCP server** writes the three fields to its record.
 - **Both example cases** (`elastic_plate`, `elastic_cube`) run, and their result files open with VTK's VTKHDF reader with the component counts above.
 
-A published benchmark, NAFEMS LE1, comes with the benchmark rule that compares a value at a point (milestone task M2-6).
+A published benchmark, NAFEMS LE1, came with the benchmark rule that compares a value at a point ([ADR 0072](0072-published-benchmark-values.md)).
 
 ## Alternatives rejected
 

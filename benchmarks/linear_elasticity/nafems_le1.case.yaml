@@ -1,0 +1,18 @@
+# NAFEMS LE1, the elliptic membrane: the quarter of it the symmetry allows.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: nafems_le1.geo}
+mesh: {generator: gmsh, size: 0.05 m, order: 2}
+materials:
+  steel: {youngs_modulus: 210 GPa, poisson_ratio: 0.3}
+physics:
+  membrane:
+    type: linear_elasticity
+    region: membrane
+    material: steel
+    plane: stress
+    boundary_conditions:
+      - {boundary: x_symmetry, type: displacement, x: 0 m}
+      - {boundary: y_symmetry, type: displacement, y: 0 m}
+      # A pressure pushes on the face; a negative one pulls along the outward normal.
+      - {boundary: outer, type: pressure, value: -10 MPa}

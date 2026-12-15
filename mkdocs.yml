@@ -63,6 +63,7 @@ nav:
           - reference/benchmarks/heat_transfer/time_order_implicit_euler.md
           - reference/benchmarks/linear_elasticity/constant_expressions.md
           - reference/benchmarks/linear_elasticity/cube_tension.md
+          - reference/benchmarks/linear_elasticity/nafems_le1.md
           - reference/benchmarks/linear_elasticity/plane_strain_tension.md
           - reference/benchmarks/linear_elasticity/plane_stress_tension.md
           - reference/benchmarks/linear_elasticity/prescribed_displacement.md

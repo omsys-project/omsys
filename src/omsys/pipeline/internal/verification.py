@@ -34,6 +34,7 @@ from omsys.pipeline.internal.fields import (
     l2_error,
     modules,
     nodal_error,
+    value_at,
 )
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.run import Component, RunResult, claim, run_case
@@ -70,6 +71,8 @@ class _Benchmark:
     case: Any
     exact: dict[str, list[ExpressionNode]]
     """One expression per component of each field."""
+    published: dict[str, dict[str, Any]]
+    """Each published value, by name."""
 
 
 def _invalid(pointer: str, message: str, fix: str | None = None) -> Issue:
@@ -110,8 +113,8 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
         if error.absolute_path or error.validator != "oneOf"
         else _invalid(
             "",
-            "a benchmark has exactly one reference, `exact` or `experimental`",
-            fix="give an exact solution or measured data, not both",
+            "a benchmark has exactly one reference, `exact`, `published` or `experimental`",
+            fix="give an exact solution, published values or measured data: one of them",
         )
         for error in sorted(
             Draft202012Validator(benchmark_schema()).iter_errors(data),
@@ -140,8 +143,18 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
             issues.append(
                 _invalid("/experimental/data", f"the data file {experimental} cannot be read")
             )
+    published: dict[str, dict[str, Any]] = {}
+    for i, value in enumerate(data.get("published", {}).get("values", [])):
+        if value["name"] in published:
+            issues.append(
+                _invalid(
+                    f"/published/values/{i}/name",
+                    f"two published values are named {value['name']!r}",
+                )
+            )
+        published[value["name"]] = value
     for i, rule in enumerate(data["rules"]):
-        issues.extend(_rule_issues(i, rule, data))
+        issues.extend(_rule_issues(i, rule, data, published))
     case_file = (path.parent / data["case"]).absolute()
     case: Any = None
     try:
@@ -160,11 +173,32 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
             )
     if issues:
         return None, issues
-    return _Benchmark(path.absolute(), data, case_file, case, exact), []
+    return _Benchmark(path.absolute(), data, case_file, case, exact, published), []
 
 
-def _rule_issues(index: int, rule: dict[str, Any], data: dict[str, Any]) -> list[Issue]:
+def _rule_issues(
+    index: int, rule: dict[str, Any], data: dict[str, Any], published: dict[str, Any]
+) -> list[Issue]:
     exact = data.get("exact", {})
+    if (rule["rule"] == "point_value") != ("published" in data):
+        return [
+            _invalid(
+                f"/rules/{index}/rule",
+                "a point_value rule compares with a published value, and a published "
+                "reference is checked by point_value rules",
+                fix="use point_value rules with `published`, and the others with `exact`",
+            )
+        ]
+    if rule["rule"] == "point_value":
+        if rule["value"] in published:
+            return []
+        return [
+            _invalid(
+                f"/rules/{index}/value",
+                f"no published value is named {rule['value']!r}",
+                fix=f"use one of: {', '.join(published)}",
+            )
+        ]
     if "experimental" in data:
         return [
             _invalid(
@@ -273,12 +307,15 @@ def verify_benchmark(
     kinds = {rule["rule"] for rule in benchmark.data["rules"]}
     not_refined = {kind: _refines(kind, runs) for kind in kinds & set(RATES)}
     issues.extend(issue for issue in not_refined.values() if issue is not None)
-    rules = [
-        _max_error(i, rule, benchmark, runs, issues)
-        if rule["rule"] == "max_error"
-        else _rate(i, rule, benchmark, runs, not_refined[rule["rule"]] is None, issues)
-        for i, rule in enumerate(benchmark.data["rules"])
-    ]
+    rules = []
+    for i, rule in enumerate(benchmark.data["rules"]):
+        if rule["rule"] == "max_error":
+            rules.append(_max_error(i, rule, benchmark, runs, issues))
+        elif rule["rule"] == "point_value":
+            rules.append(_point_value(i, rule, benchmark, runs, issues))
+        else:
+            ok = not_refined[rule["rule"]] is None
+            rules.append(_rate(i, rule, benchmark, runs, ok, issues))
     passed = all(rule["status"] == "passed" for rule in rules)
     passed = passed and not any(issue.severity == "error" for issue in issues)
     return VerificationResult(
@@ -461,6 +498,72 @@ def _max_error(
     }
 
 
+def _point_value(
+    index: int,
+    rule: dict[str, Any],
+    benchmark: _Benchmark,
+    runs: list[RunResult],
+    issues: list[Issue],
+) -> dict[str, Any]:
+    reference = benchmark.published[rule["value"]]
+    field_name, component = reference["field"], reference.get("component")
+    values: list[float | None] = []
+    for n, run in enumerate(runs, start=1):
+        file = _result_file(run, field_name) if run.ok else None
+        if run.ok and file is None:
+            issues.append(
+                Issue(
+                    "verify.unsupported_result",
+                    f"/rules/{index}/value",
+                    f"level {n} wrote no result with a field named {field_name!r}",
+                )
+            )
+        if file is None:
+            values.append(None)
+            continue
+        try:
+            found = value_at(file, field_name, component, reference["point"], rule.get("time"))
+        except UnsupportedResult as err:
+            issues.append(
+                replace(
+                    err.issue, pointer=f"/rules/{index}", message=f"level {n}: {err.issue.message}"
+                )
+            )
+            values.append(None)
+            continue
+        values.append(found.value)
+    expected = reference["value"]
+    errors = [None if v is None else abs(v - expected) / abs(expected) for v in values]
+    if None in errors:
+        why = "the value could not be measured at every level"
+    elif any(e > rule["tolerance"] for e in errors if e is not None):
+        why = "measured " + ", ".join(f"{v:.6g}" for v in values if v is not None)
+    else:
+        why = ""
+    if why:
+        issues.append(
+            Issue(
+                "verify.rule_failed",
+                f"/rules/{index}",
+                f"{field_name} at the point of {rule['value']} must be within "
+                f"{rule['tolerance']:.3g} of {expected:.6g}, relative; {why}",
+            )
+        )
+    return {
+        "rule": "point_value",
+        "value": rule["value"],
+        "field": field_name,
+        "component": component,
+        "point": reference["point"],
+        "expected": expected,
+        "tolerance": rule["tolerance"],
+        "time": rule.get("time"),
+        "status": "failed" if why else "passed",
+        "values": values,
+        "errors": errors,
+    }
+
+
 def _result_file(run: RunResult, field_name: str) -> Path | None:
     for result in run.record["results"]:
         if any(f["name"] == field_name for f in result["fields"]):
@@ -500,8 +603,9 @@ register(
         "verify.unsupported_result",
         "error",
         "A result cannot be measured: it lacks the field or the step asked for, is not in one "
-        "piece, holds non-finite values, or, for the L2 norm, is not one component on linear "
-        "triangles or tetrahedra.",
+        "piece, holds non-finite values, has no node at a published value's point or not its "
+        "component, or, for the L2 norm, is not one component on linear triangles or "
+        "tetrahedra.",
         "Measure a result the error measure reads (ADR 0062).",
     ),
     ErrorCode(

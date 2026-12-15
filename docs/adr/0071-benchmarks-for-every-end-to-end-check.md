@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-15
 - Refines: [0010](0010-verification-suite-gates-adapters.md), [0062](0062-verification-harness.md)
+- Refined by: [0072](0072-published-benchmark-values.md)
 
 ## Context
 
@@ -28,7 +29,7 @@ Issue #89 asks for every such check to be a benchmark file with a problem statem
     - the measurement uncertainty;
     - the data's licence, which must allow it to be redistributed in the repository.
 
-    The schema refuses an experimental reference that lacks any of these, and the harness refuses one whose data file cannot be read. The rule that compares a field with data at measured points comes with the first benchmark that needs it, the NAFEMS benchmarks of milestone task M2-6. That task may add a third kind, a value published as the reference result of a standard benchmark. A new kind is a new alternative in the schema, which leaves existing files valid.
+    The schema refuses an experimental reference that lacks any of these, and the harness refuses one whose data file cannot be read. The rule that compares a field with data at measured points comes with the first benchmark that needs it, the NAFEMS benchmarks of milestone task M2-6. That task added a third kind, values published as the reference results of a standard benchmark ([ADR 0072](0072-published-benchmark-values.md)). A new kind is a new alternative in the schema, which leaves existing files valid.
 - **`refinement`, now optional:** without it the case runs once, as written. With it, the values need not refine the mesh: the rule that needs a finer mesh or a shorter step checks that itself.
 
 ### Rules
