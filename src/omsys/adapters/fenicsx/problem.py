@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from omsys.model.errors import Issue
 from omsys.pipeline.interfaces import ExpressionConversion, Message
 
 Value = float | ExpressionConversion
@@ -34,6 +35,9 @@ class Condition(Message):
 
 
 Axis = Literal["x", "y", "z"]
+HEAT_FIELDS = ("temperature",)
+ELASTICITY_FIELDS = ("displacement", "stress", "von_mises_stress")
+"""The result fields the solver writes, one VTKHDF file each (ADR 0057, ADR 0069)."""
 
 
 class ElasticCondition(Message):
@@ -147,3 +151,19 @@ def petsc_options_for(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
     """Return every PETSc option the solver sets: omsys's, then the case's own."""
     vector = problem.elasticity is not None
     return petsc_options(problem.linear, ranks, vector=vector) | dict(problem.petsc_options)
+
+
+def sliding(pointer: str, free: list[str]) -> Issue:
+    """Return the issue of an elastic body whose displacement no boundary holds along ``free``.
+
+    The body could slide that way, so the displacement is not determined.
+    """
+    return Issue(
+        "backend.not_well_posed",
+        pointer,
+        "no boundary prescribes the displacement along "
+        + " or ".join(free)
+        + ", so the body is free to move that way and the displacement is not determined",
+        found=", ".join(free),
+        fix="add a displacement condition with " + ", ".join(f"`{a}`" for a in free),
+    )

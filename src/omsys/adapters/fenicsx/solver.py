@@ -7,7 +7,7 @@ Run as ``python -m omsys.adapters.fenicsx.solver DIRECTORY``, alone or under
   step per output time;
 - for linear elasticity, ``displacement.vtkhdf``, ``stress.vtkhdf`` and
   ``von_mises_stress.vtkhdf``: each field at the mesh nodes, vectors with three
-  components and the stress as a 3-by-3 tensor (ADR 0066);
+  components and the stress as a 3-by-3 tensor (ADR 0069);
 - ``results.json``: the result files and their fields, read by ``collect``;
 - ``diagnostics.json``: convergence, timings, messages and coded issues.
 
@@ -34,7 +34,15 @@ from dolfinx.fem.petsc import LinearProblem
 from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
-from omsys.adapters.fenicsx.problem import Axis, FenicsxProblem, Value, petsc_options_for
+from omsys.adapters.fenicsx.problem import (
+    ELASTICITY_FIELDS,
+    HEAT_FIELDS,
+    Axis,
+    FenicsxProblem,
+    Value,
+    petsc_options_for,
+    sliding,
+)
 from omsys.model.errors import Issue
 from omsys.model.expressions import (
     CallNode,
@@ -46,8 +54,6 @@ from omsys.model.expressions import (
 )
 from omsys.pipeline.interfaces import ConvergenceRecord, Diagnostics, EngineMessage
 
-FIELD = "temperature"
-ELASTICITY_FIELDS = ("displacement", "stress", "von_mises_stress")
 CASE_ISSUE_EXIT = 3
 """Exit status when the case cannot be solved for a reason reported as a coded issue."""
 
@@ -105,7 +111,10 @@ def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
 
 
 class Solver:
-    """Heat conduction with Lagrange elements, steady or with fixed time steps."""
+    """Heat conduction, steady or with fixed time steps, or static linear elasticity.
+
+    Lagrange elements of the mesh's geometric order; vector ones for the displacement.
+    """
 
     def __init__(self, directory: Path, comm: MPI.Comm) -> None:
         """Read the native case in ``directory`` and its mesh, on every rank of ``comm``."""
@@ -133,6 +142,7 @@ class Solver:
         shape = (self.problem.dimension,) if self.problem.elasticity is not None else ()
         self.V = fem.functionspace(self.mesh, ("Lagrange", self.degree, shape))
         self.x = ufl.SpatialCoordinate(self.mesh)
+        self.zero = fem.Constant(self.mesh, np.float64(0.0))
         self.dx = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)(
             self.problem.domain_tag
         )
@@ -306,13 +316,14 @@ class Solver:
             self.solve_elasticity()
             return list(ELASTICITY_FIELDS)
         self.solve_heat()
-        return [FIELD]
+        return list(HEAT_FIELDS)
 
     def solve_heat(self) -> None:
         """Solve heat conduction, writing the temperature and its time steps."""
         p = self.problem
         u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
-        output = self.result_file(FIELD)
+        (field,) = HEAT_FIELDS
+        output = self.directory / f"{field}.vtkhdf"
         uh = fem.Function(self.V)
         start = time.perf_counter()
         vtkhdf.write_mesh(str(output), self.mesh)
@@ -383,18 +394,16 @@ class Solver:
 
     def vector(self, components: Mapping[Axis, Value]) -> Any:
         """Return a vector of the mesh's dimension from components by axis; 0 where left out."""
-        zero = fem.Constant(self.mesh, np.float64(0.0))
-        t = zero  # steady: expressions cannot use t (ADR 0056)
         axes: tuple[Axis, ...] = ("x", "y", "z")[: self.problem.dimension]
+        # steady: expressions cannot use t (ADR 0056), so it is given as 0
         return ufl.as_vector(
-            [self.value(components[a], t) if a in components else zero for a in axes]
+            [self.value(components[a], self.zero) if a in components else self.zero for a in axes]
         )
 
     def displacement_conditions(self) -> list[fem.DirichletBC]:
         """Return one Dirichlet condition per prescribed displacement component."""
         assert self.problem.elasticity is not None
         tdim = self.mesh.topology.dim
-        zero = fem.Constant(self.mesh, np.float64(0.0))
         found = []
         for condition in self.problem.elasticity.conditions:
             if condition.type != "displacement":
@@ -402,17 +411,16 @@ class Solver:
             facets = self.facet_tags.find(condition.tag)
             for axis, value in condition.components.items():
                 sub = self.V.sub("xyz".index(axis))
-                if isinstance(value, float):
+                expression = self.value(value, self.zero)
+                if isinstance(expression, float):  # a constant, or one that folds to one
                     dofs = fem.locate_dofs_topological(sub, tdim - 1, facets)
-                    found.append(fem.dirichletbc(np.float64(value), dofs, sub))
+                    found.append(fem.dirichletbc(np.float64(expression), dofs, sub))
                     continue
                 collapsed, _ = sub.collapse()
                 target = fem.Function(collapsed)
                 target.interpolate(
                     fem.Expression(
-                        self.value(value, zero),
-                        collapsed.element.interpolation_points,
-                        comm=self.mesh.comm,
+                        expression, collapsed.element.interpolation_points, comm=self.mesh.comm
                     )
                 )
                 dofs = fem.locate_dofs_topological((sub, collapsed), tdim - 1, facets)
@@ -429,6 +437,9 @@ class Solver:
         """
         elasticity = self.problem.elasticity
         assert elasticity is not None
+        # validation requires `plane` exactly on a 2D mesh (ADR 0066)
+        assert (self.problem.dimension == 2) == (elasticity.plane is not None)
+        self.check_held()
         start = time.perf_counter()
         E, nu = elasticity.youngs_modulus, elasticity.poisson_ratio
         mu = E / (2 * (1 + nu))
@@ -447,16 +458,16 @@ class Solver:
         if elasticity.body_force:
             form -= ufl.inner(self.vector(elasticity.body_force), v) * self.dx
         n = ufl.FacetNormal(self.mesh)
-        zero = fem.Constant(self.mesh, np.float64(0.0))
         for condition in elasticity.conditions:
             ds = self.ds(condition.tag)
             if condition.type == "traction":
                 form -= ufl.inner(self.vector(condition.components), v) * ds
             elif condition.type == "pressure":
-                form += self.value(condition.pressure, zero) * ufl.inner(n, v) * ds
+                form += self.value(condition.pressure, self.zero) * ufl.inner(n, v) * ds
         uh = fem.Function(self.V)
         problem = self.linear_problem(form, uh, self.displacement_conditions())
-        problem.A.setNearNullSpace(self.rigid_body_modes())  # for algebraic multigrid
+        if petsc_options_for(self.problem, self.comm.size).get("pc_type") == "gamg":
+            problem.A.setNearNullSpace(self.rigid_body_modes())
         problem.solve()
         self.check(problem, None)
         self.timings["solve"] = time.perf_counter() - start
@@ -480,9 +491,27 @@ class Solver:
         self.timings["stress"] = time.perf_counter() - start
 
         for name, field in zip(ELASTICITY_FIELDS, (uh, stress_h, von_mises_h), strict=True):
-            output = self.result_file(name)
+            output = self.directory / f"{name}.vtkhdf"
             vtkhdf.write_mesh(str(output), self.mesh)
             self.write(output, field, 0.0)
+
+    def check_held(self) -> None:
+        """Refuse a case whose displacement conditions leave an axis of the mesh free.
+
+        The backend checks this before the run when the geometry fixes the dimension;
+        a mesh file or a ``.geo`` geometry is checked here, once the mesh is read.
+        """
+        assert self.problem.elasticity is not None
+        held = {
+            axis
+            for condition in self.problem.elasticity.conditions
+            if condition.type == "displacement"
+            for axis in condition.components
+        }
+        axes = ("x", "y", "z")[: self.problem.dimension]
+        free = [axis for axis in axes if axis not in held]
+        if free:
+            raise CaseIssue(sliding(f"{self.problem.physics}/boundary_conditions", free))
 
     def rigid_body_modes(self) -> Any:
         """Return the rigid-body motions as a PETSc null space, which multigrid needs."""
@@ -515,17 +544,19 @@ class Solver:
         form = ufl.inner(p, q) * self.dx - ufl.inner(expression, q) * self.dx
         problem = self.linear_problem(form, projected, [], options=direct)
         problem.solve()
+        reason = problem.solver.getConvergedReason()
+        if reason <= 0:
+            raise CaseIssue(
+                Issue(
+                    "backend.solver_failed",
+                    self.problem.physics,
+                    f"projecting the stress to the mesh nodes failed (PETSc reason {reason})",
+                    found=str(reason),
+                )
+            )
         return projected
 
     # --- output ------------------------------------------------------------------------------
-
-    def result_file(self, field: str) -> Path:
-        """Return the file a field is written to, removed if a previous run left it."""
-        output = self.directory / f"{field}.vtkhdf"
-        if self.comm.rank == 0:
-            output.unlink(missing_ok=True)
-        self.comm.barrier()
-        return output
 
     def write(self, output: Path, u: fem.Function, t: float) -> None:
         """Append a field at the mesh nodes, at time ``t``; vectors get three components."""

@@ -29,7 +29,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
 | | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
 
-The stress is a derivative of the displacement, discontinuous between elements. It and the von Mises stress are projected in L2 onto continuous Lagrange elements of the mesh order, which smooths them; the run record says so in `backend.settings.stress`.
+The stress is a derivative of the displacement, discontinuous between elements. It and the von Mises stress are each projected in L2 onto continuous Lagrange elements of the mesh order, which smooths them; the run record says so in `backend.settings.stress`. The von Mises stress is projected on its own, not recomputed from the projected stress.
 
 ## Linear solver
 
@@ -49,7 +49,7 @@ Only solver and preconditioner options pass, each with a single word or number a
 
 ## Errors
 
-- `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave an axis free. Rigid rotations are not detected: hold the body against them too.
+- `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave an axis free, found before the run for a `rectangle` or `box` and once the mesh is read otherwise. Rigid rotations are not detected: hold the body against them too.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
 - `backend.solver_failed`: the linear solver did not converge.
 - `backend.timed_out`: the run passed its wall time and was stopped.

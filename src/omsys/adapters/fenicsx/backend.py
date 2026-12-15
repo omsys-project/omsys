@@ -47,6 +47,8 @@ from omsys.pipeline.interfaces import (
 )
 
 from .problem import (
+    ELASTICITY_FIELDS,
+    HEAT_FIELDS,
     Axis,
     Condition,
     ElasticCondition,
@@ -56,13 +58,14 @@ from .problem import (
     TimeSettings,
     Value,
     petsc_options_for,
+    sliding,
 )
 
 FENICSX_BACKEND = "omsys.adapters.fenicsx:FenicsxBackend"
 """The factory the runner uses to make the backend in its environment."""
 
 ADAPTER_VERSION = "0.1.0"
-RESULT_FIELDS = ("temperature", "displacement", "stress", "von_mises_stress")
+RESULT_FIELDS = HEAT_FIELDS + ELASTICITY_FIELDS
 """Fields the solver may write, each to ``<field>.vtkhdf``."""
 TIMED_OUT = "timed_out"
 """File ``run`` leaves in the native case when it stopped the solver at the wall time."""
@@ -258,7 +261,7 @@ def validate_case(case: SICase) -> list[Issue]:
     for name, block in case.case.physics.items():
         physics = block.root
         if isinstance(physics, LinearElasticity):
-            issues += _elasticity_issues(plain(name), physics)
+            issues += _elasticity_issues(plain(name), physics, _known_dimension(case))
             continue
         types = {plain(entry).type for entry in physics.boundary_conditions or []}
         if case.analysis == "steady" and not types & {"temperature", "convection"}:
@@ -275,12 +278,20 @@ def validate_case(case: SICase) -> list[Issue]:
     return issues
 
 
-def _elasticity_issues(name: str, physics: LinearElasticity) -> list[Issue]:
+def _known_dimension(case: SICase) -> int | None:
+    """Return the mesh's dimension when the geometry fixes it before meshing."""
+    shape = getattr(plain(case.case.geometry), "shape", None)
+    return {"rectangle": 2, "box": 3}.get(shape) if isinstance(shape, str) else None
+
+
+def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | None) -> list[Issue]:
     """Report an axis along which no displacement is prescribed: the body would slide.
 
-    Rigid rotations are not detected; a case must also prevent those.
+    ``z`` is checked here only when the geometry is known to be three-dimensional;
+    otherwise the solver checks it once the mesh is read. Rigid rotations are not
+    detected; a case must also prevent those.
     """
-    axes = ("x", "y") if physics.plane is not None else ("x", "y", "z")
+    axes = ("x", "y", "z") if dimension == 3 else ("x", "y")
     held = {
         axis
         for entry in physics.boundary_conditions or []
@@ -291,17 +302,7 @@ def _elasticity_issues(name: str, physics: LinearElasticity) -> list[Issue]:
     free = [axis for axis in axes if axis not in held]
     if not free:
         return []
-    return [
-        Issue(
-            "backend.not_well_posed",
-            f"/physics/{name}/boundary_conditions",
-            "no boundary prescribes the displacement along "
-            + " or ".join(free)
-            + ", so the body is free to move that way and the displacement is not determined",
-            found=", ".join(free),
-            fix="add a displacement condition with " + ", ".join(f"`{a}`" for a in free),
-        )
-    ]
+    return [sliding(f"/physics/{name}/boundary_conditions", free)]
 
 
 PETSC_OPTION = re.compile(
@@ -396,19 +397,19 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
         raise TypeError(f"material {material_name!r} was not read from its file (ADR 0064)")
     material = {plain(k): plain(v) for k, v in given.root.items()}
     region = plain(physics.region)
+    common: dict[str, Any] = {
+        "mesh": "mesh.msh",
+        "dimension": mesh.dimension,
+        "physics": base,
+        "domain_region": region,
+        "domain_tag": mesh.regions[region].tag,
+        "linear": _linear(case),
+        "petsc_options": dict(_backend_options(case).get("petsc_options") or {}),
+    }
     if isinstance(physics, LinearElasticity):
-        return FenicsxProblem(
-            mesh="mesh.msh",
-            dimension=mesh.dimension,
-            physics=base,
-            domain_region=region,
-            domain_tag=mesh.regions[region].tag,
-            elasticity=_elasticity(case, base, physics, material, mesh),
-            linear=_linear(case),
-            petsc_options=dict(_backend_options(case).get("petsc_options") or {}),
-        )
+        return FenicsxProblem(**common, elasticity=_elasticity(case, base, physics, material, mesh))
     if not isinstance(physics, HeatTransfer):
-        raise TypeError(f"unknown physics {name!r}")
+        raise TypeError(f"the FEniCSx backend cannot translate {physics.type!r}")
     conditions = []
     for i, entry in enumerate(physics.boundary_conditions or []):
         condition = entry.root
@@ -438,11 +439,7 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
             scheme=plain(t.scheme) or "implicit_euler",
         )
     return FenicsxProblem(
-        mesh="mesh.msh",
-        dimension=mesh.dimension,
-        physics=base,
-        domain_region=region,
-        domain_tag=mesh.regions[region].tag,
+        **common,
         conductivity=float(plain(material["conductivity"])),
         density=float(plain(material["density"])) if "density" in material else None,
         specific_heat=(
@@ -454,8 +451,6 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
         ),
         conditions=conditions,
         time=time_settings,
-        linear=_linear(case),
-        petsc_options=dict(_backend_options(case).get("petsc_options") or {}),
     )
 
 
@@ -535,9 +530,9 @@ def settings_of(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
 def _linear(case: SICase) -> LinearSolverSettings:
     """Apply omsys's defaults to the case's linear solver settings (ADR 0057).
 
-    Heat conduction and linear elasticity with enough fixed displacements give
-    symmetric positive-definite systems: the default is a
-    direct factorisation, and an iterative method defaults to algebraic multigrid.
+    Heat conduction, and linear elasticity held against rigid motion, give symmetric
+    positive-definite systems: the default is a direct factorisation, and an
+    iterative method defaults to algebraic multigrid.
     """
     linear = case.case.solver.linear if case.case.solver else None
     given = linear.method if linear is not None else None
