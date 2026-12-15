@@ -25,6 +25,7 @@ from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
+from omsys.pipeline.internal.comparison import compare_benchmark
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable
 from omsys.pipeline.internal.run import (
@@ -504,6 +505,65 @@ def verify(
             directory,
             mesher=components.mesher(),
             backend=component,
+            limits=limits,
+            requested_wall_time=requested,
+        )
+    except RunDirectoryNotEmpty as err:
+        return Outcome(None, [err.issue])
+    finally:
+        if output is None:
+            _drop_if_empty(directory)
+    return Outcome(done.result, outcome.issues + done.issues)
+
+
+def compare(
+    benchmark_file: Path,
+    *,
+    output: Path | None = None,
+    backends: list[str] | None = None,
+    wall_time: str | float | None = None,
+) -> Outcome:
+    """Run a benchmark on several backends and report their results side by side (ADR 0073).
+
+    ``backends`` names them, each once; by default every installed backend. The command
+    fails only when a backend fails the benchmark's own rules, never because two backends
+    differ.
+    """
+    missing = _unreadable(benchmark_file, "benchmark file")
+    if missing is not None:
+        return Outcome(None, [missing])
+    installed = components.backends()
+    names = backends if backends else list(installed)
+    for name in names:
+        if name not in installed:
+            return Outcome(
+                None, [_unknown("cli.unknown_backend", "backend", name, list(installed))]
+            )
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        return Outcome(
+            None,
+            [
+                Issue(
+                    "compare.backends_required",
+                    "",
+                    f"a backend is named more than once: {', '.join(twice)}",
+                    fix="name each backend once",
+                )
+            ],
+        )
+    outcome = Outcome()
+    requested = _wall_time(wall_time, outcome)
+    limits = _limits(outcome)
+    if limits is None or not outcome.ok:
+        return outcome
+    directory = default_run_directory(benchmark_file) if output is None else output
+    try:
+        done = compare_benchmark(
+            benchmark_file,
+            directory,
+            mesher=components.mesher(),
+            backends={name: installed[name] for name in names},
             limits=limits,
             requested_wall_time=requested,
         )

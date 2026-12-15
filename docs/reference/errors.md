@@ -33,6 +33,7 @@ returns this list.
 | `cli.unknown_physics` | error | The physics catalog has no entry with this name. | Use a name `omsys catalog` lists. |
 | `cli.unknown_schema` | error | There is no published schema with this name. | Use case, run, output or benchmark. |
 | `cli.usage` | error | The command line is not valid. | Run `omsys <command> --help`. |
+| `compare.backends_required` | error | A comparison needs two backends or more, each named once. | Name two installed backends or more, each once; `omsys backends` lists them. |
 | `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |
 | `config.invalid_value` | error | A setting in the omsys configuration file has an invalid value. | Give a value of the kind in `expected`. |
 | `config.unknown_key` | error | The omsys configuration file has a setting omsys does not know. | Remove it, or correct its name (see `alternatives`). |

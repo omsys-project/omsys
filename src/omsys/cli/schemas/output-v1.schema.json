@@ -31,7 +31,8 @@
         "check",
         "run",
         "report",
-        "verify"
+        "verify",
+        "compare"
       ]
     },
     "ok": {
@@ -243,6 +244,29 @@
               },
               {
                 "$ref": "#/$defs/verify_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "compare"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/compare_result"
               }
             ]
           }
@@ -983,6 +1007,148 @@
                 }
               }
             ]
+          }
+        }
+      }
+    },
+    "compare_result": {
+      "description": "The comparison of one benchmark on several backends, also written as comparison.json (ADR 0073).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "benchmark",
+        "title",
+        "source",
+        "directory",
+        "backends",
+        "rules"
+      ],
+      "properties": {
+        "status": {
+          "description": "passed when every backend met the benchmark's rules; a spread between them never fails it.",
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "benchmark": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "directory": {
+          "type": "string"
+        },
+        "backends": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "engine",
+              "status",
+              "directory",
+              "verification"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "engine": {
+                "description": "The engine and its version, from the backend's first run that recorded one; null if none did.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              },
+              "directory": {
+                "description": "The folder of its runs, relative to the comparison's directory.",
+                "type": "string"
+              },
+              "verification": {
+                "$ref": "#/$defs/verify_result"
+              }
+            }
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule",
+              "subject",
+              "measured",
+              "expected",
+              "by_backend",
+              "spread"
+            ],
+            "properties": {
+              "rule": {
+                "enum": [
+                  "convergence_rate",
+                  "temporal_rate",
+                  "max_error",
+                  "point_value"
+                ]
+              },
+              "subject": {
+                "description": "The rule's field, or the published value's name.",
+                "type": "string"
+              },
+              "measured": {
+                "description": "Which list of the backends' rule results is compared.",
+                "enum": [
+                  "rates",
+                  "errors",
+                  "values"
+                ]
+              },
+              "expected": {
+                "description": "The rule's expected rate, or the published value in SI; null for max_error.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "by_backend": {
+                "description": "Each backend's list, by name, as its verification reports it.",
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "spread": {
+                "description": "At each level, or between each two levels for a rate: the largest value less the smallest over the backends, derived from them; null where one is missing.",
+                "type": "array",
+                "items": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
           }
         }
       }

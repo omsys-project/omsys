@@ -8,13 +8,13 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 
 - [Architecture overview](architecture.md): how a run works, the problem model, the code layers and the backends.
 - [Architecture decision records](adr/README.md): every design decision, with its alternatives and consequences.
-- [Command line](reference/cli.md): `omsys check`, `run`, `report`, `verify`, `schema`, `catalog`, `backends` and `errors`, and their JSON output.
+- [Command line](reference/cli.md): `omsys check`, `run`, `report`, `verify`, `compare`, `schema`, `catalog`, `backends` and `errors`, and their JSON output.
 - [MCP server](reference/mcp.md): the commands as MCP tools, for AI agents.
 - [Physics catalog](reference/catalog/index.md): the physics a case file can use, generated from the schema.
 - [FEniCSx backend](reference/backends/fenicsx.md): heat conduction on dolfinx, steady and transient, and static linear elasticity.
 - [MFEM backend](reference/backends/mfem.md): steady heat conduction and static linear elasticity on MFEM through PyMFEM, on one process.
 - [Run directory, run.json and report](reference/run-record.md): what a run writes, records and reports.
-- [Verification benchmarks](reference/verification.md): benchmark files, their rules and `omsys verify`; [every benchmark](reference/benchmarks/index.md), with its problem, inputs, reference and rules.
+- [Verification benchmarks](reference/verification.md): benchmark files, their rules, `omsys verify` and `omsys compare`; [every benchmark](reference/benchmarks/index.md), with its problem, inputs, reference and rules.
 - [Expressions](reference/expressions.md): formulas in space and time, and the tree backends receive.
 - [Parameters](reference/parameters.md): named values and `${name}` placeholders in case files.
 - [Materials](reference/materials.md): materials inline or read from files by `$ref`.

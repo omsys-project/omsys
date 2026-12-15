@@ -106,9 +106,17 @@ def _md_text(text: Text, in_table: bool = False) -> str:
     )
 
 
-def to_markdown(blocks: list[Block]) -> str:
-    """Render ``blocks`` as GitHub-flavoured Markdown."""
-    out = ["<!-- Generated from run.json by omsys; do not edit. See ADR 0059. -->", ""]
+RUN_SOURCE = "run.json", "ADR 0059"
+"""The record a report is generated from, and the decision that describes it."""
+
+
+def _generated(source: tuple[str, str]) -> str:
+    return f"<!-- Generated from {source[0]} by omsys; do not edit. See {source[1]}. -->"
+
+
+def to_markdown(blocks: list[Block], source: tuple[str, str] = RUN_SOURCE) -> str:
+    """Render ``blocks`` as GitHub-flavoured Markdown, generated from ``source``."""
+    out = [_generated(source), ""]
     for block in blocks:
         if isinstance(block, Heading):
             out += ["#" * block.level + " " + _md_plain(block.text), ""]
@@ -151,7 +159,7 @@ def _html_text(text: Text) -> str:
     return "".join(parts)
 
 
-def to_html(blocks: list[Block], title: str) -> str:
+def to_html(blocks: list[Block], title: str, source: tuple[str, str] = RUN_SOURCE) -> str:
     """Render ``blocks`` as one self-contained HTML page: no scripts, no outside resources."""
     out = [
         "<!DOCTYPE html>",
@@ -160,7 +168,7 @@ def to_html(blocks: list[Block], title: str) -> str:
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         '<meta name="color-scheme" content="light dark">',
-        "<!-- Generated from run.json by omsys; do not edit. See ADR 0059. -->",
+        _generated(source),
         f"<title>{html.escape(title)}</title>",
         f"<style>\n{_STYLE}\n</style>",
         "</head>",

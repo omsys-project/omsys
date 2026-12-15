@@ -162,6 +162,17 @@ def _text_verify(result: dict[str, Any]) -> None:
     print(f"runs: {result['directory']}")
 
 
+def _text_compare(result: dict[str, Any]) -> None:
+    print(f"{result['status']}: {result['title']}")
+    for backend in result["backends"]:
+        engine = backend["engine"] or "-"
+        print(f"  {backend['name']} ({engine}): {backend['status']}")
+    for rule in result["rules"]:
+        spread = ", ".join("-" if s is None else f"{s:.3g}" for s in rule["spread"])
+        print(f"  {rule['rule']} {rule['subject']}: spread of the {rule['measured']} {spread}")
+    print(f"report: {Path(result['directory']) / 'comparison.md'}")
+
+
 _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "errors": _text_errors,
     "schema": _text_schema,
@@ -171,6 +182,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "run": _text_run,
     "report": _text_report,
     "verify": _text_verify,
+    "compare": _text_compare,
 }
 
 
@@ -200,6 +212,11 @@ def _call(args: argparse.Namespace) -> Outcome:
         output = None if args.output is None else Path(args.output)
         return commands.verify(
             Path(args.benchmark), output=output, backend=args.backend, wall_time=args.wall_time
+        )
+    if command == "compare":
+        output = None if args.output is None else Path(args.output)
+        return commands.compare(
+            Path(args.benchmark), output=output, backends=args.backend, wall_time=args.wall_time
         )
     assert command == "report"
     return commands.report(Path(args.directory))
@@ -248,6 +265,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backend", help="the backend to use; needed when several are installed")
     p.add_argument(
         "--output", "-o", help="the new directory for its runs (default: runs/<benchmark>-<n>)"
+    )
+    p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
+    p = command("compare", "run a benchmark on several backends and report them side by side")
+    p.add_argument("benchmark", help="the benchmark file")
+    p.add_argument(
+        "--backend",
+        action="append",
+        help="a backend to run it on; give it once per backend (default: every installed one)",
+    )
+    p.add_argument(
+        "--output", "-o", help="the new directory for the runs (default: runs/<benchmark>-<n>)"
     )
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
     sub.add_parser(

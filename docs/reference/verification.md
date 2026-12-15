@@ -91,3 +91,16 @@ The L2 norm is the integral of the squared difference over the domain, on the re
 - **`rules`:** each rule's status and the error at every level (null where it could not be measured). The rate rules add the rate between each two levels; `max_error` adds the `time` it measured at (null for the last step).
 
 A rule that cannot be evaluated fails: a level whose run failed (`verify.level_failed`), levels that do not refine (`verify.not_refined`) or a result that cannot be measured (`verify.unsupported_result`) each fail the benchmark, with a `verify.rule_failed` issue for every rule they affect. See [error codes](errors.md).
+
+## Comparing backends
+
+`omsys compare` runs one benchmark on two backends or more, each into a folder of its own, and judges each by the benchmark's rules as `omsys verify` does ([ADR 0073](../adr/0073-comparing-backends.md)). It writes:
+
+- **`comparison.json`:** the command's result. It holds each backend's name, its engine as its first run recorded it, its verification result and status. For each rule, it holds what each backend measured (the values, errors or rates of its rule result) and the spread: the largest value less the smallest over the backends, at each level or, for a rate, between each two levels.
+- **`comparison.md` and `comparison.html`:** the report, generated from `comparison.json` alone.
+
+The spread is reported, never judged. Each engine has its own discretisation error, so two engines that differ are not a failure ([ADR 0032](../adr/0032-benchmark-tolerances.md)). The comparison passes when every backend meets the benchmark's rules, and fails when one does not, or refuses the case: name the backends that can run it.
+
+```bash
+omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --backend mfem
+```
