@@ -36,6 +36,21 @@ mpich = "*"
 python-gmsh = "*"
 h5py = "*"  # names the field in the result file it writes
 
+# The MFEM backend's own environment: PyMFEM from PyPI, serial, on the platforms it
+# ships wheels for (ADR 0026, ADR 0070). SciPy factorises the assembled matrix for a
+# direct solve; h5py writes the VTKHDF result files.
+[feature.mfem]
+platforms = ["linux-64", "osx-arm64"]
+
+[feature.mfem.dependencies]
+python = "3.12.*"
+numpy = ">=2"
+scipy = "*"
+h5py = "*"
+
+[feature.mfem.pypi-dependencies]
+mfem = "==4.10.0.3"
+
 # VTK alone, to open result files with the reader ParaView uses (tests only; ADR 0058).
 [feature.vtk.dependencies]
 vtk-base = "*"
@@ -73,3 +88,4 @@ default = { features = ["dev", "docs", "mcp", "verify"], solve-group = "default"
 gmsh = { features = ["gmsh"], no-default-feature = false }
 fenicsx = { features = ["fenicsx"], no-default-feature = false }
 vtk = { features = ["vtk"], no-default-feature = false }
+mfem = { features = ["mfem"], no-default-feature = false }
