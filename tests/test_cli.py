@@ -455,7 +455,7 @@ def test_verify_reports_every_kind_of_rule(
     assert "passed: temperature nodal error ≤ 1e-12: 0" in out
     assert "failed: temperature l2 error at t = 5 s ≤ 1e-12: -" in out
     assert main(["verify", "temporal.yaml", "-o", "runs/text-2"]) == 0
-    assert "passed: temperature l2 in time 2 ± 1e-09: 2.000" in capsys.readouterr().out
+    assert "passed: temperature l2 rate in time 2 ± 1e-09: 2.000" in capsys.readouterr().out
 
 
 def test_check_resolves_parameters(capsys: pytest.CaptureFixture[str]) -> None:

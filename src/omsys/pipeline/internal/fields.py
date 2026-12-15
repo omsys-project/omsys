@@ -168,7 +168,8 @@ def _unsupported(path: Path, why: str) -> UnsupportedResult:
             "verify.unsupported_result",
             "",
             f"{path.name} cannot be measured: {why}",
-            fix="the error measure reads linear triangles or tetrahedra in one piece",
+            fix="measure a result in one piece, with the field at every node of each step; "
+            "the L2 norm also needs one component on linear triangles or tetrahedra",
         )
     )
 
@@ -213,6 +214,8 @@ def _read(path: Path, field: str, time: float | None) -> _Field:
             points = root["Points"][:]
             start = int(steps["PointDataOffsets"][field][step])
             values = root["PointData"][field][start : start + points.shape[0]]
+            if len(values) != points.shape[0]:
+                raise _unsupported(path, f"{field!r} does not have a value at every node")
             read = _Field(
                 points=points,
                 connectivity=root["Connectivity"][:],
@@ -225,6 +228,10 @@ def _read(path: Path, field: str, time: float | None) -> _Field:
         raise _unsupported(path, f"it is not a readable HDF5 file ({err})") from err
     except KeyError as err:
         raise _unsupported(path, f"it lacks the VTKHDF entry {err}") from err
+    except (IndexError, ValueError) as err:
+        raise _unsupported(path, f"its VTKHDF entries do not agree ({err})") from err
+    if not np.all(np.isfinite(read.values)):
+        raise _unsupported(path, f"{field!r} holds NaN or infinite values")
     return read
 
 

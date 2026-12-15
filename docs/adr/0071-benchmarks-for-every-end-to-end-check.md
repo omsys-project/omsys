@@ -55,4 +55,4 @@ The published output schema describes each kind.
 
 - A benchmark states its problem and its reference, and the harness evaluates single-run and transient checks, so the checks now in pytest code can become benchmark files.
 - The benchmark format changes incompatibly before its first release. Files written for [0062](0062-verification-harness.md) need a `problem`.
-- The rule comparing experimental data is not part of this decision. Until it exists, an experimental benchmark can be validated but not verified: its rules name fields with no exact solution, which the harness refuses.
+- The rule comparing experimental data is not part of this decision. Until it exists, an experimental benchmark is valid against the schema but cannot be verified: the harness refuses its rules, saying so.

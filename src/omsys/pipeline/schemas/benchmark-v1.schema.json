@@ -51,11 +51,20 @@
           },
           {
             "type": "array",
-            "minItems": 3,
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "anyOf": [
+              {
+                "minItems": 3,
+                "maxItems": 3
+              },
+              {
+                "minItems": 9,
+                "maxItems": 9
+              }
+            ]
           }
         ]
       }
@@ -113,7 +122,10 @@
                 "rule": {
                   "const": "convergence_rate"
                 }
-              }
+              },
+              "required": [
+                "rule"
+              ]
             },
             "then": {
               "$ref": "#/$defs/convergence_rate"
@@ -125,7 +137,10 @@
                 "rule": {
                   "const": "temporal_rate"
                 }
-              }
+              },
+              "required": [
+                "rule"
+              ]
             },
             "then": {
               "$ref": "#/$defs/temporal_rate"
@@ -137,7 +152,10 @@
                 "rule": {
                   "const": "max_error"
                 }
-              }
+              },
+              "required": [
+                "rule"
+              ]
             },
             "then": {
               "$ref": "#/$defs/max_error"

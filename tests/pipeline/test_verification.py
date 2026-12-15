@@ -28,8 +28,8 @@ from omsys.pipeline.internal.run import Component
 from omsys.pipeline.internal.runner import Environment
 from omsys.pipeline.internal.verification import (
     benchmark_schema,
-    convergence_rates,
     load_benchmark,
+    rates,
     verify_benchmark,
 )
 
@@ -70,11 +70,10 @@ def test_arrays_evaluate_like_the_scalar_evaluator() -> None:
         assert values.tolist() == pytest.approx(expected, rel=1e-14), text
 
 
-def test_convergence_rates() -> None:
-    # Errors falling as h^2 while the cell count grows four times in 2D, eight in 3D.
-    assert convergence_rates([1.0, 0.25, 0.0625], [10, 40, 160], 2) == pytest.approx([2, 2])
-    assert convergence_rates([1.0, 0.25], [10, 80], 3) == pytest.approx([2])
-    assert convergence_rates([1.0, 0.5], [10, 40], 2) == pytest.approx([1])
+def test_rates() -> None:
+    # Errors falling as h^2, then as h, as h halves.
+    assert rates([1.0, 0.5, 0.25], [1.0, 0.25, 0.0625]) == pytest.approx([2, 2])
+    assert rates([0.2, 0.1], [1.0, 0.5]) == pytest.approx([1])
 
 
 # --- result files ------------------------------------------------------------------------
@@ -194,6 +193,42 @@ def test_the_step_is_chosen_by_its_time(tmp_path: Path) -> None:
         nodal_error(path, "temperature", [exact], time=0.2)
 
 
+def test_a_step_is_read_from_a_file_of_several(tmp_path: Path) -> None:
+    path = write_result(tmp_path / "t.vtkhdf", SQUARE, [0.0] * 4)
+    with h5py.File(path, "a") as file:  # three steps at t = 0, 1, 2, holding T = t
+        root = file["VTKHDF"]
+        del root["PointData"]["temperature"], root["Steps"]
+        root["PointData"]["temperature"] = np.repeat([0.0, 1.0, 2.0], 4)[:, None]
+        steps = root.create_group("Steps")
+        steps["Values"] = np.array([0.0, 1.0, 2.0])
+        for name in ("PointOffsets", "CellOffsets", "PartOffsets", "ConnectivityIdOffsets"):
+            steps[name] = np.zeros(3, dtype=int)
+        steps["NumberOfParts"] = np.ones(3, dtype=int)
+        steps.create_group("PointDataOffsets")["temperature"] = np.array([0, 4, 8])
+    exact = [parse_expression("1")]
+    assert nodal_error(path, "temperature", exact, time=1.0).error == 0
+    assert nodal_error(path, "temperature", exact, time=0.0).error == 1
+    last = nodal_error(path, "temperature", exact)
+    assert (last.time, last.error) == (2.0, 1.0)
+
+
+def test_non_finite_values_cannot_be_measured(tmp_path: Path) -> None:
+    path = write_result(tmp_path / "t.vtkhdf", SQUARE, [0.0, 1.0, float("nan"), 0.0])
+    with pytest.raises(UnsupportedResult, match="NaN or infinite"):
+        nodal_error(path, "temperature", [parse_expression("0")])
+    with pytest.raises(UnsupportedResult, match="NaN or infinite"):
+        l2_error(path, "temperature", parse_expression("0"))
+
+
+def test_an_experimental_benchmark_cannot_be_verified_yet(tmp_path: Path) -> None:
+    (tmp_path / "measured.csv").write_text("x,T\n0,1\n", encoding="utf-8")
+    path = benchmark(tmp_path, exact=None, experimental=EXPERIMENTAL)
+    loaded, issues = load_benchmark(path)
+    assert loaded is None
+    assert [(i.code, i.pointer) for i in issues] == [("verify.invalid_benchmark", "/rules/0")]
+    assert "no rule compares results with experimental data yet" in issues[0].message
+
+
 def test_a_missing_reader_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "h5py", None)  # import fails
     with pytest.raises(ReaderUnavailable) as err:
@@ -304,8 +339,8 @@ EXPERIMENTAL = {
         ({"refinement": {"pointer": "/mesh/order", "values": [1, 2]}}, "/refinement/pointer", ""),
         ({"refinement": {"pointer": "/mesh/size", "values": [0.5]}}, "/refinement/values", ""),
         ({"problem": None}, "", "'problem' is a required property"),
-        ({"exact": None}, "", "is not valid under any of the given schemas"),
-        ({"experimental": EXPERIMENTAL}, "", "is valid under each of"),
+        ({"exact": None}, "", "exactly one reference"),
+        ({"experimental": EXPERIMENTAL}, "", "exactly one reference"),
         (
             {"exact": None, "experimental": {**EXPERIMENTAL, "licence": None}},
             "/experimental",
@@ -463,7 +498,11 @@ def test_a_step_at_another_time_cannot_be_measured(tmp_path: Path) -> None:
     path = benchmark(tmp_path, refinement=None, rules=[max_error(time=1)])
     done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
     assert done.result is not None and not done.passed
-    assert [i.code for i in done.issues] == ["verify.unsupported_result", "verify.rule_failed"]
+    assert [(i.code, i.pointer) for i in done.issues] == [
+        ("verify.unsupported_result", "/rules/0"),
+        ("verify.rule_failed", "/rules/0"),
+    ]
+    assert done.issues[0].message.startswith("level 1: results.vtkhdf cannot be measured")
     assert done.result["rules"][0]["errors"] == [None]
 
 

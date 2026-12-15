@@ -147,7 +147,7 @@ def _text_verify(result: dict[str, Any]) -> None:
             )
             continue
         rates = ", ".join(f"{r:.3f}" for r in rule["rates"]) or "not measured"
-        against = "in time" if rule["rule"] == "temporal_rate" else "rate"
+        against = "rate in time" if rule["rule"] == "temporal_rate" else "rate"
         print(
             f"  {rule['status']}: {rule['field']} {rule['norm']} {against} {rule['expected']}"
             f" ± {rule['tolerance']}: {rates}"

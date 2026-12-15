@@ -14,7 +14,7 @@ import copy
 import itertools
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
@@ -107,6 +107,12 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
         return None, [_invalid("", f"the benchmark file {path} cannot be read: {err}")]
     issues = [
         _invalid(join("", error.absolute_path), error.message)
+        if error.absolute_path or error.validator != "oneOf"
+        else _invalid(
+            "",
+            "a benchmark has exactly one reference, `exact` or `experimental`",
+            fix="give an exact solution or measured data, not both",
+        )
         for error in sorted(
             Draft202012Validator(benchmark_schema()).iter_errors(data),
             key=lambda e: list(map(str, e.absolute_path)),
@@ -159,13 +165,20 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
 
 def _rule_issues(index: int, rule: dict[str, Any], data: dict[str, Any]) -> list[Issue]:
     exact = data.get("exact", {})
+    if "experimental" in data:
+        return [
+            _invalid(
+                f"/rules/{index}",
+                "no rule compares results with experimental data yet (ADR 0071): "
+                "this benchmark is valid against the schema but cannot be verified",
+            )
+        ]
     if rule["field"] not in exact:
         return [
             _invalid(
                 f"/rules/{index}/field",
                 f"the rule's field {rule['field']!r} has no exact solution",
-                fix="add it under `exact`"
-                + (f" or use one of: {', '.join(exact)}" if exact else ""),
+                fix=f"add it under `exact` or use one of: {', '.join(exact)}",
             )
         ]
     if rule["norm"] == "l2" and not isinstance(exact[rule["field"]], str):
@@ -185,11 +198,6 @@ def _rule_issues(index: int, rule: dict[str, Any], data: dict[str, Any]) -> list
             )
         ]
     return []
-
-
-def convergence_rates(errors: list[float], cells: list[int], dimension: int) -> list[float]:
-    """Return the rate between each two consecutive levels, with h = cells^(-1/dimension)."""
-    return rates([float(c) ** (-1 / dimension) for c in cells], errors)
 
 
 def rates(sizes: list[float], errors: list[float]) -> list[float]:
@@ -263,12 +271,12 @@ def verify_benchmark(
                 )
             )
     kinds = {rule["rule"] for rule in benchmark.data["rules"]}
-    refined = {kind: _refines(kind, runs) for kind in kinds & set(RATES)}
-    issues.extend(issue for issue in refined.values() if issue is not None)
+    not_refined = {kind: _refines(kind, runs) for kind in kinds & set(RATES)}
+    issues.extend(issue for issue in not_refined.values() if issue is not None)
     rules = [
         _max_error(i, rule, benchmark, runs, issues)
         if rule["rule"] == "max_error"
-        else _rate(i, rule, benchmark, runs, refined[rule["rule"]] is None, issues)
+        else _rate(i, rule, benchmark, runs, not_refined[rule["rule"]] is None, issues)
         for i, rule in enumerate(benchmark.data["rules"])
     ]
     passed = all(rule["status"] == "passed" for rule in rules)
@@ -360,7 +368,11 @@ def _measure(
             else:
                 measured.append(l2_error(file, field_name, exact[0], time))
         except UnsupportedResult as err:
-            issues.append(err.issue)
+            issues.append(
+                replace(
+                    err.issue, pointer=f"/rules/{index}", message=f"level {n}: {err.issue.message}"
+                )
+            )
             measured.append(None)
     return measured
 
@@ -382,7 +394,7 @@ def _rate(
     elif len(done) < len(measured):
         why = "the error could not be measured at every level"
     elif any(h is None for h in sizes):
-        why = "a level has no time step"
+        why = "a level has no " + ("mesh" if rule["rule"] == "convergence_rate" else "time step")
     elif any(m.error == 0 for m in done):
         why = "an error of zero leaves the rate undefined"
     else:
@@ -473,20 +485,23 @@ register(
     ErrorCode(
         "verify.level_failed",
         "error",
-        "The run of one refinement level did not succeed, so the rules cannot be judged.",
+        "The run of one level, or of the case run once, did not succeed, so the rules "
+        "cannot be judged.",
         "Read the issues in that level's run.json.",
     ),
     ErrorCode(
         "verify.not_refined",
         "error",
-        "A refinement level did not give a finer mesh than the one before.",
-        "Choose values that refine the mesh at every step.",
+        "The levels of a rate rule do not refine: a level did not have more cells, or a "
+        "shorter time step, than the one before.",
+        "Choose values that refine at every step.",
     ),
     ErrorCode(
         "verify.unsupported_result",
         "error",
-        "A result cannot be measured: it is not linear triangles or tetrahedra in one piece, "
-        "or it lacks the field.",
+        "A result cannot be measured: it lacks the field or the step asked for, is not in one "
+        "piece, holds non-finite values, or, for the L2 norm, is not one component on linear "
+        "triangles or tetrahedra.",
         "Measure a result the error measure reads (ADR 0062).",
     ),
     ErrorCode(

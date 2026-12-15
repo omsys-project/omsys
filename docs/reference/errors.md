@@ -112,8 +112,8 @@ returns this list.
 | `units.unknown_unit` | error | A unit is not known, or the value is not a number with a unit. | Write a number followed by a unit, e.g. `2 mm`, `20 degC`, `45 W/(m*K)`. |
 | `units.wrong_dimension` | error | A unit has the wrong dimension for this quantity. | Use a unit of the dimension in `expected`. |
 | `verify.invalid_benchmark` | error | The benchmark file is not a valid omsys-benchmark/v1 file, or the case it names cannot be read or refined. | Correct the benchmark at the pointer given; `omsys schema benchmark` prints its schema. |
-| `verify.level_failed` | error | The run of one refinement level did not succeed, so the rules cannot be judged. | Read the issues in that level's run.json. |
-| `verify.not_refined` | error | A refinement level did not give a finer mesh than the one before. | Choose values that refine the mesh at every step. |
+| `verify.level_failed` | error | The run of one level, or of the case run once, did not succeed, so the rules cannot be judged. | Read the issues in that level's run.json. |
+| `verify.not_refined` | error | The levels of a rate rule do not refine: a level did not have more cells, or a shorter time step, than the one before. | Choose values that refine at every step. |
 | `verify.reader_unavailable` | error | Measuring results needs numpy and h5py, which are not installed. | Install omsys with its verify extra: pip install 'omsys[verify]'. |
 | `verify.rule_failed` | error | A benchmark rule was not met, or could not be evaluated. | Investigate the backend or the benchmark; changing a tolerance needs review (ADR 0032). |
-| `verify.unsupported_result` | error | A result cannot be measured: it is not linear triangles or tetrahedra in one piece, or it lacks the field. | Measure a result the error measure reads (ADR 0062). |
+| `verify.unsupported_result` | error | A result cannot be measured: it lacks the field or the step asked for, is not in one piece, holds non-finite values, or, for the L2 norm, is not one component on linear triangles or tetrahedra. | Measure a result the error measure reads (ADR 0062). |
