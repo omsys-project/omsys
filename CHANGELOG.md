@@ -49,6 +49,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Fixed: the JSON pointer of an error at the root of a benchmark file was `/`; it is now the empty pointer.
 - `linear_elasticity` catalog entry in schema `omsys/v0.1`: static small-strain elasticity of an isotropic solid with plane stress or plane strain on two-dimensional meshes, displacement (per component), traction and pressure conditions, a body force, and displacement, stress and von Mises stress results; vector values are written by component (`{x, y, z}`). Catalog entries give allowed ranges to material properties (`material.out_of_range`), and a case is checked against its mesh's dimension (`model.plane_required`, `model.plane_not_allowed`, `model.component_out_of_plane`) and against the analyses its physics has (`model.unsupported_analysis`) (ADR 0066).
 - Capability manifests declare the platforms a backend runs on and the mathematical characters it solves; a case is refused before meshing on another platform (`backend.unsupported_platform`) or with a character the backend does not list (`backend.unsupported_character`). The manifest schema `omsys-manifest/v1` is published by `omsys schema manifest` and the MCP `schema` tool (ADR 0067).
+- When a backend's capability manifest refuses a case, `omsys check --backend`, `omsys run` and their MCP tools add `backend.cannot_run`, whose `alternatives` list the installed backends that can run it (ADR 0068).
 
 ### Changed
 

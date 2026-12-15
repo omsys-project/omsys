@@ -35,6 +35,8 @@ omsys run case.yaml --wall-time "10 min"
 
 `check` never meshes or solves. It reads the case's [material files](materials.md) from beside the case file. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 
+When the backend's capability manifest refuses the case, `check` and `run` add a `backend.cannot_run` issue whose `alternatives` lists the installed backends that can run it, for example a parallel backend for a case asking for several MPI ranks. Its `fix` names the first one. A backend whose environment does not start is not listed.
+
 When `--backend` is left out and only one backend is installed, that backend is used. When several are installed, name one.
 
 ## Trusted input

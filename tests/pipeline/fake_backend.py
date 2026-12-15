@@ -286,3 +286,17 @@ class HyperbolicBackend(FakeBackend):
         super().__init__(
             manifest=FakeBackend().manifest.model_copy(update={"characters": characters})
         )
+
+
+class ParallelBackend(FakeBackend):
+    """A fake backend that runs on several MPI ranks."""
+
+    def __init__(self) -> None:
+        super().__init__(manifest=FakeBackend().manifest.model_copy(update={"parallel": True}))
+
+
+class BrokenManifestBackend(FakeBackend):
+    """A fake backend whose manifest this omsys cannot read."""
+
+    def capabilities(self) -> Manifest:
+        return self.manifest.model_construct(**{**dict(self.manifest), "parallel": "maybe"})

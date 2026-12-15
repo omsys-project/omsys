@@ -8,6 +8,7 @@ from __future__ import annotations
 import platform
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -221,16 +222,61 @@ class Preflight:
         return not any(issue.severity == "error" for issue in self.issues)
 
 
+@dataclass(frozen=True)
+class Alternatives:
+    """The other installed backends, asked for their manifests only after a refusal."""
+
+    chosen: str
+    """The chosen backend, by the name it was selected with (``--backend``)."""
+    manifests: Callable[[float | None], Mapping[str, Manifest]]
+    """Returns the other backends' manifests by name; its argument is the deadline as a
+    ``time.monotonic()`` value, or None. A backend that cannot describe itself is left out."""
+
+
+def capable_backends(manifests: Mapping[str, Manifest], case: SICase) -> list[str]:
+    """Return the names of the backends whose manifest accepts the case, sorted."""
+    return sorted(
+        name
+        for name, manifest in manifests.items()
+        if not any(issue.severity == "error" for issue in check_capabilities(manifest, case))
+    )
+
+
+def cannot_run(name: str, capable: list[str]) -> Issue:
+    """Return the issue that sums up a refusal and names the backends that can run the case."""
+    if capable:
+        listed = ", ".join(capable)
+        return Issue(
+            "backend.cannot_run",
+            "",
+            f"backend {name!r} cannot run this case; installed backends that can: {listed}",
+            found=name,
+            alternatives=tuple(capable),
+            fix=f"choose the backend `{capable[0]}`",
+        )
+    return Issue(
+        "backend.cannot_run",
+        "",
+        f"backend {name!r} cannot run this case, and no other installed backend can",
+        found=name,
+        fix="change what the other issues name, or install a backend that supports it",
+    )
+
+
 def preflight(
     backend: Backend,
     case: SICase,
     *,
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
+    alternatives: Alternatives | None = None,
+    deadline: float | None = None,
 ) -> Preflight:
     """Check a case against the limits, the backend's manifest and its ``validate``.
 
-    Needs no mesh, so a run is refused before meshing (ADR 0008, ADR 0053).
+    Needs no mesh, so a run is refused before meshing (ADR 0008, ADR 0053). When the
+    manifest refuses the case, the refusal names the ``alternatives`` that accept it
+    (``backend.cannot_run``, ADR 0068), asked before ``deadline``.
     """
     resources = resources_of(case)
     issues: list[Issue] = []
@@ -239,7 +285,11 @@ def preflight(
             resources, limits, requested_wall_time=requested_wall_time
         )
     manifest = backend.capabilities()
-    issues += check_capabilities(manifest, case)
+    refused = check_capabilities(manifest, case)
+    issues += refused
+    if alternatives is not None and any(issue.severity == "error" for issue in refused):
+        capable = capable_backends(alternatives.manifests(deadline), case)
+        issues.append(cannot_run(alternatives.chosen, capable))
     checked = Preflight(manifest, resources, issues)
     if checked.ok:
         checked.issues += backend.validate(case).issues

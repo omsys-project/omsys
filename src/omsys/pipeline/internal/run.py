@@ -57,6 +57,7 @@ from omsys.pipeline.internal.runner import (
     SubprocessRunner,
 )
 from omsys.pipeline.internal.steps import (
+    Alternatives,
     BackendRun,
     Preflight,
     check_mesh,
@@ -108,17 +109,19 @@ def run_case(
     requested_wall_time: float | None = None,
     jobs_directory: Path | None = None,
     source_directory: Path | None = None,
+    alternatives: Alternatives | None = None,
 ) -> RunResult:
     """Run ``case_file`` into the new or empty ``directory`` and write ``run.json``.
 
     Relative paths in the case resolve against ``source_directory``, by default the case
     file's own directory: a case written elsewhere from another keeps that one's files.
+    ``alternatives`` are the other backends, named when the chosen one refuses (ADR 0068).
     """
     case_file, directory = case_file.absolute(), directory.absolute()  # steps run elsewhere
     claim(directory, "run")
     builder = _Record(directory, case_file, source_directory)
     try:
-        builder.run(mesher, backend, limits, requested_wall_time, jobs_directory)
+        builder.run(mesher, backend, limits, requested_wall_time, jobs_directory, alternatives)
     except Exception as err:  # recorded: a run directory always holds its run.json
         builder.fail(
             Issue(
@@ -214,6 +217,7 @@ class _Record:
         limits: Limits | None,
         requested_wall_time: float | None,
         jobs_directory: Path | None,
+        alternatives: Alternatives | None,
     ) -> None:
         self.limits = limits
         if limits is not None:
@@ -233,7 +237,12 @@ class _Record:
             remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
             self.checks.append("before_run")
             checked = preflight(
-                remote, self.si, limits=limits, requested_wall_time=requested_wall_time
+                remote,
+                self.si,
+                limits=limits,
+                requested_wall_time=requested_wall_time,
+                alternatives=alternatives,
+                deadline=self.deadline,
             )
             self.describe_backend(checked.manifest, backend)
             self.add(checked.issues)

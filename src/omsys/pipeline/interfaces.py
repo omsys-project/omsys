@@ -513,6 +513,13 @@ register(
         "Choose another backend.",
     ),
     ErrorCode(
+        "backend.cannot_run",
+        "error",
+        "The backend cannot run the case, for the reasons the other issues give; "
+        "`alternatives` lists the installed backends that can.",
+        "Choose a backend from `alternatives`, or change the case.",
+    ),
+    ErrorCode(
         "backend.unsupported_resources",
         "error",
         "The backend cannot use the requested resources (several MPI ranks or a GPU).",
