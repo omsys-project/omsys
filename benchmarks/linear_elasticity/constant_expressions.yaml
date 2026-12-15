@@ -1,0 +1,29 @@
+benchmark: omsys-benchmark/v1
+title: Displacement expressions that fold to constants hold the plate
+problem: |
+  The plate of [uniaxial tension in plane stress](plane_stress_tension.md), held by
+  rollers written as expressions that fold to constants: $u_x = 2 \cdot 0$ mm on $x = 0$
+  and $u_y = z$ m on $y = 0$, which is 0 on a plane mesh. Steel with Young's modulus $E = 200$ GPa and Poisson's ratio $\nu = 0.25$, with a traction of
+  50 MPa along $x$ on $x = 1$.
+
+  A backend must treat these as the constant 0, and the displacement is that of
+  uniaxial tension, $u = (2.5 \times 10^{-4} x,\ -6.25 \times 10^{-5} y,\ 0)$ m, held
+  exactly by linear elements.
+source: 'Uniaxial stress and Hooke''s law: S. P. Timoshenko and J. N. Goodier, "Theory of
+  elasticity", 3rd ed., McGraw-Hill, 1970, chapters 1 and 2. Linear and quadratic Lagrange
+  elements reproduce linear and quadratic displacements exactly (the patch test): O. C. Zienkiewicz,
+  R. L. Taylor and J. Z. Zhu, "The finite element method: its basis and fundamentals", 7th
+  ed., Butterworth-Heinemann, 2013, chapter 9.'
+case: constant_expressions.case.yaml
+exact:
+  displacement:
+  - "2.5e-4*x"
+  - "-6.25e-5*y"
+  - "0"
+rules:
+- rule: max_error
+  field: displacement
+  norm: nodal
+  tolerance: 2.5e-14
+  reason: a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the largest
+    displacement

@@ -1,0 +1,24 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction with a fixed temperature and insulated sides
+problem: |
+  Steady heat conduction on the unit square with $k = 45$ W/(m K), no source, the
+  temperature held at 100 °C on $x = 0$ and every other side insulated:
+
+  $$-\nabla \cdot (k \nabla T) = 0 \quad \text{in } \Omega, \qquad T = 373.15 \text{ K on } x = 0.$$
+
+  The right-hand side of the discrete system is empty but for the fixed value, and the
+  solution is that temperature everywhere, $T = 373.15$ K. Linear elements hold a
+  constant exactly, so the error is the rounding of the solve.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.
+  Linear Lagrange elements contain every linear function: S. C. Brenner and L. R. Scott, "The
+  mathematical theory of finite element methods", 3rd ed., Springer, 2008, chapter 0.'
+case: fixed_temperature.case.yaml
+exact:
+  temperature: "373.15"
+rules:
+- rule: max_error
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-09
+  reason: a constant is held exactly; the tolerance covers the rounding of the solve

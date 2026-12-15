@@ -6,4 +6,22 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 
 | Benchmark | Rules |
 |---|---|
+| [Steady heat conduction with a fixed temperature and insulated sides](heat_transfer/fixed_temperature.md) | temperature nodal error ≤ 1e-09 K |
+| [Steady heat conduction with convection, linear exact solution](heat_transfer/linear_convection.md) | temperature nodal error ≤ 1e-08 K |
+| [Steady heat conduction with convection on the unit cube, linear exact solution](heat_transfer/linear_convection_cube.md) | temperature nodal error ≤ 1e-08 K; temperature L2 error ≤ 1e-08 K·m^(d/2) |
+| [Steady heat conduction with a heat flux, linear exact solution](heat_transfer/linear_heat_flux.md) | temperature nodal error ≤ 1e-08 K |
+| [Steady heat conduction solved iteratively, with each preconditioner](heat_transfer/linear_iterative.md) | temperature nodal error ≤ 1e-06 K |
+| [Steady heat conduction on one and on two MPI ranks](heat_transfer/linear_two_ranks.md) | temperature nodal error ≤ 1e-08 K; temperature L2 error ≤ 1e-08 K·m^(d/2) |
 | [Steady heat conduction on the unit square, manufactured solution](heat_transfer/manufactured_square.md) | temperature L2 rate 2 ± 0.1 |
+| [Transient heat conduction with a temperature rising linearly in time](heat_transfer/moving_boundary.md) | temperature nodal error ≤ 1e-08 K at t = 1 s |
+| [Order of the BDF2 scheme in time](heat_transfer/time_order_bdf2.md) | temperature L2 rate in time 2 ± 0.1 |
+| [Order of the Crank-Nicolson scheme in time](heat_transfer/time_order_crank_nicolson.md) | temperature L2 rate in time 2 ± 0.1 |
+| [Order of the implicit Euler scheme in time](heat_transfer/time_order_implicit_euler.md) | temperature L2 rate in time 1 ± 0.1 |
+| [Displacement expressions that fold to constants hold the plate](linear_elasticity/constant_expressions.md) | displacement nodal error ≤ 2.5e-14 m |
+| [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
+| [A plate hanging under its own weight, on second-order elements](linear_elasticity/hanging_plate.md) | displacement nodal error ≤ 5e-18 m; stress nodal error ≤ 1 Pa; von_mises_stress nodal error ≤ 1 Pa |
+| [Uniaxial tension of a plate in plane strain](linear_elasticity/plane_strain_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
+| [Uniaxial tension of a plate in plane stress](linear_elasticity/plane_stress_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
+| [A plate stretched by a prescribed displacement alone](linear_elasticity/prescribed_displacement.md) | displacement nodal error ≤ 2.5e-14 m |
+| [A negative pressure pulls a plate as a traction does](linear_elasticity/pressure_tension.md) | displacement nodal error ≤ 2.5e-14 m |
+| [Uniaxial tension solved iteratively on one and on two MPI ranks](linear_elasticity/tension_two_ranks.md) | displacement nodal error ≤ 1e-10 m |

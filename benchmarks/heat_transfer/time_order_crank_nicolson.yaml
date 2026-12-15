@@ -1,0 +1,31 @@
+benchmark: omsys-benchmark/v1
+title: Order of the Crank-Nicolson scheme in time
+problem: |
+  Transient heat conduction on the unit square, insulated on every side, with
+  $\rho c = 2 \cdot 3$ J/(m³ K), the initial temperature 300 K (26.85 °C) and the source
+  $Q = 6 \cos t$ W/m³:
+
+  $$\rho c\, \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q.$$
+
+  The solution, $T = 300 + \sin t$ K, is uniform in space, so linear elements carry no
+  error in space and the error at $t = 1$ s is that of the time integration alone. The
+  Crank-Nicolson scheme is of order 2: halving the step from 0.1 s to 0.05 s must divide
+  the error by $2^2$, a rate within 0.1 of 2.
+source: 'Time integration orders: E. Hairer and G. Wanner, "Solving ordinary differential
+  equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapters
+  IV.3 and V.1 (implicit Euler order 1, BDF2 and Crank-Nicolson order 2).'
+case: time_order_crank_nicolson.case.yaml
+exact:
+  temperature: "300 + sin(t)"
+refinement:
+  pointer: /solver/time/step
+  values:
+  - 0.1 s
+  - 0.05 s
+rules:
+- rule: temporal_rate
+  field: temperature
+  norm: l2
+  expected: 2
+  tolerance: 0.1
+  reason: the Crank-Nicolson scheme is of order 2 in time

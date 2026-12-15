@@ -11,7 +11,7 @@ The runs go into `runs/<benchmark name>-<n>` unless `--output` names a new direc
 
 ## Benchmarks
 
-Each benchmark has a page, generated from its file, with its problem, inputs, reference, levels, rules and source: see [benchmarks](benchmarks/index.md).
+Each benchmark has a page, generated from its file, with its problem, inputs, reference, levels, rules and source: see [benchmarks](benchmarks/index.md). CI runs every benchmark on every engine that can run it; an engine that cannot, such as MFEM for a transient case, must refuse it ([ADR 0071](../adr/0071-benchmarks-for-every-end-to-end-check.md)). Every check omsys makes of its computed numbers is one of these benchmarks.
 
 The [square benchmark](benchmarks/heat_transfer/manufactured_square.md) is also the acceptance case of milestone M1. [`tests/acceptance/test_first_solve.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_first_solve.py) runs it in CI as a person would, with `omsys check` and `omsys verify --json` as separate processes. It runs it again as an agent would, in a scripted MCP session with `omsys mcp` over stdio: `catalog`, `check`, `verify` and `report`.
 

@@ -6,18 +6,15 @@ they must run. Every engine passing the shipped benchmark is tested in
 """
 
 import json
-import math
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from engines import ENGINES, GMSH, ROOT, require, run_on
+from engines import ENGINES, GMSH, ROOT, require
 
 from omsys.adapters.fenicsx import FENICSX_BACKEND
 from omsys.adapters.gmsh import GMSH_MESHER
-from omsys.model.expressions import parse_expression
-from omsys.pipeline.internal.fields import l2_error
 from omsys.pipeline.internal.run import Component
 from omsys.pipeline.internal.verification import VerificationResult, verify_benchmark
 
@@ -89,34 +86,3 @@ physics:
       - {boundary: xmin, type: temperature, value: 300 K}
       - {boundary: xmax, type: temperature, value: 310 K}
 """
-
-
-def test_a_tetrahedral_result_is_measured(tmp_path: Path) -> None:
-    # T = 300 + 10 x solves this case, and linear elements hold it exactly.
-    done = run_on("fenicsx", tmp_path, CUBE)
-    assert done.ok, done.issues
-    file = done.directory / done.record["results"][0]["file"]
-    measured = l2_error(file, "temperature", parse_expression("300 + 10*x"))
-    assert measured.dimension == 3
-    assert measured.cells == done.record["mesh"]["cells"]
-    assert measured.error < 1e-9
-    assert l2_error(file, "temperature", parse_expression("300")).error == pytest.approx(
-        10 / math.sqrt(3),
-        rel=1e-12,  # the L2 norm of 10 x over the unit cube
-    )
-
-
-def test_two_ranks_measure_the_same_error(tmp_path: Path) -> None:
-    text = (SQUARE.parent / "manufactured_square.case.yaml").read_text("utf-8")
-    exact = parse_expression("1 + sin(pi*x)*cos(pi*y)")
-    errors = []
-    for ranks in (1, 2):
-        done = run_on(
-            "fenicsx", tmp_path, text + f"resources: {{ranks: {ranks}}}\n", f"ranks-{ranks}"
-        )
-        assert done.ok, done.issues
-        messages = [m["text"] for m in done.record["diagnostics"]["messages"]]
-        assert f"ran on {ranks} MPI ranks" in messages, messages
-        file = done.directory / done.record["results"][0]["file"]
-        errors.append(l2_error(file, "temperature", exact).error)
-    assert errors[1] == pytest.approx(errors[0], rel=1e-8)

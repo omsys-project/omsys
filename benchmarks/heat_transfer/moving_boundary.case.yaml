@@ -1,0 +1,17 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.5}
+materials:
+  steel: {conductivity: 45 W/(m*K), density: 2 kg/m^3, specific_heat: 3 J/(kg*K)}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    source: 6 W/m^3
+    initial_temperature: 300 K
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: {expression: "300 + t"}}
+solver:
+  time: {end: 1 s, step: 0.25 s, scheme: implicit_euler}

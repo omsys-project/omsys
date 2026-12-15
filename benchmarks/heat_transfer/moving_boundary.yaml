@@ -1,0 +1,33 @@
+benchmark: omsys-benchmark/v1
+title: Transient heat conduction with a temperature rising linearly in time
+problem: |
+  Transient heat conduction on the unit square with $\rho c = 2 \cdot 3$ J/(m³ K),
+  $k = 45$ W/(m K) and a uniform source $Q = 6$ W/m³:
+
+  $$\rho c\, \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q, \qquad T(0) = 300 \text{ K}.$$
+
+  The temperature on $x = 0$ follows $300 + t$ K and the other sides are insulated.
+  $T = 300 + t$ solves it: it is uniform in space, and $\rho c \cdot 1 = 6 = Q$.
+
+  Every scheme integrates a solution linear in time exactly, and linear elements hold
+  a solution constant in space, so at $t = 1$ s the only error is rounding, whatever
+  the scheme. The case runs once per scheme: implicit Euler, BDF2 and Crank-Nicolson.
+source: 'Time integration orders: E. Hairer and G. Wanner, "Solving ordinary differential
+  equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapters
+  IV.3 and V.1 (implicit Euler order 1, BDF2 and Crank-Nicolson order 2).'
+case: moving_boundary.case.yaml
+exact:
+  temperature: "300 + t"
+refinement:
+  pointer: /solver/time/scheme
+  values:
+  - implicit_euler
+  - bdf2
+  - crank_nicolson
+rules:
+- rule: max_error
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-08
+  time: 1
+  reason: every scheme is exact for a solution linear in time
