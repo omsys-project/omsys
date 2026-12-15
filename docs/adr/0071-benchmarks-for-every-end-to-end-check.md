@@ -44,7 +44,7 @@ Issue #89 asks for every such check to be a benchmark file with a problem statem
 
 ### Pages
 
-`pixi run reference-docs` writes one page per benchmark under `docs/reference/benchmarks/`, with an index linked from the verification page. Each page has the problem statement, a table of every input of the case as written and in SI (the values the validation records), the reference, the levels, each rule with its expected value, tolerance and reason, and the source. Everything but the problem statement is generated, so a page cannot drift from what runs. A test fails when a page is missing, stale or left over, and when a page is not in the site's navigation, which `mkdocs.yml` lists by hand. The site renders the problem's TeX with MathJax, loaded from a CDN by the reader's browser; the build itself needs no network.
+`pixi run reference-docs` writes one page per benchmark under `docs/reference/benchmarks/`, with an index linked from the verification page. Each page has the problem statement, the case file as written with a table of every quantity in it as written and in SI (the values the validation records), the reference, the levels, each rule with its expected value, tolerance (with its unit) and reason, and the source. The case and the tables come from the files that run, so they cannot drift from them; the problem, description and source are the benchmark's own prose. A test fails when a page is missing, stale or left over, and when a page is not in the site's navigation, which `mkdocs.yml` lists by hand, by path, so each page keeps its own title. The site renders TeX with MathJax, a pinned version loaded on every page from a CDN by the reader's browser; the build itself needs no network.
 
 ### Results
 

@@ -24,7 +24,6 @@ def test_every_benchmark_has_a_current_page() -> None:
         assert committed[name].read_text("utf-8") == text, (
             f"{name} is stale; run `pixi run reference-docs`"
         )
-    assert len(pages) == len(benchmark_files(ROOT / "benchmarks")) + 1  # and the index
 
 
 def _nav_pages(entry: object) -> list[str]:
@@ -60,6 +59,7 @@ physics:
     material: steel
     boundary_conditions:
       - {boundary: xmin, type: temperature, value: 20 degC}
+      - {boundary: xmax, type: temperature, value: {expression: "20 + x", unit: degC}}
 """,
         encoding="utf-8",
     )
@@ -92,16 +92,25 @@ physics:
         "| `/physics/body/boundary_conditions/0/value` | temperature | `20 degC` | 293.15 K |"
         in page
     )
+    assert (
+        "| `/physics/body/boundary_conditions/1/value` | temperature | `20 + x` degC |"
+        " the expression + 273.15 K |"
+    ) in page
+    assert "```yaml\nschema: omsys/v0.1\n" in page  # the whole case, as written
     assert "| `u` | `x`<br>`0`<br>`0` |" in page
     assert "The case runs once, as written." in page
     assert (
-        "| Maximum error | `temperature` | nodal |  | ≤ 1e-09 at t = 0 s |"
+        "| Maximum error | `temperature` | nodal |  | ≤ 1e-09 K at t = 0 s |"
         " linear elements hold a constant |"
     ) in page
     assert "A test \\| with a bar." not in page  # the source is prose, not a cell
     assert "[ADR 0032](../../../adr/0032-benchmark-tolerances.md)" in page
-    assert "| [A plate](heat/plate.md) | temperature nodal error ≤ 1e-09 |" in pages["index.md"]
+    index = pages["index.md"]
+    assert "| [A plate](heat/plate.md) | temperature nodal error ≤ 1e-09 K at t = 0 s |" in index
 
     (root / "heat" / "plate.yaml").write_text(json.dumps({**benchmark, "problem": ""}), "utf-8")
     with pytest.raises(BenchmarkPageError, match="not a valid benchmark"):
         render_benchmark_pages(root)
+    (root / "heat" / "plate.yaml").rename(root / "plate.yaml")
+    with pytest.raises(BenchmarkPageError, match="one folder down"):
+        benchmark_files(root)

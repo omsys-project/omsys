@@ -3,7 +3,7 @@
 The physics catalog pages come from the schema (ADR 0047), the error-code page from
 the error registry (ADR 0050) and the benchmark pages from the benchmark files
 (ADR 0071). Run with ``pixi run reference-docs`` after
-changing either. Tests fail when the committed pages differ from a fresh rendering.
+changing any of them. Tests fail when the committed pages differ from a fresh rendering.
 """
 
 from pathlib import Path
@@ -32,6 +32,9 @@ def main() -> None:
     for stale in benchmarks.rglob("*.md"):
         if stale.relative_to(benchmarks).as_posix() not in pages:
             stale.unlink()
+    for folder in sorted(benchmarks.rglob("*"), reverse=True):  # deepest first
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
     for name, text in pages.items():
         (benchmarks / name).parent.mkdir(parents=True, exist_ok=True)
         (benchmarks / name).write_text(text, encoding="utf-8")

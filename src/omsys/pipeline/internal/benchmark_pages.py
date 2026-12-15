@@ -1,17 +1,21 @@
 """Render one documentation page per benchmark file (ADR 0071).
 
-Each page states the benchmark's problem, every input of its case as written and in
-SI, its reference, its levels, each rule with its tolerance and reason, and its
-source. Everything but the problem statement is generated from the files, so a page
-cannot drift from what ``omsys verify`` runs. ``pixi run reference-docs`` writes the
-pages; a test fails when a committed page differs from a fresh rendering.
+Each page states the benchmark's problem, its case file as written with every
+quantity in it converted to SI, its reference, its levels, each rule with its
+tolerance and reason, and its source. The tables and the case come from the files
+``omsys verify`` runs; the problem, description and source are the benchmark's prose.
+``pixi run reference-docs`` writes the pages; a test fails when a committed page
+differs from a fresh rendering.
 """
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+from omsys.model.dimensions import DIMENSIONS
+from omsys.model.schema import load_schema
 from omsys.model.validation import validate_case_text
 from omsys.pipeline.internal.verification import load_benchmark
 
@@ -29,8 +33,19 @@ class BenchmarkPageError(Exception):
 
 
 def benchmark_files(root: Path) -> list[Path]:
-    """Return the benchmark files under ``root``: every YAML file but the cases."""
-    return sorted(p for p in root.glob("*/*.yaml") if not p.name.endswith(".case.yaml"))
+    """Return the benchmark files under ``root``: every YAML file but the cases.
+
+    Benchmarks sit one folder down, by physics; one anywhere else is an error rather
+    than a benchmark without a page.
+    """
+    files = sorted(p for p in root.rglob("*.yaml") if not p.name.endswith(".case.yaml"))
+    misplaced = [p for p in files if len(p.relative_to(root).parts) != 2]
+    if misplaced:
+        raise BenchmarkPageError(
+            "benchmarks go one folder down, by physics: "
+            + ", ".join(str(p.relative_to(root)) for p in misplaced)
+        )
+    return files
 
 
 def page_name(root: Path, benchmark: Path) -> str:
@@ -83,7 +98,7 @@ def _render(root: Path, file: Path) -> tuple[str, str, str]:
     data = benchmark.data
     relative = file.relative_to(root.parent).as_posix()
     up = "../" * (len(file.relative_to(root).parts) + 1)  # from the page to docs/
-    case = benchmark.case_file.relative_to(root.parent).as_posix()
+    case = benchmark.case_file.resolve().relative_to(root.resolve().parent).as_posix()
     lines = [f"# {data['title']}", "", _GENERATED, ""]
     if "description" in data:
         lines += [data["description"].strip(), ""]
@@ -103,7 +118,7 @@ def _render(root: Path, file: Path) -> tuple[str, str, str]:
         "",
         *_reference(data),
         "",
-        "## Inputs",
+        "## Case",
         "",
         *_inputs(benchmark.case_file),
         "",
@@ -139,28 +154,52 @@ def _reference(data: dict[str, Any]) -> list[str]:
     ]
     for field, exact in data["exact"].items():
         components = [exact] if isinstance(exact, str) else exact
-        shown = "<br>".join(f"`{_cell(c)}`" for c in components)
-        lines.append(f"| `{field}` | {shown} |")
+        shown = "<br>".join(_code(c) for c in components)
+        lines.append(f"| {_code(field)} | {shown} |")
     return lines
 
 
 def _inputs(case_file: Path) -> list[str]:
-    validation = validate_case_text(case_file.read_text("utf-8"), directory=case_file.parent)
+    text = case_file.read_text("utf-8")
+    validation = validate_case_text(text, directory=case_file.parent)
     if not validation.ok:
         raise BenchmarkPageError(
             f"{case_file} is not a valid case: "
             + "; ".join(i.message for i in validation.issues if i.severity == "error")
         )
-    lines = ["| Input | Quantity | As written | SI |", "|---|---|---|---|"]
+    fence = "~~~~" if "```" in text else "```"
+    lines = ["The case file, as `omsys verify` reads it:", "", f"{fence}yaml", text.rstrip()]
+    lines += [fence, ""]
+    for material in validation.material_files:
+        lines += [f"Material `{material.name}` comes from `{material.path.name}`.", ""]
+    lines += [
+        "Every quantity in it, as written and in SI. Materials come last; a value set by a"
+        " parameter shows the value it resolved to.",
+        "",
+        "| Input | Quantity | As written | SI |",
+        "|---|---|---|---|",
+    ]
     for value in validation.conversions:
         written = value.original
-        if isinstance(written, dict):  # an expression, kept with its unit
-            written = written.get("expression", written)
-        si = "expression" if value.si_value is None else f"{value.si_value:.10g}"
-        unit = value.si_unit if value.si_unit != "1" else ""
+        if isinstance(written, dict):  # an expression, with its unit if it has one
+            shown = " ".join(filter(None, [_code(written["expression"]), written.get("unit")]))
+            scale, offset = value.conversion.scale, value.conversion.offset
+            si = " + ".join(
+                filter(
+                    None,
+                    [
+                        "the expression" if scale == 1 else f"{scale:.10g} times the expression",
+                        f"{offset:.10g}" if offset else "",
+                    ],
+                )
+            )
+        else:
+            shown, si = _code(str(written)), f"{value.si_value:.10g}"
+        unit = "" if value.si_unit == "1" else value.si_unit
         lines.append(
-            f"| `{value.pointer}` | {value.dimension} | `{_cell(str(written))}` |"
-            f" {si} {unit} |".replace("  |", " |")
+            f"| {_code(value.pointer)} | {value.dimension} | {shown} | "
+            + " ".join(filter(None, [si, unit]))
+            + " |"
         )
     return lines
 
@@ -175,27 +214,57 @@ def _levels(data: dict[str, Any]) -> list[str]:
     ]
 
 
+def _tolerance(rule: dict[str, Any]) -> str:
+    if rule["rule"] != "max_error":
+        return f"± {rule['tolerance']:g}"
+    unit = field_units().get(rule["field"], "")
+    if rule["norm"] == "l2" and unit:
+        unit += "·m^(d/2)"
+    at = f"at t = {rule['time']:g} s" if "time" in rule else ""
+    return " ".join(filter(None, [f"≤ {rule['tolerance']:g}", unit, at]))
+
+
 def _rule(rule: dict[str, Any]) -> str:
-    expected = rule.get("expected", "")
-    tolerance = (
-        f"± {rule['tolerance']}"
-        if rule["rule"] != "max_error"
-        else f"≤ {rule['tolerance']:g}" + (f" at t = {rule['time']:g} s" if "time" in rule else "")
-    )
+    expected = f"{rule['expected']:g}" if "expected" in rule else ""
     return (
-        f"| {RULE_NAMES[rule['rule']]} | `{rule['field']}` | {NORMS[rule['norm']]} |"
-        f" {expected} | {tolerance} | {_cell(rule['reason'])} |"
+        f"| {RULE_NAMES[rule['rule']]} | {_code(rule['field'])} | {NORMS[rule['norm']]} |"
+        f" {expected} | {_tolerance(rule)} | {_cell(rule['reason'])} |"
     )
 
 
 def _summary(rule: dict[str, Any]) -> str:
     if rule["rule"] == "max_error":
-        return f"{rule['field']} {NORMS[rule['norm']]} error ≤ {rule['tolerance']:g}"
-    against = "in time" if rule["rule"] == "temporal_rate" else ""
-    return (
-        f"{rule['field']} {NORMS[rule['norm']]} rate {against} {rule['expected']}"
-        f" ± {rule['tolerance']}"
-    ).replace("  ", " ")
+        what = [rule["field"], NORMS[rule["norm"]], "error", _tolerance(rule)]
+    else:
+        against = "rate in time" if rule["rule"] == "temporal_rate" else "rate"
+        what = [rule["field"], NORMS[rule["norm"]], against, f"{rule['expected']:g}"]
+        what.append(_tolerance(rule))
+    return " ".join(what)
+
+
+@cache
+def field_units() -> dict[str, str]:
+    """Return the SI unit of each result field the physics catalog names."""
+    units: dict[str, str] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for field in node.get("fields", []) if isinstance(node.get("fields"), list) else []:
+                if isinstance(field, dict) and field.get("dimension") in DIMENSIONS:
+                    units[field["name"]] = DIMENSIONS[field["dimension"]].si_unit
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(load_schema())
+    return units
+
+
+def _code(text: str) -> str:
+    """Return a code span for a table cell: a pipe in one is no separator, so no escape."""
+    return f"`{' '.join(str(text).split())}`"
 
 
 def _cell(text: str) -> str:

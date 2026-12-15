@@ -27,7 +27,7 @@ markdown_extensions:
 
 extra_javascript:
   - javascripts/mathjax.js
-  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
 
 nav:
   - Home: index.md
@@ -48,7 +48,7 @@ nav:
       - Verification benchmarks: reference/verification.md
       - Benchmarks:
           - reference/benchmarks/index.md
-          - Manufactured solution, unit square: reference/benchmarks/heat_transfer/manufactured_square.md
+          - reference/benchmarks/heat_transfer/manufactured_square.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
           - MFEM: reference/backends/mfem.md

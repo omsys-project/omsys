@@ -32,7 +32,40 @@ Analytical: the exact solution, in SI units, of x, y, z (m) and t (s).
 |---|---|
 | `temperature` | `1 + sin(pi*x)*cos(pi*y)` |
 
-## Inputs
+## Case
+
+The case file, as `omsys verify` reads it:
+
+```yaml
+# Manufactured solution T = 1 + sin(pi x) cos(pi y) on the unit square, k = 1:
+# Q = -div(k grad T) = 2 pi^2 sin(pi x) cos(pi y), with T prescribed on every boundary.
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.0625  # the benchmark sets it for each level
+materials:
+  unit:
+    conductivity: 1
+physics:
+  conduction:
+    type: heat_transfer
+    region: domain
+    material: unit
+    source: { expression: "2*pi^2*sin(pi*x)*cos(pi*y)", unit: W/m^3 }
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }
+      - { boundary: xmax, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }
+      - { boundary: ymin, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }
+      - { boundary: ymax, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }
+```
+
+Every quantity in it, as written and in SI. Materials come last; a value set by a parameter shows the value it resolved to.
 
 | Input | Quantity | As written | SI |
 |---|---|---|---|
@@ -41,11 +74,11 @@ Analytical: the exact solution, in SI units, of x, y, z (m) and t (s).
 | `/geometry/max/0` | length | `1` | 1 m |
 | `/geometry/max/1` | length | `1` | 1 m |
 | `/mesh/size` | length | `0.0625` | 0.0625 m |
-| `/physics/conduction/source` | power_density | `2*pi^2*sin(pi*x)*cos(pi*y)` | expression W/m^3 |
-| `/physics/conduction/boundary_conditions/0/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | expression K |
-| `/physics/conduction/boundary_conditions/1/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | expression K |
-| `/physics/conduction/boundary_conditions/2/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | expression K |
-| `/physics/conduction/boundary_conditions/3/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | expression K |
+| `/physics/conduction/source` | power_density | `2*pi^2*sin(pi*x)*cos(pi*y)` W/m^3 | the expression W/m^3 |
+| `/physics/conduction/boundary_conditions/0/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | the expression K |
+| `/physics/conduction/boundary_conditions/1/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | the expression K |
+| `/physics/conduction/boundary_conditions/2/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | the expression K |
+| `/physics/conduction/boundary_conditions/3/value` | temperature | `1 + sin(pi*x)*cos(pi*y)` | the expression K |
 | `/materials/unit/conductivity` | thermal_conductivity | `1` | 1 W/(m*K) |
 
 ## Levels
