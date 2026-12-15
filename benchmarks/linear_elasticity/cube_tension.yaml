@@ -1,0 +1,40 @@
+benchmark: omsys-benchmark/v1
+title: Uniaxial tension of a cube
+problem: |
+  Static linear elasticity of the unit cube in 3D. Steel with Young's modulus $E = 200$ GPa and Poisson's ratio $\nu = 0.25$. Rollers hold
+  $u_x = 0$ on $x = 0$, $u_y = 0$ on $y = 0$ and $u_z = 0$ on $z = 0$, and a traction of
+  $S = 50$ MPa along $x$ pulls on $x = 1$.
+
+  The stress is uniaxial and the displacement is
+  $u = (S x / E,\ -\nu S y / E,\ -\nu S z / E)$; the von Mises stress is $S$.
+
+  The displacement is linear in space, so linear Lagrange elements hold it exactly and
+  the strain and stress are constant: the only error is rounding. The displacement
+  tolerance, $2.5 \times 10^{-14}$ m, is $10^{-10}$ of the strain $S / E$ over a unit
+  length. The stress is projected to the nodes by a second solve, so its tolerance,
+  50 Pa, is $10^{-6}$ of $S$.
+source: 'Uniaxial stress and Hooke''s law: S. P. Timoshenko and J. N. Goodier, "Theory of
+  elasticity", 3rd ed., McGraw-Hill, 1970, chapters 1 and 2. Linear and quadratic Lagrange
+  elements reproduce linear and quadratic displacements exactly (the patch test): O. C. Zienkiewicz,
+  R. L. Taylor and J. Z. Zhu, "The finite element method: its basis and fundamentals", 7th
+  ed., Butterworth-Heinemann, 2013, chapter 9.'
+case: cube_tension.case.yaml
+exact:
+  displacement:
+  - "2.5e-4*x"
+  - "-6.25e-5*y"
+  - "-6.25e-5*z"
+  von_mises_stress: "5e7"
+rules:
+- rule: max_error
+  field: displacement
+  norm: nodal
+  tolerance: 2.5e-14
+  reason: a displacement linear in space is held exactly; 2.5e-14 m is 1e-10 of the strain
+    S / E over a unit length
+- rule: max_error
+  field: von_mises_stress
+  norm: nodal
+  tolerance: 50
+  reason: the stress is constant, and its projection to the nodes is exact up to the rounding
+    of the projection solve

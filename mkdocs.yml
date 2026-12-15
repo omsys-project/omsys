@@ -48,7 +48,27 @@ nav:
       - Verification benchmarks: reference/verification.md
       - Benchmarks:
           - reference/benchmarks/index.md
+          - reference/benchmarks/heat_transfer/fixed_temperature.md
+          - reference/benchmarks/heat_transfer/linear_convection.md
+          - reference/benchmarks/heat_transfer/linear_convection_cube.md
+          - reference/benchmarks/heat_transfer/linear_heat_flux.md
+          - reference/benchmarks/heat_transfer/linear_iterative.md
+          - reference/benchmarks/heat_transfer/linear_iterative_default.md
+          - reference/benchmarks/heat_transfer/linear_two_ranks.md
           - reference/benchmarks/heat_transfer/manufactured_square.md
+          - reference/benchmarks/heat_transfer/manufactured_two_ranks.md
+          - reference/benchmarks/heat_transfer/moving_boundary.md
+          - reference/benchmarks/heat_transfer/time_order_bdf2.md
+          - reference/benchmarks/heat_transfer/time_order_crank_nicolson.md
+          - reference/benchmarks/heat_transfer/time_order_implicit_euler.md
+          - reference/benchmarks/linear_elasticity/constant_expressions.md
+          - reference/benchmarks/linear_elasticity/cube_tension.md
+          - reference/benchmarks/linear_elasticity/plane_strain_tension.md
+          - reference/benchmarks/linear_elasticity/plane_stress_tension.md
+          - reference/benchmarks/linear_elasticity/prescribed_displacement.md
+          - reference/benchmarks/linear_elasticity/pressure_tension.md
+          - reference/benchmarks/linear_elasticity/standing_plate.md
+          - reference/benchmarks/linear_elasticity/tension_two_ranks.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
           - MFEM: reference/backends/mfem.md

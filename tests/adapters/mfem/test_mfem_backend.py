@@ -1,6 +1,6 @@
 """What only the MFEM backend does: one process, no AMG, its own platforms (ADR 0026, ADR 0070).
 
-The exact solutions every engine must reproduce are in ``tests/adapters/test_engines.py``.
+Its results are checked by the benchmarks, in ``tests/adapters/test_benchmarks.py``.
 """
 
 import json
@@ -14,11 +14,9 @@ import pytest
 from engines import (
     CONVECTION,
     HERE,
-    LINEAR,
     ROOT,
     backend,
     case_from,
-    nodal_error,
     require,
     solve,
     square,
@@ -59,17 +57,6 @@ def test_backend_options_are_refused() -> None:
     assert codes("solver: {backend_options: {mfem: {order: 3}}}") == [
         ("mfem.unknown_option", "/solver/backend_options/mfem")
     ]
-
-
-def test_each_preconditioner_solves(tmp_path: Path) -> None:
-    for preconditioner in ("jacobi", "ilu", "none"):
-        extra = (
-            "solver: {linear: {method: iterative, relative_tolerance: 1e-12, "
-            f"preconditioner: {preconditioner}}}}}"
-        )
-        run = solve(case_from(square(CONVECTION, extra=extra)), tmp_path / preconditioner, "mfem")
-        assert run.issues == [], preconditioner
-        assert nodal_error(run, LINEAR) < 1e-6, preconditioner
 
 
 REFUSED = {

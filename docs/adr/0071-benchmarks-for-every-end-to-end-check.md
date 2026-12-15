@@ -46,6 +46,13 @@ Issue #89 asks for every such check to be a benchmark file with a problem statem
 
 `pixi run reference-docs` writes one page per benchmark under `docs/reference/benchmarks/`, with an index linked from the verification page. Each page has the problem statement, the case file as written with a table of every quantity in it as written and in SI (the values the validation records), the reference, the levels, each rule with its expected value, tolerance (with its unit) and reason, and the source. The case and the tables come from the files that run, so they cannot drift from them; the problem, description and source are the benchmark's own prose. A test fails when a page is missing, stale or left over, and when a page is not in the site's navigation, which `mkdocs.yml` lists by hand, by path, so each page keeps its own title. The site renders TeX with MathJax, a pinned version loaded on every page from a CDN by the reader's browser; the build itself needs no network.
 
+### Running and enforcing them
+
+- **Every benchmark on every engine:** `tests/adapters/test_benchmarks.py` runs each shipped benchmark through the harness on each engine. A pair an engine cannot run, such as a transient benchmark on MFEM, is listed in the test with the code its manifest refuses it with; each of its levels must then be refused with that code or run and succeed, and one at least refused. It is never skipped. Every other pair must pass.
+- **No measuring outside the harness:** the tests that run real engines, in `tests/adapters/` and `tests/acceptance/`, must not read or measure result values. A test fails when one of them imports a module that reads them (`h5py`, `numpy`, `meshio`, VTK or the error measures) or reads result arrays, as its syntax tree shows. The one module that may import VTK is the script that opens result files with VTK's reader and reports their layout, never their values. Tests there may still check what is not a number compared with a reference: issues, refusals, records, file layout and solver behaviour such as an iteration count.
+- **Checks dropped in the move:** a few assertions had no reference to state and were not kept: the maximum principle on a transient run with real conduction, and a bound on the nodal error of the manufactured square besides its rate. A benchmark with an exact solution would be needed for either.
+- **Process:** `AGENTS.md` and the pull request template require a benchmark file, its problem statement, its reference and its regenerated page for every new end-to-end check.
+
 ### Results
 
 A rule's result in `omsys verify --json` and in the MCP tool `verify` carries its kind's own keys:

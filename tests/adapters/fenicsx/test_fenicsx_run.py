@@ -65,23 +65,8 @@ def test_results_open_with_vtk(text: str, steps: int, tmp_path: Path) -> None:
         assert step["arrays"] == ["temperature"]
         assert step["points"] == record["mesh"]["nodes"]
         assert step["cells"] == record["mesh"]["cells"]
-        low, high = step["range"]
-        assert low >= 293.15 - 1e-6 and high <= 373.15 + 1e-6  # maximum principle
     if steps > 1:
         assert seen["times"] == pytest.approx([0, 15, 30, 45, 60])
-
-
-def test_case_without_source_or_flux_solves(tmp_path: Path) -> None:
-    # Only a fixed temperature and insulated sides: the right-hand side is empty, and
-    # the exact solution is that temperature everywhere.
-    text = STEADY.replace(
-        "      - {boundary: xmax, type: convection, coefficient: 25 W/(m^2*K), ambient: 20 degC}\n",
-        "",
-    )
-    result = run(tmp_path, text)
-    assert result.ok, result.issues
-    (step,) = open_with_vtk(result.directory / result.record["results"][0]["file"])["steps"]
-    assert step["range"] == pytest.approx([373.15, 373.15], abs=1e-9)
 
 
 def test_record_of_a_transient_run(tmp_path: Path) -> None:

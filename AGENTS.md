@@ -25,6 +25,7 @@ omsys never reports a number it did not compute. Agents may write and fix case f
 - Any change to the schema, the physics catalog or the backend contract needs a written proposal, a new ADR and, where needed, a schema version bump.
 - Every capability must be reachable through `--json` and the MCP server, with stable error codes, and tested that way ([ADR 0044](docs/adr/0044-simulator-for-agents.md)).
 - Every new capability lands with its verification benchmark ([ADR 0010](docs/adr/0010-verification-suite-gates-adapters.md)).
+- Every end-to-end check of computed numbers is a benchmark file in `benchmarks/`, with its problem statement, its reference and its regenerated page (`pixi run reference-docs`), never assertions on result values in test code ([ADR 0071](docs/adr/0071-benchmarks-for-every-end-to-end-check.md)).
 - Never substitute or approximate silently: unsupported model features are errors ([ADR 0008](docs/adr/0008-capability-manifests-fail-fast.md)).
 - Backends receive SI values only; units are converted in the core ([ADR 0013](docs/adr/0013-units.md)).
 - Do not link GPL code into the Apache-2.0 core ([ADR 0003](docs/adr/0003-license-apache-2-and-dco.md)).

@@ -1,0 +1,17 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25, order: 2}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.25}
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    body_force: {y: -1e6 N/m^3}
+    boundary_conditions:
+      - {boundary: ymin, type: displacement,
+         x: {expression: "1.25e-06*x", unit: m},
+         y: {expression: "6.25e-07*x^2", unit: m}}

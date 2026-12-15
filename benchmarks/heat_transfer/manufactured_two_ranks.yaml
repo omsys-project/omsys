@@ -1,0 +1,30 @@
+benchmark: omsys-benchmark/v1
+title: A manufactured solution on one and on two MPI ranks
+problem: |
+  Steady heat conduction with unit conductivity on the unit square, with the
+  manufactured solution $T = 1 + \sin(\pi x)\cos(\pi y)$ K, the source
+  $Q = 2\pi^2 \sin(\pi x)\cos(\pi y)$ W/m³ and $T$ prescribed on every side, as in
+  the [manufactured square](manufactured_square.md).
+
+  The case runs on one and on two MPI ranks, on the same mesh. The L2 error of linear
+  elements there is about $2.67 \times 10^{-3}$, and it must be the same on two ranks:
+  the bound of $2.8 \times 10^{-3}$ leaves 5 % for rounding. Unlike a linear solution,
+  which a linear field matches at the vertices whatever cells join them, this error
+  grows when the result gathered from the ranks joins the wrong nodes into cells.
+source: 'Method of manufactured solutions: P. J. Roache, "Code verification by the method
+  of manufactured solutions", J. Fluids Eng. 124(1), 4-10, 2002.'
+case: manufactured_two_ranks.case.yaml
+exact:
+  temperature: "1 + sin(pi*x)*cos(pi*y)"
+refinement:
+  pointer: /resources/ranks
+  values:
+  - 1
+  - 2
+rules:
+- rule: max_error
+  field: temperature
+  norm: l2
+  tolerance: 0.0028
+  reason: the L2 error of linear elements on this mesh is 2.67e-3 on one rank, and must not
+    change on two

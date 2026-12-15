@@ -7,25 +7,21 @@ needs an environment which is not installed is skipped locally; in CI it fails.
 from __future__ import annotations
 
 import json
-import math
 import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
-import h5py
 import pytest
 from jsonschema import Draft202012Validator
 
 from omsys.adapters.fenicsx import (
     FENICSX_BACKEND,
     fenicsx_environment_python,
-    fenicsx_environment_variables,
 )
 from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
 from omsys.adapters.mfem import MFEM_BACKEND, mfem_environment_python
 from omsys.model.case_text import parse_case_text
-from omsys.model.expressions import evaluate, parse_expression
 from omsys.model.validation import validate_case
 from omsys.pipeline.interfaces import Backend, Mesh, SICase
 from omsys.pipeline.internal.run import Component, RunResult, run_case, run_record_schema
@@ -36,10 +32,6 @@ from omsys.pipeline.internal.runner import (
     SubprocessRunner,
 )
 from omsys.pipeline.internal.steps import BackendRun, check_mesh, execute, preflight
-
-# Every FEniCSx process these tests start, directly or through the runner, gets
-# the environment's MPI settings (ADR 0057).
-os.environ.update(fenicsx_environment_variables())
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
@@ -127,59 +119,13 @@ def solve(case: SICase, tmp_path: Path, engine: str = "fenicsx") -> BackendRun:
     return run
 
 
-def read(run: BackendRun, field: str = "temperature") -> dict[str, Any]:
-    """Return a field's nodes, output times and values per step, read back from its file.
-
-    Each step holds one value per node for a scalar, and a list of components for any
-    other field.
-    """
-    assert run.results is not None, run.issues
-    (result,) = [r for r in run.results.files if [f.name for f in r.fields] == [field]]
-    assert result.format == "vtkhdf"
-    with h5py.File(result.path) as file:
-        root = file["VTKHDF"]
-        points = root["Points"][:]
-        offsets = root["Steps"]["PointDataOffsets"][field][:]
-        data = root["PointData"][field][:]
-        times = root["Steps"]["Values"][:].tolist()
-    if data.shape[1] == 1:
-        data = data[:, 0]
-    count = points.shape[0]
-    steps = [data[int(o) : int(o) + count].tolist() for o in offsets]
-    return {"points": points.tolist(), "times": times, "steps": steps}
-
-
-def nodal_error(run: BackendRun, exact: str, *, t: float = 0.0) -> float:
-    """Return the largest difference of the temperature at the last step from ``exact``."""
-    data = read(run)
-    tree = parse_expression(exact)
-    last = data["steps"][-1]
-    return max(
-        abs(value - evaluate(tree, x=p[0], y=p[1], z=p[2], t=t))
-        for p, value in zip(data["points"], last, strict=True)
-    )
-
-
-def field_error(run: BackendRun, field: str, exact: Any) -> float:
-    """Return the largest nodal difference from ``exact(x, y, z)``, a value or a list."""
-    data = read(run, field)
-    (values,) = data["steps"]
-    worst = 0.0
-    for point, value in zip(data["points"], values, strict=True):
-        expected = exact(*point)
-        given = value if isinstance(value, list) else [value]
-        wanted = expected if isinstance(expected, list) else [expected]
-        worst = max(worst, *(abs(a - b) for a, b in zip(given, wanted, strict=True)))
-    return worst
-
-
-def square(physics: str, *, size: str = "0.125", extra: str = "", material: str = "") -> str:
+def square(physics: str, *, extra: str = "", material: str = "") -> str:
     """Return a heat conduction case on the unit square, k = 45 W/(m K)."""
     return f"""
 schema: omsys/v0.1
 problem: {{kind: field}}
 geometry: {{shape: rectangle, min: [0, 0], max: [1, 1]}}
-mesh: {{generator: gmsh, size: {size}}}
+mesh: {{generator: gmsh, size: 0.125}}
 materials:
   steel:
     conductivity: 45
@@ -194,8 +140,6 @@ physics:
 """
 
 
-# Exact for linear elements: T = 300 + 100 x, with k = 45 W/(m K).
-LINEAR = "300 + 100*x"
 FLUX = """    boundary_conditions:
       - {boundary: xmin, type: temperature, value: 300 K}
       - {boundary: xmax, type: heat_flux, value: 4500 W/m^2}"""
@@ -209,18 +153,15 @@ def elastic(
     conditions: str,
     *,
     plane: str = "plane: stress",
-    shape: str = "{shape: rectangle, min: [0, 0], max: [1, 1]}",
     size: str = "0.25",
-    order: int = 1,
     extra: str = "",
-    body_force: str = "",
 ) -> str:
     """Return a linear elasticity case, steel with E = 200 GPa and nu = 0.25."""
     return f"""
 schema: omsys/v0.1
 problem: {{kind: field}}
-geometry: {shape}
-mesh: {{generator: gmsh, size: {size}, order: {order}}}
+geometry: {{shape: rectangle, min: [0, 0], max: [1, 1]}}
+mesh: {{generator: gmsh, size: {size}}}
 materials: {{steel: {{youngs_modulus: 200 GPa, poisson_ratio: 0.25}}}}
 physics:
   body:
@@ -228,27 +169,15 @@ physics:
     region: domain
     material: steel
     {plane}
-    {body_force}
     boundary_conditions:
 {conditions}
 {extra}
 """
 
 
-E, NU, S = 200e9, 0.25, 50e6  # Young's modulus, Poisson's ratio and the applied stress
-EXACT = 1e-10 * S / E  # a displacement error within rounding: the strain is S / E
 ROLLERS = """      - {boundary: xmin, type: displacement, x: 0 m}
       - {boundary: ymin, type: displacement, y: 0 m}"""
 PULL = ROLLERS + "\n      - {boundary: xmax, type: traction, value: {x: 50 MPa}}"
-
-
-def uniaxial(strain_x: float, strain_y: float, strain_z: float = 0.0) -> Any:
-    """Return the displacement of a uniform strain, as a function of a point."""
-    return lambda x, y, z: [strain_x * x, strain_y * y, strain_z * z]
-
-
-VON_MISES_PLANE_STRAIN = S * math.sqrt(1 - NU + NU**2)
-"""The von Mises stress of uniaxial tension S in plane strain, where sigma_zz = nu S."""
 
 
 def run_on(engine: str, tmp_path: Path, text: str, name: str = "run") -> RunResult:

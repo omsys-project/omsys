@@ -25,14 +25,12 @@ for t in times or [None]:
     grid = reader.GetOutput()
     data = grid.GetPointData()
     arrays = [data.GetArrayName(i) for i in range(data.GetNumberOfArrays())]
-    temperature = data.GetArray("temperature")
     steps.append(
         {
             "points": grid.GetNumberOfPoints(),
             "cells": grid.GetNumberOfCells(),
             "arrays": arrays,
             "components": [data.GetArray(i).GetNumberOfComponents() for i in range(len(arrays))],
-            "range": list(temperature.GetRange()) if temperature is not None else None,
         }
     )
 json.dump({"times": times, "steps": steps}, sys.stdout)
