@@ -1,7 +1,8 @@
 """Write the generated reference pages under docs/reference from their sources.
 
-The physics catalog pages come from the schema (ADR 0047) and the error-code page
-from the error registry (ADR 0050). Run with ``pixi run reference-docs`` after
+The physics catalog pages come from the schema (ADR 0047), the error-code page from
+the error registry (ADR 0050) and the benchmark pages from the benchmark files
+(ADR 0071). Run with ``pixi run reference-docs`` after
 changing either. Tests fail when the committed pages differ from a fresh rendering.
 """
 
@@ -10,12 +11,14 @@ from pathlib import Path
 import omsys.cli  # noqa: F401  (registers the error codes of every layer)
 from omsys.model.catalog import render_catalog_docs
 from omsys.model.errors import render_errors_markdown
+from omsys.pipeline.internal.benchmark_pages import render_benchmark_pages
 
-REFERENCE = Path(__file__).resolve().parent.parent / "docs" / "reference"
+ROOT = Path(__file__).resolve().parent.parent
+REFERENCE = ROOT / "docs" / "reference"
 
 
 def main() -> None:
-    """Render every reference page and remove catalog pages of entries that no longer exist."""
+    """Render every reference page, and remove generated pages whose source is gone."""
     catalog = REFERENCE / "catalog"
     catalog.mkdir(parents=True, exist_ok=True)
     pages = render_catalog_docs()
@@ -24,6 +27,15 @@ def main() -> None:
     for name, text in pages.items():
         (catalog / name).write_text(text, encoding="utf-8")
         print(f"wrote {catalog / name}")
+    benchmarks = REFERENCE / "benchmarks"
+    pages = render_benchmark_pages(ROOT / "benchmarks")
+    for stale in benchmarks.rglob("*.md"):
+        if stale.relative_to(benchmarks).as_posix() not in pages:
+            stale.unlink()
+    for name, text in pages.items():
+        (benchmarks / name).parent.mkdir(parents=True, exist_ok=True)
+        (benchmarks / name).write_text(text, encoding="utf-8")
+        print(f"wrote {benchmarks / name}")
     errors = REFERENCE / "errors.md"
     errors.write_text(render_errors_markdown(), encoding="utf-8")
     print(f"wrote {errors}")

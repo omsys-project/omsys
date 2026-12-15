@@ -22,6 +22,12 @@ markdown_extensions:
       permalink: true
   - pymdownx.superfences
   - pymdownx.tilde
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 
 nav:
   - Home: index.md
@@ -40,6 +46,9 @@ nav:
       - Materials: reference/materials.md
       - Run record and report: reference/run-record.md
       - Verification benchmarks: reference/verification.md
+      - Benchmarks:
+          - reference/benchmarks/index.md
+          - Manufactured solution, unit square: reference/benchmarks/heat_transfer/manufactured_square.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
           - MFEM: reference/backends/mfem.md
