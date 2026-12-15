@@ -21,6 +21,7 @@ from omsys.pipeline.internal.fields import (
     evaluate_array,
     l2_error,
     modules,
+    nodal_error,
     quadrature,
 )
 from omsys.pipeline.internal.run import Component
@@ -92,7 +93,7 @@ CUBE = (  # the six tetrahedra of the Kuhn triangulation of the unit cube
 def write_result(
     path: Path,
     mesh: tuple[list[list[int]], list[list[int]]],
-    values: list[float],
+    values: list[float] | list[list[float]],
     *,
     cell_type: int | None = None,
     parts: int = 1,
@@ -113,7 +114,8 @@ def write_result(
         root["Offsets"] = np.arange(0, len(cells) * per + 1, per)
         default = 69 if per == 3 else 71
         root["Types"] = np.full(len(cells), default if cell_type is None else cell_type)
-        root.create_group("PointData")[field] = np.array(values, dtype=float)[:, None]
+        data = np.array(values, dtype=float)
+        root.create_group("PointData")[field] = data if data.ndim == 2 else data[:, None]
         steps = root.create_group("Steps")
         steps["Values"] = np.array([0.5])
         for name in ("PointOffsets", "CellOffsets", "PartOffsets", "ConnectivityIdOffsets"):
@@ -170,6 +172,28 @@ def test_unmeasurable_results_are_refused(tmp_path: Path) -> None:
         assert why in err.value.issue.message
 
 
+def test_the_nodal_error_reads_every_component(tmp_path: Path) -> None:
+    x = [p[0] for p in SQUARE[0]]
+    values = [[1 + xi, 0.0, 2.0] for xi in x]
+    values[3][2] = 2.5  # the one wrong value
+    path = write_result(tmp_path / "u.vtkhdf", SQUARE, values, field="u")
+    exact = [parse_expression(e) for e in ("1 + x", "0", "2")]
+    measured = nodal_error(path, "u", exact)
+    assert measured.error == pytest.approx(0.5)
+    assert (measured.dimension, measured.cells, measured.nodes) == (2, 2, 4)
+    with pytest.raises(UnsupportedResult, match="3 components and the exact solution 2"):
+        nodal_error(path, "u", exact[:2])
+
+
+def test_the_step_is_chosen_by_its_time(tmp_path: Path) -> None:
+    path = write_result(tmp_path / "t.vtkhdf", SQUARE, [0.5, 0.5, 0.5, 0.5])
+    exact = parse_expression("t")  # the file's one step is at t = 0.5
+    assert l2_error(path, "temperature", exact, time=0.5).error == pytest.approx(0, abs=1e-15)
+    assert nodal_error(path, "temperature", [exact]).time == 0.5
+    with pytest.raises(UnsupportedResult, match=r"no step at t = 0.2 s \(it has 0.5\)"):
+        nodal_error(path, "temperature", [exact], time=0.2)
+
+
 def test_a_missing_reader_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "h5py", None)  # import fails
     with pytest.raises(ReaderUnavailable) as err:
@@ -196,12 +220,19 @@ physics:
 """
 
 
+def _without_none(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _without_none(v) for k, v in value.items() if v is not None}
+    return value
+
+
 def benchmark(tmp_path: Path, **changes: Any) -> Path:
     """Write a benchmark of CASE into ``tmp_path``, with top-level keys changed."""
     (tmp_path / "case.yaml").write_text(CASE, encoding="utf-8")
     data: dict[str, Any] = {
         "benchmark": "omsys-benchmark/v1",
         "title": "test",
+        "problem": "a test",
         "source": "a test",
         "case": "case.yaml",
         "exact": {"temperature": "1 + x"},
@@ -219,7 +250,7 @@ def benchmark(tmp_path: Path, **changes: Any) -> Path:
     }
     data.update(changes)
     path = tmp_path / "benchmark.json"
-    path.write_text(json.dumps({k: v for k, v in data.items() if v is not None}), "utf-8")
+    path.write_text(json.dumps(_without_none(data)), "utf-8")
     return path
 
 
@@ -241,6 +272,20 @@ def test_benchmark_schema_is_valid() -> None:
 
 
 RULE = {"rule": "convergence_rate", "norm": "l2", "expected": 2, "tolerance": 0.1, "reason": "r"}
+SOURCE = {
+    "authors": ["A. Author"],
+    "title": "Measured temperatures",
+    "publication": "J. Tests 1, 1-2",
+    "year": 2000,
+    "doi": "10.1234/test",
+}
+EXPERIMENTAL = {
+    "data": "measured.csv",
+    "source": SOURCE,
+    "location": "Table 2",
+    "uncertainty": "±0.5 K",
+    "licence": "CC-BY-4.0",
+}
 
 
 @pytest.mark.parametrize(
@@ -258,6 +303,23 @@ RULE = {"rule": "convergence_rate", "norm": "l2", "expected": 2, "tolerance": 0.
         ({"case": "missing.yaml"}, "/case", "cannot be read"),
         ({"refinement": {"pointer": "/mesh/order", "values": [1, 2]}}, "/refinement/pointer", ""),
         ({"refinement": {"pointer": "/mesh/size", "values": [0.5]}}, "/refinement/values", ""),
+        ({"problem": None}, "", "'problem' is a required property"),
+        ({"exact": None}, "", "is not valid under any of the given schemas"),
+        ({"experimental": EXPERIMENTAL}, "", "is valid under each of"),
+        (
+            {"exact": None, "experimental": {**EXPERIMENTAL, "licence": None}},
+            "/experimental",
+            "'licence' is a required property",
+        ),
+        (
+            {"exact": None, "experimental": {**EXPERIMENTAL, "source": {**SOURCE, "doi": None}}},
+            "/experimental/source",
+            "is not valid under any of the given schemas",
+        ),
+        ({"exact": None, "experimental": EXPERIMENTAL}, "/experimental/data", "cannot be read"),
+        ({"exact": {"temperature": ["x", "y", "+"]}}, "/exact/temperature/2", "does not parse"),
+        ({"exact": {"temperature": ["x", "y", "z"]}}, "/rules/0/norm", "scalar fields"),
+        ({"refinement": None}, "/rules/0", "needs levels to compare"),
     ],
 )
 def test_invalid_benchmarks_are_reported(
@@ -265,7 +327,7 @@ def test_invalid_benchmarks_are_reported(
 ) -> None:
     loaded, issues = load_benchmark(benchmark(tmp_path, **changes))
     assert loaded is None
-    assert [i.code for i in issues] == ["verify.invalid_benchmark"], issues
+    assert {i.code for i in issues} == {"verify.invalid_benchmark"}, issues
     assert issues[0].pointer == pointer
     assert words in issues[0].message
 
@@ -355,3 +417,93 @@ def test_a_material_file_resolves_against_the_case(tmp_path: Path) -> None:
     assert [level["status"] for level in done.result["levels"]] == ["succeeded"] * 2
     record = json.loads((tmp_path / "runs" / "level-1" / "run.json").read_text("utf-8"))
     assert [f["file"] for f in record["case"]["inputs"]] == ["unit.yaml"]
+
+
+# --- the rules, on fixture values the harness measures -------------------------------------
+
+FIELD = Component("fake_backend:FieldBackend", FAKES)
+TRANSIENT = (
+    CASE.replace("{conductivity: 1}", "{conductivity: 1, density: 1, specific_heat: 1}").replace(
+        "material: unit\n", "material: unit\n    initial_temperature: 1 K\n"
+    )
+    + "solver: {time: {end: 1 s, step: 0.1 s, scheme: bdf2}}\n"
+)
+
+
+def max_error(**changes: Any) -> dict[str, Any]:
+    rule = {"rule": "max_error", "field": "temperature", "norm": "nodal", "tolerance": 1e-12}
+    return {**rule, "reason": "a test", **changes}
+
+
+def test_a_single_run_meets_its_tolerances(tmp_path: Path) -> None:
+    rules = [max_error(), max_error(norm="l2", time=0)]
+    path = benchmark(tmp_path, refinement=None, rules=rules)
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.passed, done.issues
+    assert done.result is not None
+    assert [level["value"] for level in done.result["levels"]] == [None]
+    assert [r["errors"] for r in done.result["rules"]] == [[0.0], [0.0]]
+    assert [r["time"] for r in done.result["rules"]] == [None, 0]
+
+
+def test_an_error_over_its_tolerance_fails(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path, refinement=None, exact={"temperature": "1 + 2*x"}, rules=[max_error()]
+    )
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    (rule,) = done.result["rules"]
+    assert rule["status"] == "failed" and rule["errors"] == [1.0]
+    (issue,) = done.issues
+    assert issue.code == "verify.rule_failed" and issue.pointer == "/rules/0"
+    assert "must be at most 1e-12; measured 1" in issue.message
+
+
+def test_a_step_at_another_time_cannot_be_measured(tmp_path: Path) -> None:
+    path = benchmark(tmp_path, refinement=None, rules=[max_error(time=1)])
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    assert [i.code for i in done.issues] == ["verify.unsupported_result", "verify.rule_failed"]
+    assert done.result["rules"][0]["errors"] == [None]
+
+
+TEMPORAL = {"rule": "temporal_rate", "field": "temperature", "norm": "l2", "reason": "a test"}
+
+
+def test_the_error_falls_with_the_time_step(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path,
+        refinement={"pointer": "/solver/time/step", "values": ["0.2 s", "0.1 s", "50 ms"]},
+        rules=[{**TEMPORAL, "expected": 2, "tolerance": 1e-9}],
+    )
+    (tmp_path / "case.yaml").write_text(TRANSIENT, encoding="utf-8")
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.passed, done.issues
+    assert done.result is not None
+    (rule,) = done.result["rules"]
+    assert rule["errors"] == pytest.approx([0.4, 0.1, 0.025])
+    assert rule["rates"] == pytest.approx([2, 2])
+
+
+def test_time_steps_that_do_not_shrink_fail(tmp_path: Path) -> None:
+    path = benchmark(
+        tmp_path,
+        refinement={"pointer": "/solver/time/step", "values": ["0.1 s", "0.2 s"]},
+        rules=[{**TEMPORAL, "expected": 2, "tolerance": 0.1}, RULE | {"field": "temperature"}],
+    )
+    (tmp_path / "case.yaml").write_text(TRANSIENT, encoding="utf-8")
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    not_refined = [i.message for i in done.issues if i.code == "verify.not_refined"]
+    assert len(not_refined) == 2  # one for each kind of rate
+    assert any("shorter time step" in m and "steps of 0.1, 0.2 s" in m for m in not_refined)
+    assert any("more cells" in m and "2, 2 cells" in m for m in not_refined)
+    assert [r["status"] for r in done.result["rules"]] == ["failed", "failed"]
+
+
+def test_a_steady_case_has_no_time_step(tmp_path: Path) -> None:
+    rule = {**TEMPORAL, "expected": 2, "tolerance": 0.1}
+    path = benchmark(tmp_path, rules=[rule])
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None and not done.passed
+    assert "a level has no time step" in done.issues[-1].message

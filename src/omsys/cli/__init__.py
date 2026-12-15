@@ -135,11 +135,21 @@ def _text_verify(result: dict[str, Any]) -> None:
     print(f"{result['status']}: {result['title']}")
     for level in result["levels"]:
         cells = "-" if level["cells"] is None else level["cells"]
-        print(f"  {level['directory']}: {level['status']}, {cells} cells ({level['value']})")
+        value = "" if level["value"] is None else f" ({level['value']})"
+        print(f"  {level['directory']}: {level['status']}, {cells} cells{value}")
     for rule in result["rules"]:
+        if rule["rule"] == "max_error":
+            at = "" if rule["time"] is None else f" at t = {rule['time']:g} s"
+            errors = ", ".join("-" if e is None else f"{e:.3g}" for e in rule["errors"])
+            print(
+                f"  {rule['status']}: {rule['field']} {rule['norm']} error{at}"
+                f" ≤ {rule['tolerance']:g}: {errors}"
+            )
+            continue
         rates = ", ".join(f"{r:.3f}" for r in rule["rates"]) or "not measured"
+        against = "in time" if rule["rule"] == "temporal_rate" else "rate"
         print(
-            f"  {rule['status']}: {rule['field']} {rule['norm']} rate {rule['expected']}"
+            f"  {rule['status']}: {rule['field']} {rule['norm']} {against} {rule['expected']}"
             f" ± {rule['tolerance']}: {rates}"
         )
     print(f"runs: {result['directory']}")

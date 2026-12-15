@@ -13,7 +13,7 @@ from omsys.cli import commands, components
 from omsys.cli.commands import output_schema
 from omsys.cli.mcp import TOOL_NAMES, build_server
 from omsys.pipeline.internal.run import Component
-from test_cli import CASE, FAKES
+from test_cli import CASE, FAKES, write_rule_benchmarks
 
 
 @pytest.fixture
@@ -198,3 +198,25 @@ def test_run_takes_a_wall_time(fakes: Path) -> None:
     )
     for document in documents:
         assert [i["code"] for i in document["issues"]] == ["limits.wall_time_exceeded"]
+
+
+def test_verify_reports_every_kind_of_rule(fakes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"field": Component("fake_backend:FieldBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    write_rule_benchmarks(fakes)
+    _, documents = session(
+        [
+            ("verify", {"benchmark": str(fakes / "single.yaml"), "output": str(fakes / "a")}),
+            ("verify", {"benchmark": str(fakes / "temporal.yaml"), "output": str(fakes / "b")}),
+        ]
+    )
+    for document in documents:
+        Draft202012Validator(output_schema()).validate(document)
+    single, temporal = (d["result"]["rules"] for d in documents)
+    assert [r["status"] for r in single] == ["passed", "failed"]
+    assert [i["code"] for i in documents[0]["issues"]] == [
+        "verify.unsupported_result",
+        "verify.rule_failed",
+    ]
+    assert documents[1]["ok"] is True
+    assert temporal[0]["rates"] == pytest.approx([2])

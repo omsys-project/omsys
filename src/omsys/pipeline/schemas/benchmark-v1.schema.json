@@ -2,60 +2,376 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omsys-project.github.io/omsys/schemas/benchmark-v1.schema.json",
   "title": "OmsysBenchmark",
-  "description": "A verification benchmark (ADR 0010, ADR 0032, ADR 0062): a case file, the exact solution it is checked against, the values that refine it, and the pass/fail rules with their tolerances. Paths are relative to the benchmark file.",
+  "description": "A verification benchmark (ADR 0010, ADR 0032, ADR 0062, ADR 0071): a case file, the problem it poses, the reference it is checked against, the values that vary it, and the pass/fail rules with their tolerances. Paths are relative to the benchmark file.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["benchmark", "title", "source", "case", "exact", "refinement", "rules"],
+  "required": [
+    "benchmark",
+    "title",
+    "problem",
+    "source",
+    "case",
+    "rules"
+  ],
   "properties": {
-    "benchmark": { "const": "omsys-benchmark/v1" },
-    "title": { "type": "string", "minLength": 1 },
-    "description": { "type": "string" },
-    "source": {
-      "description": "Where the exact solution and the expected behaviour come from: a citation.",
+    "benchmark": {
+      "const": "omsys-benchmark/v1"
+    },
+    "title": {
       "type": "string",
       "minLength": 1
     },
-    "case": { "description": "The case file, relative to the benchmark file.", "type": "string", "minLength": 1 },
+    "description": {
+      "type": "string"
+    },
+    "problem": {
+      "description": "The problem in Markdown, with TeX math between $ signs: the governing equation, how the source and boundary values follow from the reference, and why each expected rate or tolerance holds.",
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "description": "Where the reference and the expected behaviour come from: a citation.",
+      "type": "string",
+      "minLength": 1
+    },
+    "case": {
+      "description": "The case file, relative to the benchmark file.",
+      "type": "string",
+      "minLength": 1
+    },
     "exact": {
-      "description": "Exact solution of each result field, as an omsys expression of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature).",
+      "description": "The analytical reference: the exact solution of each result field, closed-form or manufactured, as omsys expressions of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature). A field with several components takes a list, one expression per component as the result file holds them: 3 for vectors and 9 for tensors.",
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": { "type": "string", "minLength": 1 }
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "array",
+            "minItems": 3,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "experimental": {
+      "$ref": "#/$defs/experimental"
     },
     "refinement": {
-      "description": "Runs the case once per value, with the value set at `pointer` (a JSON Pointer into the case). Each value must give a finer mesh than the one before.",
+      "description": "Runs the case once per value, with the value set at `pointer` (a JSON Pointer into the case). Without it, the case runs once as written. The rate rules need each level finer than the one before: more cells for `convergence_rate`, a shorter step for `temporal_rate`.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["pointer", "values"],
+      "required": [
+        "pointer",
+        "values"
+      ],
       "properties": {
-        "pointer": { "type": "string", "pattern": "^(/([^~/]|~[01])*)+$" },
+        "pointer": {
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)+$"
+        },
         "values": {
           "type": "array",
           "minItems": 2,
-          "items": { "type": ["number", "string"] }
+          "items": {
+            "type": [
+              "number",
+              "string"
+            ]
+          }
         }
       }
     },
     "rules": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/convergence_rate" }
+      "items": {
+        "type": "object",
+        "required": [
+          "rule"
+        ],
+        "properties": {
+          "rule": {
+            "description": "The kind of rule.",
+            "enum": [
+              "convergence_rate",
+              "temporal_rate",
+              "max_error"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rule": {
+                  "const": "convergence_rate"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/convergence_rate"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "rule": {
+                  "const": "temporal_rate"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/temporal_rate"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "rule": {
+                  "const": "max_error"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/max_error"
+            }
+          }
+        ]
+      }
     }
   },
   "$defs": {
     "convergence_rate": {
-      "description": "The error in `norm` must fall at `expected` ± `tolerance` between every two consecutive levels (ADR 0032). The rate is measured against h = cells^(-1/dimension) of the meshes made.",
+      "description": "The error in `norm` must fall at `expected` \u00b1 `tolerance` between every two consecutive levels (ADR 0032). The rate is measured against h = cells^(-1/dimension) of the meshes made.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["rule", "field", "norm", "expected", "tolerance", "reason"],
+      "required": [
+        "rule",
+        "field",
+        "norm",
+        "expected",
+        "tolerance",
+        "reason"
+      ],
       "properties": {
-        "rule": { "const": "convergence_rate" },
-        "field": { "type": "string", "minLength": 1 },
-        "norm": { "description": "l2: the L2 norm over the domain.", "enum": ["l2"] },
-        "expected": { "type": "number", "exclusiveMinimum": 0 },
-        "tolerance": { "type": "number", "exclusiveMinimum": 0 },
-        "reason": { "description": "Why this rate is expected.", "type": "string", "minLength": 1 }
+        "rule": {
+          "const": "convergence_rate"
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "norm": {
+          "description": "l2: the L2 norm over the domain.",
+          "enum": [
+            "l2"
+          ]
+        },
+        "expected": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reason": {
+          "description": "Why this rate or tolerance holds.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "temporal_rate": {
+      "description": "The L2 error at the last step must fall at `expected` \u00b1 `tolerance` between every two consecutive levels, against each level's time step (`/solver/time/step` in its run record, in seconds).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "field",
+        "norm",
+        "expected",
+        "tolerance",
+        "reason"
+      ],
+      "properties": {
+        "rule": {
+          "const": "temporal_rate"
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "norm": {
+          "description": "l2: the L2 norm over the domain.",
+          "enum": [
+            "l2"
+          ]
+        },
+        "expected": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reason": {
+          "description": "Why this rate or tolerance holds.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "max_error": {
+      "description": "At every level, the error must be at most `tolerance`, in the field's SI unit (times m^(dimension/2) for the L2 norm).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "field",
+        "norm",
+        "tolerance",
+        "reason"
+      ],
+      "properties": {
+        "rule": {
+          "const": "max_error"
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "norm": {
+          "description": "nodal: the largest difference over the nodes and components. l2: the L2 norm over the domain, for scalar fields on linear simplices.",
+          "enum": [
+            "nodal",
+            "l2"
+          ]
+        },
+        "tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "time": {
+          "description": "The time of the step to measure, in seconds; the last step when left out.",
+          "type": "number",
+          "minimum": 0
+        },
+        "reason": {
+          "description": "Why this rate or tolerance holds.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "experimental": {
+      "description": "The experimental reference: measured data in a file next to the benchmark, with its source, where in the source it comes from, its uncertainty and its licence (ADR 0071).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data",
+        "source",
+        "location",
+        "uncertainty",
+        "licence"
+      ],
+      "properties": {
+        "data": {
+          "description": "The data file, relative to the benchmark file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "description": "The publication the data comes from.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "authors",
+            "title",
+            "publication",
+            "year"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "doi"
+              ]
+            },
+            {
+              "required": [
+                "url"
+              ]
+            }
+          ],
+          "properties": {
+            "authors": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "publication": {
+              "description": "The journal, book or report, with volume and pages.",
+              "type": "string",
+              "minLength": 1
+            },
+            "year": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 9999
+            },
+            "doi": {
+              "type": "string",
+              "pattern": "^10\\.[0-9]{4,9}/\\S+$"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https?://\\S+$"
+            }
+          }
+        },
+        "location": {
+          "description": "Where in the source the data is: a table or a figure.",
+          "type": "string",
+          "minLength": 1
+        },
+        "uncertainty": {
+          "description": "The measurement uncertainty, as the source states it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "licence": {
+          "description": "The data's licence, which must allow it to be redistributed in the repository.",
+          "type": "string",
+          "minLength": 1
+        }
       }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "exact"
+      ]
+    },
+    {
+      "required": [
+        "experimental"
+      ]
+    }
+  ]
 }

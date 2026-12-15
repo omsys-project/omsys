@@ -3,9 +3,10 @@
 Reads the VTKHDF result files backends write and integrates the error over the cells.
 It needs numpy and h5py, the ``verify`` extra; only this module imports them.
 
-The measure applies to the field **as written**: values at the mesh nodes of linear
-triangles or tetrahedra, interpolated linearly within each cell. Any other layout is
-refused with ``verify.unsupported_result`` rather than measured wrongly.
+Both measures apply to the field **as written**. The L2 norm reads values at the mesh
+nodes of linear triangles or tetrahedra, interpolated linearly within each cell; the
+nodal error reads the values at the nodes of any cells. Any other layout is refused
+with ``verify.unsupported_result`` rather than measured wrongly.
 """
 
 from __future__ import annotations
@@ -66,12 +67,13 @@ class Measurement:
     """The error of one result field against an exact solution."""
 
     error: float
-    """L2 norm of the difference, in the field's SI unit times m^(dimension/2)."""
+    """The L2 norm of the difference, in the field's SI unit times m^(dimension/2), or the
+    largest nodal difference, in the field's SI unit."""
     dimension: int
     cells: int
     nodes: int
     time: float
-    """Time of the measured step: the last one written."""
+    """Time of the measured step."""
 
 
 def modules() -> tuple[Any, Any]:
@@ -171,37 +173,71 @@ def _unsupported(path: Path, why: str) -> UnsupportedResult:
     )
 
 
-def l2_error(path: Path, field: str, exact: ExpressionNode) -> Measurement:
-    """Return the L2 norm of ``field`` minus ``exact`` at the last step of ``path``."""
+@dataclass
+class _Field:
+    """One step of a point field, read from a VTKHDF result file."""
+
+    points: Any
+    connectivity: Any
+    offsets: Any
+    types: Any
+    values: Any
+    """One row per point, one column per component."""
+    time: float
+
+
+def _read(path: Path, field: str, time: float | None) -> _Field:
+    """Read ``field`` at the step at ``time``, or at the last step when it is None."""
     np, h5py = modules()
     try:
         with h5py.File(path, "r") as file:
             root = file["VTKHDF"]
             if root.attrs.get("Type") not in (b"UnstructuredGrid", "UnstructuredGrid"):
                 raise _unsupported(path, "it is not an unstructured grid")
-            if len(root["NumberOfPoints"]) != 1 or int(root["Steps"]["NumberOfParts"][-1]) != 1:
-                raise _unsupported(path, "it is written in more than one piece")
             steps = root["Steps"]
-            if int(steps["PointOffsets"][-1]) != 0 or int(steps["CellOffsets"][-1]) != 0:
+            times = steps["Values"][:]
+            if time is None:
+                step = len(times) - 1
+            else:
+                close = np.flatnonzero(np.isclose(times, time, rtol=1e-9, atol=1e-12))
+                if len(close) == 0:
+                    written = ", ".join(f"{t:g}" for t in times)
+                    raise _unsupported(path, f"it has no step at t = {time:g} s (it has {written})")
+                step = int(close[0])
+            if len(root["NumberOfPoints"]) != 1 or int(steps["NumberOfParts"][step]) != 1:
+                raise _unsupported(path, "it is written in more than one piece")
+            if int(steps["PointOffsets"][step]) != 0 or int(steps["CellOffsets"][step]) != 0:
                 raise _unsupported(path, "its mesh changes between steps")
             if field not in root["PointData"]:
                 raise _unsupported(path, f"it has no point field named {field!r}")
             points = root["Points"][:]
-            connectivity = root["Connectivity"][:]
-            offsets = root["Offsets"][:]
-            types = root["Types"][:]
-            time = float(root["Steps"]["Values"][-1])
-            start = int(root["Steps"]["PointDataOffsets"][field][-1])
-            data = root["PointData"][field]
-            values = data[start : start + points.shape[0]]
+            start = int(steps["PointDataOffsets"][field][step])
+            values = root["PointData"][field][start : start + points.shape[0]]
+            read = _Field(
+                points=points,
+                connectivity=root["Connectivity"][:],
+                offsets=root["Offsets"][:],
+                types=root["Types"][:],
+                values=values.reshape(points.shape[0], -1),
+                time=float(times[step]),
+            )
     except OSError as err:
         raise _unsupported(path, f"it is not a readable HDF5 file ({err})") from err
     except KeyError as err:
         raise _unsupported(path, f"it lacks the VTKHDF entry {err}") from err
-    if values.ndim > 1:
-        if values.shape[1] != 1:
-            raise _unsupported(path, f"{field!r} is not a scalar field")
-        values = values[:, 0]
+    return read
+
+
+def l2_error(
+    path: Path, field: str, exact: ExpressionNode, time: float | None = None
+) -> Measurement:
+    """Return the L2 norm of ``field`` minus ``exact`` at the step at ``time`` (the last)."""
+    np, _ = modules()
+    read = _read(path, field, time)
+    points, types, offsets = read.points, read.types, read.offsets
+    if read.values.shape[1] != 1:
+        raise _unsupported(path, f"{field!r} is not a scalar field")
+    values = read.values[:, 0]
     kinds = {LINEAR_SIMPLICES.get(int(k)) for k in np.unique(types)}
     if len(kinds) != 1 or None in kinds:
         names = ", ".join(str(int(k)) for k in np.unique(types))
@@ -211,19 +247,45 @@ def l2_error(path: Path, field: str, exact: ExpressionNode) -> Measurement:
         raise _unsupported(path, "its cells do not all have the nodes of a linear simplex")
     if dimension == 2 and np.ptp(points[:, 2]) != 0:
         raise _unsupported(path, "its triangles do not lie in the plane z = 0")
-    cells = connectivity.reshape(-1, per_cell)
+    cells = read.connectivity.reshape(-1, per_cell)
     bary, weights = quadrature(dimension)
     corners = points[cells]  # cells x nodes x 3
     jacobian = corners[:, 1:, :dimension] - corners[:, :1, :dimension]
     volume = np.abs(np.linalg.det(jacobian))  # 1/dimension! of it is the cell's measure
     at = np.einsum("qn,cnk->cqk", bary, corners)  # quadrature points, cells x q x 3
     approximate = np.einsum("qn,cn->cq", bary, values[cells])
-    reference = evaluate_array(exact, at.reshape(-1, 3), time).reshape(approximate.shape)
+    reference = evaluate_array(exact, at.reshape(-1, 3), read.time).reshape(approximate.shape)
     squared = float(np.sum(volume * ((approximate - reference) ** 2 @ weights)))
     return Measurement(
         error=math.sqrt(max(squared, 0.0)),  # some weights are negative: no -1e-28
         dimension=dimension,
         cells=cells.shape[0],
         nodes=points.shape[0],
-        time=time,
+        time=read.time,
+    )
+
+
+def nodal_error(
+    path: Path, field: str, exact: list[ExpressionNode], time: float | None = None
+) -> Measurement:
+    """Return the largest difference of ``field`` from ``exact`` over nodes and components.
+
+    ``exact`` has one expression per component the file holds. Any cells are read, of
+    any order: the exact solution is only evaluated at the nodes.
+    """
+    np, _ = modules()
+    read = _read(path, field, time)
+    if read.values.shape[1] != len(exact):
+        raise _unsupported(
+            path,
+            f"{field!r} has {read.values.shape[1]} components and the exact solution {len(exact)}",
+        )
+    reference = np.stack([evaluate_array(e, read.points, read.time) for e in exact], axis=1)
+    flat = np.ptp(read.points[:, 2]) == 0
+    return Measurement(
+        error=float(np.max(np.abs(read.values - reference))),
+        dimension=2 if flat else 3,
+        cells=len(read.offsets) - 1,
+        nodes=read.points.shape[0],
+        time=read.time,
     )

@@ -1,6 +1,6 @@
 # Verification benchmarks
 
-A benchmark checks a backend against an exact solution. `omsys verify` runs its case at several refinement levels, measures each result and reports every rule as passed or failed ([ADR 0062](../adr/0062-verification-harness.md)).
+A benchmark checks a backend against a reference. `omsys verify` runs its case once, or at several refinement levels, measures each result and reports every rule as passed or failed ([ADR 0062](../adr/0062-verification-harness.md), [ADR 0071](../adr/0071-benchmarks-for-every-end-to-end-check.md)).
 
 ```bash
 omsys verify benchmarks/heat_transfer/manufactured_square.yaml --backend fenicsx
@@ -24,6 +24,9 @@ A benchmark file follows the schema `omsys-benchmark/v1`, which `omsys schema be
 ```yaml
 benchmark: omsys-benchmark/v1
 title: Steady heat conduction on the unit square, manufactured solution
+problem: |
+  Steady heat conduction with unit conductivity on the unit square ... (Markdown, with
+  TeX math between $ signs)
 source: >-
   P. J. Roache, "Code verification by the method of manufactured solutions",
   J. Fluids Eng. 124(1), 4-10, 2002.
@@ -42,30 +45,47 @@ rules:
     reason: linear Lagrange elements converge at second order in the L2 norm
 ```
 
+- **`problem`:** the problem in Markdown, with TeX math between `$` signs: the governing equation, how the source and boundary values follow from the reference, and why each expected rate or tolerance holds.
 - **`case`:** the case file, relative to the benchmark file. Relative paths inside the case resolve against the case's own folder, as in an ordinary run.
-- **`exact`:** the exact solution of each result field, as an [expression](expressions.md) of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature). It is compared with the last time step written, at that step's time.
-- **`refinement`:** the JSON pointer of a value the case sets, and the values to run it with, one run each. Each value must give a mesh with more cells than the one before.
+- **A reference, exactly one of:**
+    - **`exact`:** the exact solution of each result field, closed-form or manufactured, as an [expression](expressions.md) of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature). A field with several components takes a list, one expression per component as the result file holds them: 3 for a vector and 9 for a tensor, in 2D as in 3D. It is evaluated at the time of the step measured.
+    - **`experimental`:** measured data in a file next to the benchmark (`data`), with its `source` (`authors`, `title`, `publication`, `year`, and a `doi` or a `url`), its `location` in the source (a table or a figure), its `uncertainty` and its `licence`, which must allow the data to be redistributed in the repository. The schema refuses an experimental reference without them. The rule comparing results with data at measured points does not exist yet, so an experimental benchmark can be checked but not verified.
+- **`refinement`, optional:** the JSON pointer of a value the case sets, and the values to run it with, one run each. Without it, the case runs once as written.
 - **`rules`:** each with its tolerance and the reason for it. Changing a tolerance needs review ([ADR 0032](../adr/0032-benchmark-tolerances.md)).
-- **`source`:** where the solution and the expected behaviour come from.
+- **`source`:** where the reference and the expected behaviour come from.
 
 ## Rules
 
-`convergence_rate` takes the L2 norm of the difference between the result and the exact solution over the domain, at each level. Between each two consecutive levels, the rate is
+| Rule | Passes when |
+|---|---|
+| `convergence_rate` | The L2 error falls at `expected` ± `tolerance` between every two consecutive levels, against the mesh |
+| `temporal_rate` | The L2 error at the last step falls at `expected` ± `tolerance` between every two consecutive levels, against the time step |
+| `max_error` | At every level, the error is at most `tolerance`, in the field's SI unit |
+
+The rate between two consecutive levels is
 
 ```text
-rate = log(e1 / e2) / log(h1 / h2),  with h = cells^(-1/dimension)
+rate = log(e1 / e2) / log(h1 / h2)
 ```
 
-where the cells are those of the mesh made, not the value set at the pointer. Every rate must lie within `expected` ± `tolerance`.
+- **`convergence_rate`:** h = cells^(−1/dimension), with the cells of the mesh made, not the value set at the pointer. Each level must have more cells than the one before.
+- **`temporal_rate`:** h is the level's time step, the SI value its run record shows for `/solver/time/step`. Each level must have a shorter step than the one before.
 
-The error is measured on the result as written: values at the nodes of linear triangles or tetrahedra, interpolated linearly in each cell. Other results are refused with `verify.unsupported_result`.
+`max_error` takes a `norm`, and an optional `time` in seconds, the time of the step to measure; without it, the last step:
+
+- **`nodal`:** the largest difference over all nodes and components. It reads cells of any order.
+- **`l2`:** the L2 norm, in the field's unit times m^(dimension/2).
+
+To check that several rank counts give the right answer, refine over `/resources/ranks` and give a `max_error` rule: every rank count must meet it.
+
+The L2 norm is the integral of the squared difference over the domain, on the result as written: values at the nodes of linear triangles or tetrahedra, interpolated linearly in each cell, for a field with one component. Other results are refused with `verify.unsupported_result`, as is a file without a step at the `time` asked for.
 
 ## Results
 
 `omsys verify --json` returns, under `result`:
 
 - **`status`:** `passed` when every rule passed and no error was found, otherwise `failed`, with exit code 1.
-- **`levels`:** each level's value, run directory, run status, dimension, cells and nodes.
-- **`rules`:** each rule's status, the error at every level (null where it could not be measured) and the rate between each two levels.
+- **`levels`:** each level's value (null when the benchmark runs once), run directory, run status, dimension, cells and nodes.
+- **`rules`:** each rule's status and the error at every level (null where it could not be measured). The rate rules add the rate between each two levels; `max_error` adds the `time` it measured at (null for the last step).
 
 A rule that cannot be evaluated fails: a level whose run failed (`verify.level_failed`), levels that do not refine (`verify.not_refined`) or a result that cannot be measured (`verify.unsupported_result`) each fail the benchmark, with a `verify.rule_failed` issue for every rule they affect. See [error codes](errors.md).

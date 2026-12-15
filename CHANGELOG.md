@@ -52,6 +52,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - When a backend's capability manifest refuses a case, `omsys check --backend`, `omsys run` and their MCP tools add `backend.cannot_run`, whose `alternatives` list the installed backends that can run it (ADR 0068).
 - The FEniCSx backend solves `linear_elasticity`: static, in plane stress, plane strain or 3D, with displacement, traction and pressure conditions and a body force; it writes the displacement, the stress (projected to the mesh nodes) and the von Mises stress to VTKHDF, refuses a case left free to slide along an axis with `backend.not_well_posed`, and uses GAMG with the rigid-body modes for an iterative solve; verified against exact solutions (ADR 0069).
 - MFEM backend through PyMFEM 4.10, in its own `mfem` environment on Linux x86_64 and macOS arm64: steady heat conduction and static linear elasticity on one process, discretised and written as the FEniCSx backend does; a direct solve through SciPy's SuperLU or conjugate gradients with Jacobi or ILU; a transient or multi-rank case is refused and names FEniCSx; verified against the same exact and manufactured solutions (ADR 0070).
+- Verification benchmarks take two new rules, `temporal_rate` (the error against the time step) and `max_error` (nodal or L2, at a chosen time), may run their case once, without refinement levels, and give a list of expressions for a field with several components. A benchmark may cite measured data, with its source, uncertainty and licence, as its reference (ADR 0071).
 
 ### Changed
 
@@ -59,3 +60,4 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - FEniCSx result files name their array in VTK's `Vectors` attribute by the field's name, not dolfinx's `u`.
 - `heat_transfer` cases whose `conductivity`, `density` or `specific_heat` is zero or negative are refused with `material.out_of_range` (ADR 0066).
 - In the SI form of a case, expressions keep only their formula; their conversion to SI is recorded beside the case instead of as `si_scale`/`si_offset` keys (ADR 0051).
+- Benchmark files need a `problem` statement. In `omsys verify` results, a level's `value` is null when the benchmark runs once, and each rule's keys depend on its kind.

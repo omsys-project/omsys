@@ -3,6 +3,18 @@ title: Steady heat conduction on the unit square, manufactured solution
 description: >-
   Linear elements on three Gmsh meshes, each with element size halved. The L2 error of
   the temperature must fall as h^2.
+problem: |
+  Steady heat conduction with unit conductivity on the unit square $\Omega = (0, 1)^2$:
+
+  $$-\nabla \cdot (k \nabla T) = Q \quad \text{in } \Omega, \qquad T = g \quad \text{on } \partial\Omega, \qquad k = 1\ \mathrm{W/(m\,K)}.$$
+
+  The manufactured solution is $T = 1 + \sin(\pi x)\cos(\pi y)$ K. Substituting it
+  gives the source $Q = -\Delta T = 2\pi^2 \sin(\pi x)\cos(\pi y)$ W/m³, and its
+  values on the four sides give $g$.
+
+  For linear Lagrange elements on shape-regular meshes and a smooth solution, the L2
+  error is $O(h^2)$. On three unstructured Gmsh meshes, each with half the element size
+  of the one before, the measured rates must lie within 0.1 of 2.
 source: >-
   Method of manufactured solutions: P. J. Roache, "Code verification by the method of
   manufactured solutions", J. Fluids Eng. 124(1), 4-10, 2002. L2 error of linear

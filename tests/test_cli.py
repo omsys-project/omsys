@@ -376,6 +376,7 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
 BENCHMARK = """\
 benchmark: omsys-benchmark/v1
 title: fake
+problem: a test
 source: a test
 case: case.yaml
 exact: {temperature: "293.15"}
@@ -384,6 +385,77 @@ rules:
   - {rule: convergence_rate, field: temperature, norm: l2, expected: 2, tolerance: 0.1,
      reason: a test}
 """
+
+
+# Benchmarks of the other rules, measured on fixture values (fake_backend.FieldBackend).
+SINGLE_RUN = """\
+benchmark: omsys-benchmark/v1
+title: single run
+problem: a test
+source: a test
+case: case.yaml
+exact: {temperature: "1 + x"}
+rules:
+  - {rule: max_error, field: temperature, norm: nodal, tolerance: 1e-12, reason: a test}
+  - {rule: max_error, field: temperature, norm: l2, tolerance: 1e-12, time: 5,
+     reason: a step the file does not have}
+"""
+TEMPORAL = """\
+benchmark: omsys-benchmark/v1
+title: time steps
+problem: a test
+source: a test
+case: transient.yaml
+exact: {temperature: "1 + x"}
+refinement: {pointer: /solver/time/step, values: [0.2 s, 0.1 s]}
+rules:
+  - {rule: temporal_rate, field: temperature, norm: l2, expected: 2, tolerance: 1e-9,
+     reason: a test}
+"""
+TRANSIENT = (
+    CASE.replace(
+        "{conductivity: 45 W/(m*K)}", "{conductivity: 45, density: 1, specific_heat: 1}"
+    ).replace("material: steel\n", "material: steel\n    initial_temperature: 1 K\n")
+    + "solver: {time: {end: 1 s, step: 0.1 s, scheme: bdf2}}\n"
+)
+
+
+def write_rule_benchmarks(directory: Path) -> None:
+    """Write SINGLE_RUN and TEMPORAL, with their cases, into ``directory``."""
+    (directory / "single.yaml").write_text(SINGLE_RUN, encoding="utf-8")
+    (directory / "temporal.yaml").write_text(TEMPORAL, encoding="utf-8")
+    (directory / "transient.yaml").write_text(TRANSIENT, encoding="utf-8")
+
+
+def test_verify_reports_every_kind_of_rule(
+    fakes: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed = {"field": Component("fake_backend:FieldBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    write_rule_benchmarks(fakes)
+    code, document = call(capsys, "verify", "single.yaml")
+    assert code == 1
+    rules = document["result"]["rules"]
+    assert [(r["rule"], r["norm"], r["status"], r["time"]) for r in rules] == [
+        ("max_error", "nodal", "passed", None),
+        ("max_error", "l2", "failed", 5),
+    ]
+    assert rules[0]["errors"] == [0.0] and rules[1]["errors"] == [None]
+    assert codes(document) == ["verify.unsupported_result", "verify.rule_failed"]
+    assert [level["value"] for level in document["result"]["levels"]] == [None]
+
+    code, document = call(capsys, "verify", "temporal.yaml")
+    assert code == 0, document["issues"]
+    (rule,) = document["result"]["rules"]
+    assert rule["rule"] == "temporal_rate" and rule["rates"] == pytest.approx([2])
+
+    assert main(["verify", "single.yaml", "-o", "runs/text"]) == 1
+    out = capsys.readouterr().out
+    assert "level-1: succeeded, 2 cells\n" in out
+    assert "passed: temperature nodal error ≤ 1e-12: 0" in out
+    assert "failed: temperature l2 error at t = 5 s ≤ 1e-12: -" in out
+    assert main(["verify", "temporal.yaml", "-o", "runs/text-2"]) == 0
+    assert "passed: temperature l2 in time 2 ± 1e-09: 2.000" in capsys.readouterr().out
 
 
 def test_check_resolves_parameters(capsys: pytest.CaptureFixture[str]) -> None:

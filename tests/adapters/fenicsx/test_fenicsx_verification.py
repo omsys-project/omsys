@@ -64,7 +64,7 @@ def test_a_wrong_expected_rate_fails(tmp_path: Path) -> None:
     assert done.result is not None and done.result["status"] == "failed"
     (rule,) = done.result["rules"]
     assert rule["status"] == "failed" and len(rule["rates"]) == 1
-    assert "must converge at rate 3 ± 0.1; measured" in done.issues[-1].message
+    assert "must converge at rate 3 ± 0.1 with the mesh size; measured" in done.issues[-1].message
 
 
 def test_identical_levels_do_not_refine(tmp_path: Path) -> None:

@@ -31,7 +31,7 @@ omsys run case.yaml --backend fenicsx --wall-time "10 min"
 
 `--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify`, it bounds the run of each refinement level.
 
-`omsys verify` runs a [verification benchmark](verification.md) once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.
+`omsys verify` runs a [verification benchmark](verification.md) once, or once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.
 
 `check` never meshes or solves. It reads the case's [material files](materials.md) from beside the case file. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 

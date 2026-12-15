@@ -734,10 +734,11 @@
             ],
             "properties": {
               "value": {
-                "description": "The value set at the refinement pointer.",
+                "description": "The value set at the refinement pointer; null when the benchmark has no refinement and runs once.",
                 "type": [
                   "number",
-                  "string"
+                  "string",
+                  "null"
                 ]
               },
               "directory": {
@@ -784,60 +785,120 @@
         "rules": {
           "type": "array",
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "rule",
-              "field",
-              "norm",
-              "expected",
-              "tolerance",
-              "status",
-              "errors",
-              "rates"
-            ],
-            "properties": {
-              "rule": {
-                "const": "convergence_rate"
-              },
-              "field": {
-                "type": "string"
-              },
-              "norm": {
-                "enum": [
-                  "l2"
-                ]
-              },
-              "expected": {
-                "type": "number"
-              },
-              "tolerance": {
-                "type": "number"
-              },
-              "status": {
-                "enum": [
-                  "passed",
-                  "failed"
-                ]
-              },
-              "errors": {
-                "description": "The error at each level, in the field's SI unit times m^(dimension/2); null where it could not be measured.",
-                "type": "array",
-                "items": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rule",
+                  "field",
+                  "norm",
+                  "expected",
+                  "tolerance",
+                  "status",
+                  "errors",
+                  "rates"
+                ],
+                "properties": {
+                  "rule": {
+                    "enum": [
+                      "convergence_rate",
+                      "temporal_rate"
+                    ]
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "norm": {
+                    "enum": [
+                      "l2"
+                    ]
+                  },
+                  "expected": {
+                    "type": "number"
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed"
+                    ]
+                  },
+                  "errors": {
+                    "description": "The L2 error at each level, in the field's SI unit times m^(dimension/2); null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "rates": {
+                    "description": "The rate between each two consecutive levels, against h = cells^(-1/dimension) or the time step; empty when they could not all be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
                 }
               },
-              "rates": {
-                "description": "The rate between each two consecutive levels; empty when they could not all be measured.",
-                "type": "array",
-                "items": {
-                  "type": "number"
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rule",
+                  "field",
+                  "norm",
+                  "tolerance",
+                  "time",
+                  "status",
+                  "errors"
+                ],
+                "properties": {
+                  "rule": {
+                    "const": "max_error"
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "norm": {
+                    "enum": [
+                      "nodal",
+                      "l2"
+                    ]
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  },
+                  "time": {
+                    "description": "The time of the measured step, in seconds; null for the last step.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed"
+                    ]
+                  },
+                  "errors": {
+                    "description": "The error at each level: the largest nodal difference in the field's SI unit, or the L2 norm in that unit times m^(dimension/2); null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
                 }
               }
-            }
+            ]
           }
         }
       }
