@@ -1,7 +1,8 @@
 """The verification harness on FEniCSx: the shipped benchmarks pass, wrong ones fail (ADR 0062).
 
-Locally skipped when the ``gmsh``, ``fenicsx`` or ``vtk`` environment is not
-installed; in CI they must run.
+Locally skipped when the ``gmsh`` or ``fenicsx`` environment is not installed; in CI
+they must run. Every engine passing the shipped benchmark is tested in
+``tests/adapters/test_engines.py``.
 """
 
 import json
@@ -11,9 +12,7 @@ from typing import Any
 
 import pytest
 import yaml
-from engines import ENGINES, require
-from jsonschema import Draft202012Validator
-from test_fenicsx_run import FENICSX, GMSH, ROOT, run
+from engines import ENGINES, GMSH, ROOT, require, run_on
 
 from omsys.adapters.fenicsx import FENICSX_BACKEND
 from omsys.adapters.gmsh import GMSH_MESHER
@@ -21,6 +20,12 @@ from omsys.model.expressions import parse_expression
 from omsys.pipeline.internal.fields import l2_error
 from omsys.pipeline.internal.run import Component
 from omsys.pipeline.internal.verification import VerificationResult, verify_benchmark
+
+
+@pytest.fixture(autouse=True)
+def _environments() -> None:
+    require("fenicsx", "gmsh")
+
 
 SQUARE = ROOT / "benchmarks" / "heat_transfer" / "manufactured_square.yaml"
 
@@ -36,43 +41,8 @@ def verify(tmp_path: Path, **changes: Any) -> VerificationResult:
         path,
         tmp_path / "runs",
         mesher=Component(GMSH_MESHER, GMSH),
-        backend=Component(FENICSX_BACKEND, FENICSX),
+        backend=Component(FENICSX_BACKEND, ENGINES["fenicsx"][1]),
     )
-
-
-@pytest.mark.parametrize("engine", sorted(ENGINES))
-def test_shipped_benchmark_passes_through_the_cli(
-    engine: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    from omsys.cli import main
-    from omsys.cli.commands import output_schema
-
-    require(engine)  # every engine passes the shipped benchmark (ADR 0010)
-
-    monkeypatch.setenv("OMSYS_CONFIG", str(tmp_path / "no-config.toml"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    output = str(tmp_path / "runs")
-    code = main(["verify", str(SQUARE), "--backend", engine, "-o", output, "--json"])
-    document = json.loads(capsys.readouterr().out)
-    Draft202012Validator(output_schema()).validate(document)
-    assert code == 0 and document["ok"] is True
-    assert document["issues"] == []
-    result = document["result"]
-    assert result["status"] == "passed"
-    assert [level["status"] for level in result["levels"]] == ["succeeded"] * 3
-    cells = [level["cells"] for level in result["levels"]]
-    assert cells == sorted(cells)
-    (rule,) = result["rules"]
-    assert rule["status"] == "passed"
-    assert len(rule["rates"]) == 2
-    assert all(abs(rate - 2) <= 0.1 for rate in rule["rates"]), rule
-    errors = rule["errors"]
-    for i, rate in enumerate(rule["rates"]):  # the reported rate follows from the errors
-        h = math.log(cells[i + 1] / cells[i]) / 2
-        assert rate == pytest.approx(math.log(errors[i] / errors[i + 1]) / h)
 
 
 COARSE = {"pointer": "/mesh/size", "values": [0.125, 0.0625]}
@@ -123,7 +93,7 @@ physics:
 
 def test_a_tetrahedral_result_is_measured(tmp_path: Path) -> None:
     # T = 300 + 10 x solves this case, and linear elements hold it exactly.
-    done = run(tmp_path, CUBE)
+    done = run_on("fenicsx", tmp_path, CUBE)
     assert done.ok, done.issues
     file = done.directory / done.record["results"][0]["file"]
     measured = l2_error(file, "temperature", parse_expression("300 + 10*x"))
@@ -141,7 +111,9 @@ def test_two_ranks_measure_the_same_error(tmp_path: Path) -> None:
     exact = parse_expression("1 + sin(pi*x)*cos(pi*y)")
     errors = []
     for ranks in (1, 2):
-        done = run(tmp_path, text + f"resources: {{ranks: {ranks}}}\n", name=f"ranks-{ranks}")
+        done = run_on(
+            "fenicsx", tmp_path, text + f"resources: {{ranks: {ranks}}}\n", f"ranks-{ranks}"
+        )
         assert done.ok, done.issues
         messages = [m["text"] for m in done.record["diagnostics"]["messages"]]
         assert f"ran on {ranks} MPI ranks" in messages, messages

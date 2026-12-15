@@ -6,6 +6,7 @@ needs an environment which is not installed is skipped locally; in CI it fails.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import subprocess
@@ -14,6 +15,7 @@ from typing import Any
 
 import h5py
 import pytest
+from jsonschema import Draft202012Validator
 
 from omsys.adapters.fenicsx import (
     FENICSX_BACKEND,
@@ -26,6 +28,7 @@ from omsys.model.case_text import parse_case_text
 from omsys.model.expressions import evaluate, parse_expression
 from omsys.model.validation import validate_case
 from omsys.pipeline.interfaces import Backend, Mesh, SICase
+from omsys.pipeline.internal.run import Component, RunResult, run_case, run_record_schema
 from omsys.pipeline.internal.runner import (
     Environment,
     RemoteBackend,
@@ -50,7 +53,9 @@ ENGINES = {
     "mfem": (MFEM_BACKEND, Environment("mfem", python=tuple(mfem_environment_python()))),
 }
 """Each engine's backend factory and environment."""
-MODULES = {"fenicsx": "dolfinx", "mfem": "mfem", "gmsh": "gmsh"}
+VTK = Environment("vtk", python=(str(ROOT / ".pixi" / "envs" / "vtk" / "bin" / "python"), "-I"))
+"""VTK alone, to open result files with the reader ParaView uses (ADR 0058)."""
+MODULES = {"fenicsx": "dolfinx", "mfem": "mfem", "gmsh": "gmsh", "vtk": "vtkmodules"}
 
 
 def _import_error(environment: Environment, module: str) -> str | None:
@@ -72,7 +77,7 @@ def require(*names: str) -> None:
     """Skip the test unless the named environments are installed; in CI, fail instead."""
     for name in names:
         if name not in _CHECKED:
-            environment = GMSH if name == "gmsh" else ENGINES[name][1]
+            environment = {"gmsh": GMSH, "vtk": VTK}.get(name) or ENGINES[name][1]
             _CHECKED[name] = _import_error(environment, MODULES[name])
     missing = [error for name in names if (error := _CHECKED[name]) is not None]
     if not missing:
@@ -244,3 +249,31 @@ def uniaxial(strain_x: float, strain_y: float, strain_z: float = 0.0) -> Any:
 
 VON_MISES_PLANE_STRAIN = S * math.sqrt(1 - NU + NU**2)
 """The von Mises stress of uniaxial tension S in plane strain, where sigma_zz = nu S."""
+
+
+def run_on(engine: str, tmp_path: Path, text: str, name: str = "run") -> RunResult:
+    """Run case text as ``omsys run`` does, on the engine; check its record and report."""
+    require(engine, "gmsh")
+    case = tmp_path / "case.yaml"
+    case.write_text(text, encoding="utf-8")
+    factory, environment = ENGINES[engine]
+    result = run_case(
+        case,
+        tmp_path / name,
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=Component(factory, environment),
+    )
+    record = json.loads((result.directory / "run.json").read_text("utf-8"))
+    Draft202012Validator(run_record_schema()).validate(record)
+    assert (result.directory / "report.md").is_file()
+    assert (result.directory / "report.html").is_file()
+    return result
+
+
+def open_with_vtk(path: Path) -> dict[str, Any]:
+    """Return what VTK's VTKHDF reader sees in a result file (``read_with_vtk.py``)."""
+    require("vtk")
+    command = [*VTK.python, str(HERE / "read_with_vtk.py"), str(path)]
+    out = subprocess.run(command, capture_output=True, check=True, text=True).stdout
+    data: dict[str, Any] = json.loads(out)
+    return data

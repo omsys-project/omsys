@@ -42,6 +42,10 @@ h5py = "*"  # names the field in the result file it writes
 [feature.mfem]
 platforms = ["linux-64", "osx-arm64"]
 
+# PyMFEM's macOS wheel is built for macOS 14; below that pixi would build it from source.
+[feature.mfem.system-requirements]
+macos = "14.0"
+
 [feature.mfem.dependencies]
 python = "3.12.*"
 numpy = ">=2"

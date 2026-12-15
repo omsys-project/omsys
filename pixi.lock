@@ -17,6 +17,12 @@ platforms:
   - __unix=0
   - __osx=13.0
   - __archspec=0=m1
+- name: osx-arm64-macos-14-0
+  subdir: osx-arm64
+  virtual-packages:
+  - __osx=14.0
+  - __unix=0
+  - __archspec=0=m1
 environments:
   default:
     channels:
@@ -2431,7 +2437,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/43/23/0813ab091f60403c33cb741392ae77db13324587748df6f52167bf3a2404/numba-0.68.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/4c/72/22b6449e15bec4cc86c62b659e6c625ab777d01e87aaec717ecef440f87a/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/e5/03/46da25e27215f3084a29c1acbd8103dbb53854762628afb1fe8a7e69a4e2/mfem-4.10.0.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
-      osx-arm64:
+      osx-arm64-macos-14-0:
       - conda: https://conda.anaconda.org/conda-forge/noarch/annotated-types-0.8.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/attrs-26.1.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda
@@ -2500,9 +2506,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/yaml-0.2.7-h4c53d1a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
       - pypi: ./
+      - pypi: https://files.pythonhosted.org/packages/04/c8/48c1f95df35eb4d90e44b9c80176f33af59f57e47c6d2f9e0ed21f195ddd/mfem-4.10.0.3-cp312-cp312-macosx_14_0_arm64.whl
       - pypi: https://files.pythonhosted.org/packages/d4/a7/2e54558d08bb64c8718ad398314605b6c73d154a593cf2bbf1360047fa4e/numba-0.68.1-cp312-cp312-macosx_12_0_arm64.whl
       - pypi: https://files.pythonhosted.org/packages/d9/1f/2576416b3e9b73f77b8331b7f2e41ce5ae7bbff0489eb16d98099a71693c/llvmlite-0.50.0-cp312-cp312-macosx_12_0_arm64.whl
-      - pypi: https://files.pythonhosted.org/packages/fc/53/534cd8ee426dea076f26733ba0397093990ffd7d1151f1eda5e28fa05440/mfem-4.10.0.3.tar.gz
   vtk:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -26636,6 +26642,17 @@ packages:
   - numpy>=2 ; extra == 'verify'
   - h5py>=3 ; extra == 'verify'
   requires_python: '>=3.11'
+- pypi: https://files.pythonhosted.org/packages/04/c8/48c1f95df35eb4d90e44b9c80176f33af59f57e47c6d2f9e0ed21f195ddd/mfem-4.10.0.3-cp312-cp312-macosx_14_0_arm64.whl
+  name: mfem
+  version: 4.10.0.3
+  sha256: 21932f792cbaed2a691a908e06eaadd5b173c389a958acdf01313e26a6b29e29
+  requires_dist:
+  - numpy>=2.4.1
+  - numba
+  - scipy
+  - mpi4py ; extra == 'mpi'
+  - mfem-mpich==4.10.0.3 ; extra == 'mpich'
+  requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/43/23/0813ab091f60403c33cb741392ae77db13324587748df6f52167bf3a2404/numba-0.68.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
   name: numba
   version: 0.68.1
@@ -26666,17 +26683,6 @@ packages:
   name: mfem
   version: 4.10.0.3
   sha256: ca92b25c27ae499656378dd1a61d99f92c67c7e2e8923b3ce978fddfd7bd17e2
-  requires_dist:
-  - numpy>=2.4.1
-  - numba
-  - scipy
-  - mpi4py ; extra == 'mpi'
-  - mfem-mpich==4.10.0.3 ; extra == 'mpich'
-  requires_python: '>=3.11'
-- pypi: https://files.pythonhosted.org/packages/fc/53/534cd8ee426dea076f26733ba0397093990ffd7d1151f1eda5e28fa05440/mfem-4.10.0.3.tar.gz
-  name: mfem
-  version: 4.10.0.3
-  sha256: ac7282a02b611a02e7140224ccd39a737e426393f816be9969cce7de53f3fbfa
   requires_dist:
   - numpy>=2.4.1
   - numba

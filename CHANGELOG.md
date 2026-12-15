@@ -55,7 +55,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
-- A source checkout now has two backends, so `omsys run` and `omsys verify` need `--backend`; without it they stop with `cli.backend_required`.
+- omsys now registers two backends, so `omsys run` and `omsys verify` need `--backend`, even where only one is installed; without it they stop with `cli.backend_required`.
 - FEniCSx result files name their array in VTK's `Vectors` attribute by the field's name, not dolfinx's `u`.
 - `heat_transfer` cases whose `conductivity`, `density` or `specific_heat` is zero or negative are refused with `material.out_of_range` (ADR 0066).
 - In the SI form of a case, expressions keep only their formula; their conversion to SI is recorded beside the case instead of as `si_scale`/`si_offset` keys (ADR 0051).

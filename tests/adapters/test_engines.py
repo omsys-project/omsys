@@ -5,6 +5,8 @@ isolated runner, then checked against the exact solution at the nodes of the res
 files as read back from disk. The same mesh gives both engines the same nodes.
 """
 
+import json
+import math
 import subprocess
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from engines import (
     NU,
     PULL,
     ROLLERS,
+    ROOT,
     VALID,
     VON_MISES_PLANE_STRAIN,
     E,
@@ -29,12 +32,18 @@ from engines import (
     field_error,
     mesh_of,
     nodal_error,
+    open_with_vtk,
+    require,
+    run_on,
     solve,
     square,
     uniaxial,
 )
+from jsonschema import Draft202012Validator
 
 from omsys.pipeline.interfaces import Resources
+
+SQUARE = ROOT / "benchmarks" / "heat_transfer" / "manufactured_square.yaml"
 
 pytestmark = pytest.mark.parametrize("engine", sorted(ENGINES))
 
@@ -256,3 +265,59 @@ def test_cube_from_a_file_free_along_z_is_refused_once_meshed(engine: str, tmp_p
         ("backend.not_well_posed", "/physics/body/boundary_conditions", "z")
     ]
     assert run.results is None
+
+
+# --- whole runs ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["elastic_plate.yaml", "elastic_cube.yaml"])
+def test_elasticity_results_open_with_vtk(engine: str, name: str, tmp_path: Path) -> None:
+    result = run_on(engine, tmp_path, (VALID / name).read_text("utf-8"))
+    assert result.ok, result.issues
+    record = result.record
+    seen = {}
+    for file in record["results"]:
+        (field,) = file["fields"]
+        (step,) = open_with_vtk(result.directory / file["file"])["steps"]
+        assert step["arrays"] == [field["name"]]
+        assert step["points"] == record["mesh"]["nodes"]
+        seen[field["name"]] = (step["components"][0], field["unit"])
+    # Vectors have three components and the stress nine, in 2D as in 3D (ADR 0066).
+    assert seen == {"displacement": (3, "m"), "stress": (9, "Pa"), "von_mises_stress": (1, "Pa")}
+    if engine == "mfem":
+        settings = record["backend"]["settings"]["linear_solver"]
+        assert settings["implementation"] == "SciPy's SuperLU on the matrix MFEM assembles"
+
+
+def test_shipped_benchmark_passes_through_the_cli(
+    engine: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from omsys.cli import main
+    from omsys.cli.commands import output_schema
+
+    require(engine, "gmsh")  # every engine passes the shipped benchmark (ADR 0010)
+
+    monkeypatch.setenv("OMSYS_CONFIG", str(tmp_path / "no-config.toml"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    output = str(tmp_path / "runs")
+    code = main(["verify", str(SQUARE), "--backend", engine, "-o", output, "--json"])
+    document = json.loads(capsys.readouterr().out)
+    Draft202012Validator(output_schema()).validate(document)
+    assert code == 0 and document["ok"] is True
+    assert document["issues"] == []
+    result = document["result"]
+    assert result["status"] == "passed"
+    assert [level["status"] for level in result["levels"]] == ["succeeded"] * 3
+    cells = [level["cells"] for level in result["levels"]]
+    assert cells == sorted(cells)
+    (rule,) = result["rules"]
+    assert rule["status"] == "passed"
+    assert len(rule["rates"]) == 2
+    assert all(abs(rate - 2) <= 0.1 for rate in rule["rates"]), rule
+    errors = rule["errors"]
+    for i, rate in enumerate(rule["rates"]):  # the reported rate follows from the errors
+        h = math.log(cells[i + 1] / cells[i]) / 2
+        assert rate == pytest.approx(math.log(errors[i] / errors[i + 1]) / h)

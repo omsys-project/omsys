@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from engines import (
     CONVECTION,
+    HERE,
     LINEAR,
     ROOT,
     backend,
@@ -141,3 +142,17 @@ def test_a_refusal_names_fenicsx_through_mcp(tmp_path: Path) -> None:
 
     for name, document in zip(REFUSED, anyio.run(session), strict=True):
         assert_names_fenicsx(document, name)
+
+
+def test_a_mesh_of_order_three_is_refused(tmp_path: Path) -> None:
+    # MFEM places nodes of order 3 and more where VTK's Lagrange cells do not.
+    physics = "    boundary_conditions:\n      - {boundary: xmin, type: temperature, value: 300 K}"
+    text = square(physics).replace(
+        "geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}",
+        "geometry: {file: square_order3.geo}",
+    )
+    run = solve(case_from(text, base=HERE), tmp_path, "mfem")
+    assert [(i.code, i.pointer, i.found) for i in run.issues] == [
+        ("mfem.unsupported_element", "/mesh", "order 3")
+    ]
+    assert run.results is None

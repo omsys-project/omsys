@@ -253,6 +253,9 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
 
 def settings_of(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
     """Return the settings the solver applies on ``ranks`` ranks, for the run record."""
-    settings = physics_settings(problem)
-    settings["petsc_options"] = petsc_options_for(problem, ranks)
+    settings: dict[str, Any] = {}
+    for key, value in physics_settings(problem).items():
+        settings[key] = value
+        if key == "linear_solver":  # where the run record has always shown them
+            settings["petsc_options"] = petsc_options_for(problem, ranks)
     return settings

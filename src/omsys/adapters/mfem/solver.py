@@ -41,9 +41,19 @@ from omsys.adapters.native.problem import ELASTICITY_FIELDS, HEAT_FIELDS, Axis, 
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
 from omsys.model.expressions import evaluate
-from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage
+from omsys.pipeline.interfaces import ConvergenceRecord
 
 VTK_LAGRANGE = {mfem.Geometry.TRIANGLE: 69, mfem.Geometry.TETRAHEDRON: 71}
+GEOMETRY_NAMES = {
+    mfem.Geometry.POINT: "point",
+    mfem.Geometry.SEGMENT: "segment",
+    mfem.Geometry.TRIANGLE: "triangle",
+    mfem.Geometry.SQUARE: "quadrilateral",
+    mfem.Geometry.TETRAHEDRON: "tetrahedron",
+    mfem.Geometry.CUBE: "hexahedron",
+    mfem.Geometry.PRISM: "prism",
+    mfem.Geometry.PYRAMID: "pyramid",
+}
 """VTK's Lagrange cell types, as dolfinx writes them; their order-2 nodes follow the
 vertices edge by edge."""
 TETRAHEDRON_EDGES = [0, 1, 2, 3, 4, 7, 5, 6, 8, 9]
@@ -113,9 +123,13 @@ class StressCoefficient(mfem.PyCoefficientBase):  # type: ignore[misc]
 
     def Eval(self, T: Any, ip: Any) -> float:
         """Return the entry at the integration point ``ip`` of the element ``T``."""
-        T.SetIntPoint(ip)
-        self.u.GetVectorGradient(T, self.gradient)
-        sigma = self.solver.stress(self.gradient.GetDataArray().copy())
+        key = (T.ElementNo, ip.x, ip.y, ip.z)
+        sigma = self.solver.stresses.get(key)
+        if sigma is None:  # computed once per point, for all ten projected quantities
+            T.SetIntPoint(ip)
+            self.u.GetVectorGradient(T, self.gradient)
+            sigma = self.solver.stress(self.gradient.GetDataArray().copy())
+            self.solver.stresses[key] = sigma
         if self.entry is not None:
             return float(sigma[self.entry])
         deviator = sigma - np.trace(sigma) / 3 * np.eye(3)
@@ -145,17 +159,31 @@ class Solver:
                     "mfem.unsupported_element",
                     "/mesh",
                     "the MFEM backend solves on triangles and tetrahedra only",
-                    found=", ".join(sorted(str(g) for g in geometries - set(VTK_LAGRANGE))),
+                    found=", ".join(
+                        sorted(
+                            GEOMETRY_NAMES.get(g, str(g)) for g in geometries - set(VTK_LAGRANGE)
+                        )
+                    ),
                 )
             )
         nodes = self.mesh.GetNodes()
         self.degree = 1 if nodes is None else nodes.FESpace().GetMaxElementOrder()
+        if self.degree > 2:  # MFEM's nodes and VTK's differ from order 3 on
+            raise CaseIssue(
+                Issue(
+                    "mfem.unsupported_element",
+                    "/mesh",
+                    "the MFEM backend solves on elements of order 1 or 2; the mesh has order "
+                    f"{self.degree}",
+                    found=f"order {self.degree}",
+                )
+            )
         self.collection = mfem.H1_FECollection(self.degree, self.dimension)
         self.scalar = mfem.FiniteElementSpace(self.mesh, self.collection)
         self.points = self.dof_coordinates()
         self.convergence: list[ConvergenceRecord] = []
         self.timings: dict[str, float] = {}
-        self.messages: list[EngineMessage] = []
+        self.stresses: dict[tuple[int, float, float, float], np.ndarray] = {}
         self.keep: list[Any] = []  # MFEM holds pointers to these: keep them alive
         self.domain = self.marker(self.mesh.attributes.Max(), [self.problem.domain_tag])
 
@@ -204,6 +232,7 @@ class Solver:
             residual = float(np.linalg.norm(rhs - matrix @ solution))
             X.Assign(solution)
             iterations, converged = 1, bool(np.all(np.isfinite(solution)))
+            failure = "the direct solve gave non-finite values: the matrix is singular"
         else:
             cg = mfem.CGSolver()
             cg.SetRelTol(linear.relative_tolerance)
@@ -221,6 +250,7 @@ class Solver:
             cg.Mult(B, X)
             iterations, converged = cg.GetNumIterations(), bool(cg.GetConverged())
             residual = float(cg.GetFinalNorm())
+            failure = f"the linear solver stopped without converging after {iterations} iterations"
         self.timings["linear_solve"] = self.timings.get("linear_solve", 0.0) + (
             time.perf_counter() - start
         )
@@ -236,7 +266,7 @@ class Solver:
                 Issue(
                     "backend.solver_failed",
                     "/solver/linear",
-                    f"the linear solver stopped without converging after {iterations} iterations",
+                    failure,
                     found=str(iterations),
                 )
             )
@@ -477,6 +507,7 @@ class Solver:
             data = root.create_group("PointData")
             data.attrs.create(KINDS[values.shape[1]], np.bytes_(field))
             data[field] = values
+            data[field].attrs["NumberOfComponents"] = np.int64(values.shape[1])
             steps = root.create_group("Steps")
             steps.attrs["NSteps"] = np.array([1], dtype=np.int32)
             steps["Values"] = np.array([0.0])
@@ -531,7 +562,7 @@ def main(argv: list[str]) -> int:
         issues=issues,
         convergence=solver.convergence if solver else [],
         timings=solver.timings if solver else {},
-        messages=solver.messages if solver else [],
+        messages=[],
     )
     return status
 

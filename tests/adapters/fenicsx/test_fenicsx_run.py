@@ -7,61 +7,21 @@ installed; in CI they must run.
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from engines import ENGINES, GMSH, ROOT, VALID, open_with_vtk, require, run_on
 from jsonschema import Draft202012Validator
 
-from omsys.adapters.fenicsx import (
-    FENICSX_BACKEND,
-    fenicsx_environment_python,
-    fenicsx_environment_variables,
-)
-from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
-from omsys.pipeline.internal.run import Component, RunResult, run_case, run_record_schema
-from omsys.pipeline.internal.runner import Environment
-
-# Every FEniCSx process these tests start, directly or through the runner, gets
-# the environment's MPI settings (ADR 0057).
-os.environ.update(fenicsx_environment_variables())
-
-HERE = Path(__file__).parent
-ROOT = HERE.parents[2]
-FENICSX = Environment("fenicsx", python=tuple(fenicsx_environment_python()))
-GMSH = Environment("gmsh", python=tuple(gmsh_environment_python()))
-VTK_PYTHON = ROOT / ".pixi" / "envs" / "vtk" / "bin" / "python"
+from omsys.adapters.fenicsx import FENICSX_BACKEND
+from omsys.adapters.gmsh import GMSH_MESHER
+from omsys.pipeline.internal.run import Component, RunResult, run_case
 
 
-def _import_error(python: list[str], module: str) -> str | None:
-    """Return why ``module`` cannot be imported with ``python``, or None when it can."""
-    try:
-        completed = subprocess.run(
-            [*python, "-c", f"import {module}"], capture_output=True, check=False, text=True
-        )
-    except OSError as err:
-        return f"{python[0]}: {err}"
-    if completed.returncode == 0:
-        return None
-    return f"import {module} with {python[0]} exited {completed.returncode}: {completed.stderr}"
-
-
-_MISSING = [
-    error
-    for error in (
-        _import_error(list(FENICSX.python), "dolfinx"),
-        _import_error(list(GMSH.python), "gmsh"),
-        _import_error([str(VTK_PYTHON)], "vtkmodules"),
-    )
-    if error is not None
-]
-if _MISSING:
-    if os.environ.get("CI"):
-        raise RuntimeError(
-            "the fenicsx, gmsh and vtk environments are required in CI:\n" + "\n".join(_MISSING)
-        )
-    pytest.skip("the fenicsx, gmsh or vtk environment is not installed", allow_module_level=True)
+@pytest.fixture(autouse=True)
+def _environments() -> None:
+    require("fenicsx", "gmsh", "vtk")
 
 
 STEADY = """\
@@ -84,26 +44,7 @@ TRANSIENT = STEADY + "solver: {time: {end: 1 min, step: 15 s, scheme: bdf2}}\n"
 
 
 def run(tmp_path: Path, text: str, name: str = "run") -> RunResult:
-    case = tmp_path / "case.yaml"
-    case.write_text(text, encoding="utf-8")
-    result = run_case(
-        case,
-        tmp_path / name,
-        mesher=Component(GMSH_MESHER, GMSH),
-        backend=Component(FENICSX_BACKEND, FENICSX),
-    )
-    record = json.loads((result.directory / "run.json").read_text("utf-8"))
-    Draft202012Validator(run_record_schema()).validate(record)
-    assert (result.directory / "report.md").is_file()
-    assert (result.directory / "report.html").is_file()
-    return result
-
-
-def open_with_vtk(path: Path) -> dict[str, Any]:
-    command = [str(VTK_PYTHON), "-I", str(HERE / "read_with_vtk.py"), str(path)]
-    out = subprocess.run(command, capture_output=True, check=True, text=True).stdout
-    data: dict[str, Any] = json.loads(out)
-    return data
+    return run_on("fenicsx", tmp_path, text, name)
 
 
 @pytest.mark.parametrize(
@@ -128,22 +69,6 @@ def test_results_open_with_vtk(text: str, steps: int, tmp_path: Path) -> None:
         assert low >= 293.15 - 1e-6 and high <= 373.15 + 1e-6  # maximum principle
     if steps > 1:
         assert seen["times"] == pytest.approx([0, 15, 30, 45, 60])
-
-
-@pytest.mark.parametrize("name", ["elastic_plate.yaml", "elastic_cube.yaml"])
-def test_elasticity_results_open_with_vtk(name: str, tmp_path: Path) -> None:
-    result = run(tmp_path, (ROOT / "tests/model/cases/valid" / name).read_text("utf-8"))
-    assert result.ok, result.issues
-    record = result.record
-    seen = {}
-    for file in record["results"]:
-        (field,) = file["fields"]
-        (step,) = open_with_vtk(result.directory / file["file"])["steps"]
-        assert step["arrays"] == [field["name"]]
-        assert step["points"] == record["mesh"]["nodes"]
-        seen[field["name"]] = (step["components"][0], field["unit"])
-    # Vectors have three components and the stress nine, in 2D as in 3D (ADR 0066).
-    assert seen == {"displacement": (3, "m"), "stress": (9, "Pa"), "von_mises_stress": (1, "Pa")}
 
 
 def test_case_without_source_or_flux_solves(tmp_path: Path) -> None:
@@ -259,7 +184,6 @@ def test_cli_runs_a_case_with_fenicsx(
     assert (directory / result["report"]["html"]).is_file()
 
 
-VALID = ROOT / "tests" / "model" / "cases" / "valid"
 SWEEP = {
     # Each valid example case, run for real: a result, or a coded refusal or failure,
     # never an engine crash.
@@ -296,14 +220,15 @@ def test_valid_case_runs_or_is_refused_with_codes(name: str, tmp_path: Path) -> 
         case,
         tmp_path / "run",
         mesher=Component(GMSH_MESHER, GMSH),
-        backend=Component(FENICSX_BACKEND, FENICSX),
+        backend=Component(FENICSX_BACKEND, ENGINES["fenicsx"][1]),
     )
     status, codes = SWEEP[name]
     assert (result.record["status"], [i.code for i in result.issues]) == (status, codes)
 
 
 def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
-    """The scripted MCP session of ADR 0044: `omsys mcp` over stdio, every tool, a real run."""
+    """The scripted MCP session of ADR 0044: `omsys mcp` over stdio, every tool, real runs."""
+    require("mfem")
     import sys
 
     import anyio
@@ -340,7 +265,7 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
                 "backend": "fenicsx",
             },
         ),
-        ("run", {"case": str(elastic), "backend": "fenicsx"}),
+        ("run", {"case": str(elastic), "backend": "mfem"}),
     ]
 
     async def go() -> tuple[list[str], list[dict[str, Any]]]:
@@ -373,7 +298,7 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
     record = json.loads((Path(run["directory"]) / "run.json").read_text("utf-8"))
     assert record["status"] == "succeeded"
     assert record["backend"]["name"] == "fenicsx"
-    elastic_run = documents[7]["result"]  # linear elasticity, through MCP too
+    elastic_run = documents[7]["result"]  # linear elasticity on MFEM, through MCP too
     assert elastic_run["status"] == "succeeded"
     elastic_record = json.loads((Path(elastic_run["directory"]) / "run.json").read_text("utf-8"))
     fields = [f["name"] for file in elastic_record["results"] for f in file["fields"]]

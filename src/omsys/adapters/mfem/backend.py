@@ -186,8 +186,8 @@ register(
     ErrorCode(
         "mfem.unsupported_element",
         "error",
-        "The mesh has elements other than triangles and tetrahedra, which the MFEM backend "
-        "does not solve on.",
-        "Mesh with triangles or tetrahedra.",
+        "The mesh has elements other than triangles and tetrahedra, or of order 3 or more, "
+        "which the MFEM backend does not solve on.",
+        "Mesh with triangles or tetrahedra of order 1 or 2.",
     ),
 )

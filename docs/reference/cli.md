@@ -37,7 +37,7 @@ omsys run case.yaml --backend fenicsx --wall-time "10 min"
 
 When the backend's capability manifest refuses the case, `check` and `run` add a `backend.cannot_run` issue whose `alternatives` lists the installed backends that can run it, for example a parallel backend for a case asking for several MPI ranks. Its `fix` names the first one. A backend whose environment does not start is not listed.
 
-When `--backend` is left out and only one backend is installed, that backend is used. When several are installed, as FEniCSx and MFEM are in a source checkout, name one: otherwise the command stops with `cli.backend_required`, listing them.
+When `--backend` is left out and only one backend is installed, that backend is used. When several are registered, as FEniCSx and MFEM are, name one, even if only one of them is installed: otherwise the command stops with `cli.backend_required`, listing them.
 
 ## Trusted input
 

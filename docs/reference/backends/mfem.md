@@ -10,7 +10,7 @@ It runs in its own environment, which the isolated runner starts for each step:
 pixi install -e mfem
 ```
 
-PyMFEM comes from PyPI, which has wheels for Linux x86_64 and macOS arm64 only. `OMSYS_MFEM_PYTHON` names another Python with PyMFEM 4.10 to use instead.
+PyMFEM comes from PyPI, which has wheels for Linux x86_64 and for macOS 14 or later on arm64 only. `OMSYS_MFEM_PYTHON` names another Python with PyMFEM 4.10 to use instead.
 
 ## What it supports
 
@@ -20,7 +20,7 @@ PyMFEM comes from PyPI, which has wheels for Linux x86_64 and macOS arm64 only. 
 | | `linear_elasticity`: displacement (by component), traction and pressure conditions; body force; plane stress or plane strain in 2D |
 | Analyses | steady only: a transient case is refused, naming the backends that can run it |
 | Elements | Lagrange, of the mesh's geometric order (1 or 2); vector Lagrange for the displacement |
-| Mesh | Gmsh `.msh` 4.1 with physical groups; triangles and tetrahedra |
+| Mesh | Gmsh `.msh` 4.1 with physical groups; triangles and tetrahedra of order 1 or 2 |
 | Ranks | one: `parallel: false` |
 | Platforms | `linux-64`, `osx-arm64` |
 | Characters | linear; elliptic |
@@ -45,11 +45,11 @@ PyMFEM's wheels have no direct sparse solver of their own and no algebraic multi
 
 - `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave an axis free.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
-- `backend.solver_failed`: the iterative solver did not converge.
+- `backend.solver_failed`: the iterative solver did not converge, or the direct solve found the matrix singular.
 - `backend.timed_out`: the run passed its wall time and was stopped.
 - `mfem.unknown_option`: `solver.backend_options.mfem`; this backend has no options.
 - `mfem.preconditioner_not_available`: `preconditioner: amg`.
-- `mfem.unsupported_element`: a mesh with elements other than triangles and tetrahedra.
+- `mfem.unsupported_element`: a mesh with elements other than triangles and tetrahedra, or of order 3 or more.
 - `units.below_absolute_zero`: a prescribed or ambient temperature below 0 K at a node of its boundary.
 
 See [error codes](../errors.md).

@@ -66,7 +66,7 @@ returns this list.
 | `mesh.unknown_tag` | error | A region names entity tags the geometry does not have. | Use tags from `alternatives`; the Gmsh GUI shows them. |
 | `mfem.preconditioner_not_available` | error | The case asks for a preconditioner PyMFEM's serial build does not have. | Use `jacobi`, `ilu` or `none`, or another backend. |
 | `mfem.unknown_option` | error | `solver.backend_options.mfem` is given, but the MFEM backend has no options. | Remove it. |
-| `mfem.unsupported_element` | error | The mesh has elements other than triangles and tetrahedra, which the MFEM backend does not solve on. | Mesh with triangles or tetrahedra. |
+| `mfem.unsupported_element` | error | The mesh has elements other than triangles and tetrahedra, or of order 3 or more, which the MFEM backend does not solve on. | Mesh with triangles or tetrahedra of order 1 or 2. |
 | `model.component_out_of_plane` | error | A vector has a z component, but the mesh is two-dimensional. | Remove the `z` component. |
 | `model.conflicting_solver_settings` | error | Solver settings contradict each other, e.g. a preconditioner for a direct solver. | Remove one of the two settings. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
