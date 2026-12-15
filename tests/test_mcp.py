@@ -223,3 +223,28 @@ def test_verify_reports_every_kind_of_rule(fakes: Path, monkeypatch: pytest.Monk
     assert temporal[0]["rates"] == pytest.approx([2])
     assert documents[2]["ok"] is True
     assert (published[0]["rule"], published[0]["values"]) == ("point_value", [2.0])
+
+
+def test_compare_runs_a_benchmark_on_each_backend(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed = {
+        "a": Component("fake_backend:FieldBackend", FAKES),
+        "b": Component("fake_backend:OffsetFieldBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    write_rule_benchmarks(fakes)
+    benchmark = str(fakes / "published.yaml")
+    _, documents = session(
+        [
+            ("compare", {"benchmark": benchmark, "output": str(fakes / "c")}),
+            ("compare", {"benchmark": benchmark, "backends": ["a"]}),
+        ]
+    )
+    for document in documents:
+        Draft202012Validator(output_schema()).validate(document)
+    both, one = documents
+    assert both["ok"] is False  # b fails the rule; the spread itself never does
+    assert [b["status"] for b in both["result"]["backends"]] == ["passed", "failed"]
+    assert both["result"]["rules"][0]["by_backend"] == {"a": [2.0], "b": [2.25]}
+    assert [i["code"] for i in one["issues"]] == ["compare.backends_required"]

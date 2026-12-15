@@ -25,6 +25,7 @@ from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
+from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable
 from omsys.pipeline.internal.run import (
@@ -41,7 +42,11 @@ from omsys.pipeline.internal.runner import (
     SubprocessRunner,
 )
 from omsys.pipeline.internal.steps import Alternatives, preflight
-from omsys.pipeline.internal.verification import benchmark_schema, verify_benchmark
+from omsys.pipeline.internal.verification import (
+    VerificationResult,
+    benchmark_schema,
+    verify_benchmark,
+)
 
 from . import components
 
@@ -492,6 +497,26 @@ def verify(
     if isinstance(chosen, Issue):
         return Outcome(None, [chosen])
     _, component = chosen
+    return _benchmark_runs(
+        benchmark_file,
+        output,
+        wall_time,
+        lambda directory, **settings: verify_benchmark(
+            benchmark_file, directory, backend=component, **settings
+        ),
+    )
+
+
+def _benchmark_runs(
+    benchmark_file: Path,
+    output: Path | None,
+    wall_time: str | float | None,
+    start: Callable[..., VerificationResult | ComparisonResult],
+) -> Outcome:
+    """Run ``start`` into ``output``, or a new default directory, within the limits.
+
+    ``start`` takes the directory and the mesher, limits and wall time as keywords.
+    """
     outcome = Outcome()
     requested = _wall_time(wall_time, outcome)
     limits = _limits(outcome)
@@ -499,11 +524,9 @@ def verify(
         return outcome
     directory = default_run_directory(benchmark_file) if output is None else output
     try:
-        done = verify_benchmark(
-            benchmark_file,
+        done = start(
             directory,
             mesher=components.mesher(),
-            backend=component,
             limits=limits,
             requested_wall_time=requested,
         )
@@ -513,6 +536,53 @@ def verify(
         if output is None:
             _drop_if_empty(directory)
     return Outcome(done.result, outcome.issues + done.issues)
+
+
+def compare(
+    benchmark_file: Path,
+    *,
+    output: Path | None = None,
+    backends: list[str] | None = None,
+    wall_time: str | float | None = None,
+) -> Outcome:
+    """Run a benchmark on several backends and report their results side by side (ADR 0073).
+
+    ``backends`` names them, each once; when it is None or empty, every installed
+    backend. The command fails when a backend fails the benchmark's rules or refuses
+    the case, never because two backends differ.
+    """
+    missing = _unreadable(benchmark_file, "benchmark file")
+    if missing is not None:
+        return Outcome(None, [missing])
+    installed = components.backends()
+    names = backends if backends else list(installed)
+    for name in names:
+        if name not in installed:
+            return Outcome(
+                None, [_unknown("cli.unknown_backend", "backend", name, list(installed))]
+            )
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        return Outcome(
+            None,
+            [
+                Issue(
+                    "compare.backends_required",
+                    "",
+                    f"a backend is named more than once: {', '.join(twice)}",
+                    fix="name each backend once",
+                )
+            ],
+        )
+    chosen = {name: installed[name] for name in names}
+    return _benchmark_runs(
+        benchmark_file,
+        output,
+        wall_time,
+        lambda directory, **settings: compare_benchmark(
+            benchmark_file, directory, backends=chosen, **settings
+        ),
+    )
 
 
 def _drop_if_empty(directory: Path) -> None:

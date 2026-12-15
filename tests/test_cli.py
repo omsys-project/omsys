@@ -730,3 +730,37 @@ def test_a_refusal_names_the_backends_that_can_run_the_case(
 
     code, document = call(capsys, "check", str(case), "--backend", "parallel")
     assert code == 0, document["issues"]
+
+
+def test_compare_runs_a_benchmark_on_each_backend(
+    fakes: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed = {
+        "a": Component("fake_backend:FieldBackend", FAKES),
+        "b": Component("fake_backend:OffsetFieldBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    write_rule_benchmarks(fakes)
+    code, document = call(capsys, "compare", "published.yaml", "-o", "runs/both")
+    assert code == 1  # b is 0.25 off the published value, beyond the rule's tolerance
+    result = document["result"]
+    assert [(b["name"], b["status"]) for b in result["backends"]] == [
+        ("a", "passed"),
+        ("b", "failed"),
+    ]
+    assert result["rules"][0]["spread"] == [0.25]
+    assert codes(document) == ["verify.rule_failed"]
+    assert (fakes / "runs" / "both" / "comparison.md").is_file()
+
+    code, document = call(capsys, "compare", "published.yaml", "--backend", "a")
+    assert code == 1 and codes(document) == ["compare.backends_required"]
+    code, document = call(capsys, "compare", "published.yaml", "--backend", "a", "--backend", "a")
+    assert codes(document) == ["compare.backends_required"]
+    code, document = call(capsys, "compare", "published.yaml", "--backend", "c", "--backend", "a")
+    assert codes(document) == ["cli.unknown_backend"]
+    assert not (fakes / "runs" / "published-1").exists()
+
+    assert main(["compare", "published.yaml", "-o", "runs/text"]) == 1
+    out = capsys.readouterr().out
+    assert "  a (none): passed\n  b (none): failed\n" in out
+    assert "point_value t_at_b: spread of the values 0.25" in out

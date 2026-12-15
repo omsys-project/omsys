@@ -24,6 +24,7 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 | `run` | `case`, `output`, `backend`, `wall_time` | Runs a case into a new run directory, with `run.json` and the report |
 | `report` | `directory` | Writes a run's report again from its `run.json` |
 | `verify` | `benchmark`, `output`, `backend`, `wall_time` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |
+| `compare` | `benchmark`, `output`, `backends`, `wall_time` | Runs a [verification benchmark](verification.md#comparing-backends) on two backends or more and reports what each measured side by side, with the spread between them |
 | `schema` | `name`: `case`, `run`, `output`, `benchmark` or `manifest` | Returns a published schema |
 | `catalog` | `name` | Lists the physics catalog, or returns one entry |
 | `backends` | | Lists the backends and the mesher, with their manifests |
@@ -39,6 +40,6 @@ A failed command is still a document, with `ok: false`, so the codes, pointers a
 
 ## Paths and limits
 
-Paths are files on the machine running omsys; give absolute paths. Every run is bounded by the same [limits](configuration.md) as the command line. `wall_time`, such as `"10 min"` or a number of seconds, asks for less time than the limit; for `verify` it bounds each level's run.
+Paths are files on the machine running omsys; give absolute paths. Every run is bounded by the same [limits](configuration.md) as the command line. `wall_time`, such as `"10 min"` or a number of seconds, asks for less time than the limit; for `verify` and `compare` it bounds each level's run.
 
 An agent's case file can name any file the user can read: a [material file](materials.md) by `$ref` is read as data, and a `.geo` geometry or `mesh.file` is opened by Gmsh, which runs the Gmsh script in it, including commands, with the user's rights ([ADR 0065](../adr/0065-trusted-input-files-and-whole-run-limits.md)). Give an agent this server only where it may read those files and run Gmsh scripts, or run omsys inside a container.

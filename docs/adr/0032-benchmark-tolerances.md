@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Refines: [0010](0010-verification-suite-gates-adapters.md)
-- Refined by: [0072](0072-published-benchmark-values.md)
+- Refined by: [0072](0072-published-benchmark-values.md), [0073](0073-comparing-backends.md)
 
 ## Decision
 

@@ -311,6 +311,9 @@ class FieldBackend(FakeBackend):
     exactly second order in the time step.
     """
 
+    OFFSET = 0.0
+    """Added to every value."""
+
     def __init__(self) -> None:
         super().__init__()
         heat = self.manifest.physics["heat_transfer"]
@@ -326,7 +329,7 @@ class FieldBackend(FakeBackend):
         time = (case.get("solver") or {}).get("time") or {"step": 0.0, "end": 0.0}
         points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float)
         cells = np.array([[0, 1, 3], [0, 3, 2]])
-        values = 1 + points[:, 0] + 10 * time["step"] ** 2
+        values = 1 + points[:, 0] + 10 * time["step"] ** 2 + self.OFFSET
         with h5py.File(results.files[0].path, "w") as file:
             root = file.create_group("VTKHDF")
             root.attrs["Type"] = np.bytes_(b"UnstructuredGrid")
@@ -346,3 +349,9 @@ class FieldBackend(FakeBackend):
             steps["NumberOfParts"] = np.array([1])
             steps.create_group("PointDataOffsets")["temperature"] = np.array([0])
         return results
+
+
+class OffsetFieldBackend(FieldBackend):
+    """FieldBackend's values plus 0.25 everywhere: a second backend that differs."""
+
+    OFFSET = 0.25

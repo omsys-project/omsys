@@ -30,7 +30,17 @@ case; `check` it before you `run` it. Paths are files on the machine running oms
 give absolute paths. omsys reports only numbers its solvers computed.
 """
 
-TOOL_NAMES = ("check", "run", "report", "verify", "schema", "catalog", "backends", "errors")
+TOOL_NAMES = (
+    "check",
+    "run",
+    "report",
+    "verify",
+    "compare",
+    "schema",
+    "catalog",
+    "backends",
+    "errors",
+)
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 
@@ -153,6 +163,39 @@ def build_server() -> MCPServer:
             "verify",
             lambda: commands.verify(
                 Path(benchmark), output=directory, backend=backend, wall_time=wall_time
+            ),
+        )
+
+    @server.tool(
+        title="Compare backends on a benchmark",
+        description=(
+            "Run a verification benchmark file on several backends, each into a folder "
+            "of its own, judge each by the benchmark's rules and report what each "
+            "measured side by side, with the spread between them, in comparison.md and "
+            "comparison.html. A spread is reported, never judged: the comparison fails "
+            "only when a backend fails the rules. `backends` names two or more, each "
+            "once; by default every installed backend. `output` names the new or empty "
+            "directory; by default runs/<benchmark name>-<n>. `wall_time` bounds each "
+            "level's run, at most the user's limit."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def compare(
+        benchmark: str,
+        output: str | None = None,
+        backends: list[str] | None = None,
+        wall_time: str | float | None = None,
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        return await _in_thread(
+            "compare",
+            lambda: commands.compare(
+                Path(benchmark), output=directory, backends=backends, wall_time=wall_time
             ),
         )
 
