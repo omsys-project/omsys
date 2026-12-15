@@ -116,7 +116,9 @@ def test_through_the_command_line(tmp_path: Path) -> None:
     code, checked = omsys("check", str(case), "--backend", "fenicsx")
     assert code == 0 and checked["result"]["valid"] is True, checked["issues"]
 
-    code, verified = omsys("verify", str(BENCHMARK), "-o", str(tmp_path / "runs"))
+    code, verified = omsys(
+        "verify", str(BENCHMARK), "--backend", "fenicsx", "-o", str(tmp_path / "runs")
+    )
     assert code == 0
     assert_converges(verified)
 
@@ -139,7 +141,7 @@ def test_through_a_scripted_mcp_session(tmp_path: Path) -> None:
             for name, arguments in [
                 ("catalog", {"name": "heat_transfer"}),
                 ("check", {"case": str(case), "backend": "fenicsx"}),
-                ("verify", {"benchmark": str(BENCHMARK)}),
+                ("verify", {"benchmark": str(BENCHMARK), "backend": "fenicsx"}),
             ]:
                 result = await client.call_tool(name, arguments)
                 assert not result.is_error, result

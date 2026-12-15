@@ -36,6 +36,7 @@ Source = "https://github.com/omsys-project/omsys"
 
 [project.entry-points."omsys.backends"]
 fenicsx = "omsys.adapters.fenicsx:FenicsxBackend"
+mfem = "omsys.adapters.mfem:MfemBackend"
 
 [project.scripts]
 omsys = "omsys.cli:main"
@@ -80,7 +81,7 @@ warn_unused_configs = true
 # everywhere), so the strict flags are listed per module instead.
 [[tool.mypy.overrides]]
 # Engine packages are installed only in their own environments (ADR 0054, ADR 0057).
-module = ["gmsh", "dolfinx", "dolfinx.*", "ufl", "basix", "basix.*", "mpi4py", "mpi4py.*", "petsc4py", "petsc4py.*", "numpy", "numpy.*", "h5py"]
+module = ["gmsh", "mfem", "mfem.*", "scipy", "scipy.*", "dolfinx", "dolfinx.*", "ufl", "basix", "basix.*", "mpi4py", "mpi4py.*", "petsc4py", "petsc4py.*", "numpy", "numpy.*", "h5py"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -140,8 +141,17 @@ allow_indirect_imports = true
 # backend starts (ADR 0057).
 name = "Only the FEniCSx adapter imports FEniCSx, MPI and PETSc"
 type = "forbidden"
-source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh"]
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh", "omsys.adapters.mfem", "omsys.adapters.native"]
 forbidden_modules = ["dolfinx", "ufl", "basix", "mpi4py", "petsc4py"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# MFEM runs only in its own environment, in the solver process the MFEM backend
+# starts (ADR 0026, ADR 0070); SciPy factorises its matrices there.
+name = "Only the MFEM adapter imports MFEM and SciPy"
+type = "forbidden"
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh", "omsys.adapters.fenicsx", "omsys.adapters.native"]
+forbidden_modules = ["mfem", "scipy"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

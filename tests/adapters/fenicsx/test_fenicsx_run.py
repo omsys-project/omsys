@@ -332,9 +332,15 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
         ("catalog", {"name": "heat_transfer"}),
         ("backends", {}),
         ("check", {"case": str(case), "backend": "fenicsx"}),
-        ("run", {"case": str(case)}),
-        ("verify", {"benchmark": str(ROOT / "benchmarks/heat_transfer/manufactured_square.yaml")}),
-        ("run", {"case": str(elastic)}),
+        ("run", {"case": str(case), "backend": "fenicsx"}),
+        (
+            "verify",
+            {
+                "benchmark": str(ROOT / "benchmarks/heat_transfer/manufactured_square.yaml"),
+                "backend": "fenicsx",
+            },
+        ),
+        ("run", {"case": str(elastic), "backend": "fenicsx"}),
     ]
 
     async def go() -> tuple[list[str], list[dict[str, Any]]]:

@@ -22,9 +22,9 @@ omsys mcp                                      serve these commands as MCP tools
 
 ```bash
 omsys check case.yaml --backend fenicsx
-omsys run case.yaml
-omsys run case.yaml --json
-omsys run case.yaml --wall-time "10 min"
+omsys run case.yaml --backend fenicsx
+omsys run case.yaml --backend mfem --json
+omsys run case.yaml --backend fenicsx --wall-time "10 min"
 ```
 
 `omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report.
@@ -37,7 +37,7 @@ omsys run case.yaml --wall-time "10 min"
 
 When the backend's capability manifest refuses the case, `check` and `run` add a `backend.cannot_run` issue whose `alternatives` lists the installed backends that can run it, for example a parallel backend for a case asking for several MPI ranks. Its `fix` names the first one. A backend whose environment does not start is not listed.
 
-When `--backend` is left out and only one backend is installed, that backend is used. When several are installed, name one.
+When `--backend` is left out and only one backend is installed, that backend is used. When several are installed, as FEniCSx and MFEM are in a source checkout, name one: otherwise the command stops with `cli.backend_required`, listing them.
 
 ## Trusted input
 

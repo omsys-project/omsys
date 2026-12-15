@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import yaml
+from engines import ENGINES, require
 from jsonschema import Draft202012Validator
 from test_fenicsx_run import FENICSX, GMSH, ROOT, run
 
@@ -39,15 +40,22 @@ def verify(tmp_path: Path, **changes: Any) -> VerificationResult:
     )
 
 
+@pytest.mark.parametrize("engine", sorted(ENGINES))
 def test_shipped_benchmark_passes_through_the_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    engine: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     from omsys.cli import main
     from omsys.cli.commands import output_schema
 
+    require(engine)  # every engine passes the shipped benchmark (ADR 0010)
+
     monkeypatch.setenv("OMSYS_CONFIG", str(tmp_path / "no-config.toml"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    code = main(["verify", str(SQUARE), "-o", str(tmp_path / "runs"), "--json"])
+    output = str(tmp_path / "runs")
+    code = main(["verify", str(SQUARE), "--backend", engine, "-o", output, "--json"])
     document = json.loads(capsys.readouterr().out)
     Draft202012Validator(output_schema()).validate(document)
     assert code == 0 and document["ok"] is True

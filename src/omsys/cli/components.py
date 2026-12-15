@@ -16,12 +16,14 @@ from omsys.adapters.fenicsx import (
     fenicsx_environment_variables,
 )
 from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
+from omsys.adapters.mfem import MFEM_BACKEND, mfem_environment_python, mfem_environment_variables
 from omsys.pipeline.interfaces import BACKENDS_ENTRY_POINT_GROUP
 from omsys.pipeline.internal.run import Component
 from omsys.pipeline.internal.runner import Environment
 
 _KNOWN: dict[str, tuple[str, Callable[[], list[str]], Callable[[], dict[str, str]]]] = {
     "fenicsx": (FENICSX_BACKEND, fenicsx_environment_python, fenicsx_environment_variables),
+    "mfem": (MFEM_BACKEND, mfem_environment_python, mfem_environment_variables),
 }
 """Backends with an environment of their own: factory, the command starting its Python, and
 the variables it needs."""

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Resolves: risk 1 in [0019](0019-first-release-backends-and-benchmarks.md)
+- Refined by: [0070](0070-mfem-backend.md)
 
 ## Context
 

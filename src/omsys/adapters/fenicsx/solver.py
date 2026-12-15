@@ -556,7 +556,11 @@ def rename_field(output: Path, field: str) -> None:
 
     with h5py.File(output, "r+") as file:
         root = file["VTKHDF"]
-        root["PointData"].move("u", field)
+        data = root["PointData"]
+        data.move("u", field)
+        for kind, name in list(data.attrs.items()):  # "Vectors": "u", and the like
+            if name in (b"u", "u"):
+                data.attrs.create(kind, np.bytes_(field))
         root["Steps"]["PointDataOffsets"].move("u", field)
 
 
