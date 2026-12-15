@@ -22,7 +22,12 @@ from typing import Any, Literal
 from omsys.adapters.environments import environment_python
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.generated import plain
-from omsys.model.generated.omsys_v0_1 import HeatTransfer, Material
+from omsys.model.generated.omsys_v0_1 import (
+    DisplacementCondition,
+    HeatTransfer,
+    LinearElasticity,
+    Material,
+)
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     CharacterSupport,
@@ -42,7 +47,10 @@ from omsys.pipeline.interfaces import (
 )
 
 from .problem import (
+    Axis,
     Condition,
+    ElasticCondition,
+    Elasticity,
     FenicsxProblem,
     LinearSolverSettings,
     TimeSettings,
@@ -54,6 +62,8 @@ FENICSX_BACKEND = "omsys.adapters.fenicsx:FenicsxBackend"
 """The factory the runner uses to make the backend in its environment."""
 
 ADAPTER_VERSION = "0.1.0"
+RESULT_FIELDS = ("temperature", "displacement", "stress", "von_mises_stress")
+"""Fields the solver may write, each to ``<field>.vtkhdf``."""
 TIMED_OUT = "timed_out"
 """File ``run`` leaves in the native case when it stopped the solver at the wall time."""
 
@@ -94,7 +104,11 @@ class FenicsxBackend:
                 "heat_transfer": PhysicsSupport(
                     boundary_conditions=["temperature", "heat_flux", "convection"],
                     analyses=["steady", "transient"],
-                )
+                ),
+                "linear_elasticity": PhysicsSupport(
+                    boundary_conditions=["displacement", "traction", "pressure"],
+                    analyses=["steady"],
+                ),
             },
             mesh_formats=["msh4"],
             parallel=True,
@@ -131,7 +145,8 @@ class FenicsxBackend:
             mpiexec = Path(python).parent / "mpiexec"
             command = [str(mpiexec), "-n", str(resources.ranks), *command]
         log = native.directory / "engine.log"
-        for stale in ("results.json", "diagnostics.json", "temperature.vtkhdf", TIMED_OUT):
+        written = [f"{name}.vtkhdf" for name in RESULT_FIELDS]
+        for stale in ("results.json", "diagnostics.json", *written, TIMED_OUT):
             (native.directory / stale).unlink(missing_ok=True)
         start = time.monotonic()
         with log.open("wb") as out:
@@ -242,7 +257,10 @@ def validate_case(case: SICase) -> list[Issue]:
         )
     for name, block in case.case.physics.items():
         physics = block.root
-        types = {entry.root.type for entry in physics.boundary_conditions or []}
+        if isinstance(physics, LinearElasticity):
+            issues += _elasticity_issues(plain(name), physics)
+            continue
+        types = {plain(entry).type for entry in physics.boundary_conditions or []}
         if case.analysis == "steady" and not types & {"temperature", "convection"}:
             issues.append(
                 Issue(
@@ -255,6 +273,35 @@ def validate_case(case: SICase) -> list[Issue]:
                 )
             )
     return issues
+
+
+def _elasticity_issues(name: str, physics: LinearElasticity) -> list[Issue]:
+    """Report an axis along which no displacement is prescribed: the body would slide.
+
+    Rigid rotations are not detected; a case must also prevent those.
+    """
+    axes = ("x", "y") if physics.plane is not None else ("x", "y", "z")
+    held = {
+        axis
+        for entry in physics.boundary_conditions or []
+        if isinstance(condition := plain(entry), DisplacementCondition)
+        for axis in axes
+        if getattr(condition, axis) is not None
+    }
+    free = [axis for axis in axes if axis not in held]
+    if not free:
+        return []
+    return [
+        Issue(
+            "backend.not_well_posed",
+            f"/physics/{name}/boundary_conditions",
+            "no boundary prescribes the displacement along "
+            + " or ".join(free)
+            + ", so the body is free to move that way and the displacement is not determined",
+            found=", ".join(free),
+            fix="add a displacement condition with " + ", ".join(f"`{a}`" for a in free),
+        )
+    ]
 
 
 PETSC_OPTION = re.compile(
@@ -342,8 +389,6 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
     ((name, block),) = case.case.physics.items()
     name = plain(name)
     physics = block.root
-    if not isinstance(physics, HeatTransfer):
-        raise TypeError(f"the FEniCSx backend cannot translate {physics.type!r}")
     base = f"/physics/{name}"
     material_name = plain(physics.material)
     given = (case.case.materials or {})[material_name]
@@ -351,6 +396,19 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
         raise TypeError(f"material {material_name!r} was not read from its file (ADR 0064)")
     material = {plain(k): plain(v) for k, v in given.root.items()}
     region = plain(physics.region)
+    if isinstance(physics, LinearElasticity):
+        return FenicsxProblem(
+            mesh="mesh.msh",
+            dimension=mesh.dimension,
+            physics=base,
+            domain_region=region,
+            domain_tag=mesh.regions[region].tag,
+            elasticity=_elasticity(case, base, physics, material, mesh),
+            linear=_linear(case),
+            petsc_options=dict(_backend_options(case).get("petsc_options") or {}),
+        )
+    if not isinstance(physics, HeatTransfer):
+        raise TypeError(f"unknown physics {name!r}")
     conditions = []
     for i, entry in enumerate(physics.boundary_conditions or []):
         condition = entry.root
@@ -401,6 +459,46 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
     )
 
 
+def _components(case: SICase, pointer: str, vector: Any) -> dict[Axis, Value]:
+    """Return the components a vector gives, by axis, in SI."""
+    found: dict[Axis, Value] = {}
+    for axis in ("x", "y", "z"):
+        value = _value(case, f"{pointer}/{axis}", getattr(vector, axis, None))
+        if value is not None:
+            found[axis] = value
+    return found
+
+
+def _elasticity(
+    case: SICase, base: str, physics: LinearElasticity, material: dict[str, Any], mesh: Mesh
+) -> Elasticity:
+    """Translate a ``linear_elasticity`` block (ADR 0066)."""
+    conditions = []
+    for i, entry in enumerate(physics.boundary_conditions or []):
+        condition = plain(entry)
+        pointer = f"{base}/boundary_conditions/{i}"
+        boundary = plain(condition.boundary)
+        common = {"pointer": pointer, "region": boundary, "tag": mesh.regions[boundary].tag}
+        if isinstance(condition, DisplacementCondition):
+            components = _components(case, pointer, condition)
+            conditions.append(
+                ElasticCondition(type="displacement", components=components, **common)
+            )
+        elif condition.type == "traction":
+            components = _components(case, f"{pointer}/value", condition.value)
+            conditions.append(ElasticCondition(type="traction", components=components, **common))
+        else:
+            pressure = _value(case, f"{pointer}/value", condition.value)
+            conditions.append(ElasticCondition(type="pressure", pressure=pressure, **common))
+    return Elasticity(
+        youngs_modulus=float(plain(material["youngs_modulus"])),
+        poisson_ratio=float(plain(material["poisson_ratio"])),
+        plane=plain(physics.plane),
+        body_force=_components(case, f"{base}/body_force", physics.body_force),
+        conditions=conditions,
+    )
+
+
 def settings_of(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
     """Return the settings the solver applies on ``ranks`` ranks, for the run record."""
     linear = problem.linear
@@ -416,6 +514,10 @@ def settings_of(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
         },
         "petsc_options": petsc_options_for(problem, ranks),
     }
+    if problem.elasticity is not None:
+        settings["element"] = "vector Lagrange"
+        settings["plane"] = problem.elasticity.plane
+        settings["stress"] = "L2 projection onto Lagrange elements of the mesh order"
     if problem.time is not None:
         t = problem.time
         steps = round((t.end - t.start) / t.step)
@@ -433,7 +535,8 @@ def settings_of(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
 def _linear(case: SICase) -> LinearSolverSettings:
     """Apply omsys's defaults to the case's linear solver settings (ADR 0057).
 
-    Heat conduction gives a symmetric positive-definite system: the default is a
+    Heat conduction and linear elasticity with enough fixed displacements give
+    symmetric positive-definite systems: the default is a
     direct factorisation, and an iterative method defaults to algebraic multigrid.
     """
     linear = case.case.solver.linear if case.case.solver else None

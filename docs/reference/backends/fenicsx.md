@@ -1,6 +1,6 @@
 # FEniCSx backend
 
-The `fenicsx` backend solves [`heat_transfer`](../catalog/heat_transfer.md) with the finite element method on dolfinx 0.10, steady and transient, on one or more MPI ranks ([ADR 0057](../../adr/0057-fenicsx-backend.md)).
+The `fenicsx` backend solves [`heat_transfer`](../catalog/heat_transfer.md), steady and transient, and [`linear_elasticity`](../catalog/linear_elasticity.md), static, with the finite element method on dolfinx 0.10, on one or more MPI ranks ([ADR 0057](../../adr/0057-fenicsx-backend.md), [ADR 0069](../../adr/0069-fenicsx-linear-elasticity.md)).
 
 ## Installing
 
@@ -19,20 +19,24 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | | |
 |---|---|
 | Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
-| Analyses | steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson) |
-| Elements | Lagrange, of the mesh's geometric order |
+| | `linear_elasticity`: displacement (by component), traction and pressure conditions; body force; plane stress or plane strain in 2D |
+| Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: steady |
+| Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
 | Mesh | Gmsh `.msh` 4.1 with physical groups |
 | Ranks | any number, through MPI |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
 | Characters | linear; elliptic (steady) and parabolic (transient) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
+| | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
+
+The stress is a derivative of the displacement, discontinuous between elements. It and the von Mises stress are projected in L2 onto continuous Lagrange elements of the mesh order, which smooths them; the run record says so in `backend.settings.stress`.
 
 ## Linear solver
 
 | `solver.linear` | PETSc |
 |---|---|
 | left out, or `method: direct` | LU through MUMPS |
-| `method: iterative` | conjugate gradients with BoomerAMG |
+| `method: iterative` | conjugate gradients with BoomerAMG; for `linear_elasticity`, GAMG with the rigid-body modes |
 | `preconditioner: jacobi` / `ilu` / `none` | Jacobi; ILU (block Jacobi with ILU on more than one rank); none |
 
 `relative_tolerance` and `max_iterations` apply to the iterative method, with defaults 1e-10 and 1000.
@@ -45,7 +49,7 @@ Only solver and preconditioner options pass, each with a single word or number a
 
 ## Errors
 
-- `backend.not_well_posed`: a steady case with only heat flux conditions.
+- `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave an axis free. Rigid rotations are not detected: hold the body against them too.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
 - `backend.solver_failed`: the linear solver did not converge.
 - `backend.timed_out`: the run passed its wall time and was stopped.

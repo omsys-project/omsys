@@ -104,12 +104,12 @@ def solve(case: SICase, tmp_path: Path) -> BackendRun:
     return run
 
 
-def read(run: BackendRun) -> dict[str, Any]:
+def read(run: BackendRun, field: str = "temperature") -> dict[str, Any]:
+    """Return a field's nodes and values, read back from its result file."""
     assert run.results is not None, run.issues
-    (result,) = run.results.files
+    (result,) = [r for r in run.results.files if [f.name for f in r.fields] == [field]]
     assert result.format == "vtkhdf"
-    assert [f.name for f in result.fields] == ["temperature"]
-    command = [*FENICSX.python, str(HERE / "read_vtkhdf.py"), str(result.path)]
+    command = [*FENICSX.python, str(HERE / "read_vtkhdf.py"), str(result.path), field]
     out = subprocess.run(command, capture_output=True, check=True, text=True).stdout
     data: dict[str, Any] = json.loads(out)
     return data
@@ -318,3 +318,155 @@ def test_wall_time_stops_the_solver(tmp_path: Path) -> None:
         check=False,
     )
     assert left.stdout == b""
+
+
+# --- linear elasticity (ADR 0066) ----------------------------------------------------------
+
+
+def elastic(
+    conditions: str,
+    *,
+    plane: str = "plane: stress",
+    shape: str = "{shape: rectangle, min: [0, 0], max: [1, 1]}",
+    size: str = "0.25",
+    order: int = 1,
+    extra: str = "",
+    body_force: str = "",
+) -> str:
+    return f"""
+schema: omsys/v0.1
+problem: {{kind: field}}
+geometry: {shape}
+mesh: {{generator: gmsh, size: {size}, order: {order}}}
+materials: {{steel: {{youngs_modulus: 200 GPa, poisson_ratio: 0.25}}}}
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    {plane}
+    {body_force}
+    boundary_conditions:
+{conditions}
+{extra}
+"""
+
+
+E, NU, S = 200e9, 0.25, 50e6  # Young's modulus, Poisson's ratio and the applied stress
+ROLLERS = """      - {boundary: xmin, type: displacement, x: 0 m}
+      - {boundary: ymin, type: displacement, y: 0 m}"""
+PULL = ROLLERS + "\n      - {boundary: xmax, type: traction, value: {x: 50 MPa}}"
+
+
+def field_error(run: BackendRun, field: str, exact: Any) -> float:
+    """Return the largest nodal difference from ``exact(x, y, z)``, a value or a list."""
+    data = read(run, field)
+    (values,) = data["steps"]
+    worst = 0.0
+    for point, value in zip(data["points"], values, strict=True):
+        expected = exact(*point)
+        given = value if isinstance(value, list) else [value]
+        wanted = expected if isinstance(expected, list) else [expected]
+        worst = max(worst, *(abs(a - b) for a, b in zip(given, wanted, strict=True)))
+    return worst
+
+
+def uniaxial(strain_x: float, strain_y: float, strain_z: float = 0.0) -> Any:
+    return lambda x, y, z: [strain_x * x, strain_y * y, strain_z * z]
+
+
+def test_capabilities_include_linear_elasticity(tmp_path: Path) -> None:
+    support = backend(tmp_path).capabilities().physics["linear_elasticity"]
+    assert support.analyses == ["steady"]
+    assert sorted(support.boundary_conditions) == ["displacement", "pressure", "traction"]
+
+
+def test_plane_stress_tension_is_exact(tmp_path: Path) -> None:
+    run = solve(case_from(elastic(PULL)), tmp_path)
+    assert run.issues == []
+    assert run.results is not None
+    assert [f.name for r in run.results.files for f in r.fields] == [
+        "displacement",
+        "stress",
+        "von_mises_stress",
+    ]
+    # Exact for linear elements: u = (S x / E, -nu S y / E, 0).
+    assert field_error(run, "displacement", uniaxial(S / E, -NU * S / E)) < 1e-15
+    stress = [S, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert field_error(run, "stress", lambda x, y, z: stress) < 1e-6 * S
+    assert field_error(run, "von_mises_stress", lambda x, y, z: S) < 1e-6 * S
+
+
+def test_plane_strain_tension_is_exact(tmp_path: Path) -> None:
+    run = solve(case_from(elastic(PULL, plane="plane: strain")), tmp_path)
+    assert run.issues == []
+    # The plate cannot thin: eps_zz = 0 makes sigma_zz = nu S.
+    strain_x, strain_y = S * (1 - NU**2) / E, -S * NU * (1 + NU) / E
+    assert field_error(run, "displacement", uniaxial(strain_x, strain_y)) < 1e-15
+    stress = [S, 0, 0, 0, 0, 0, 0, 0, NU * S]
+    assert field_error(run, "stress", lambda x, y, z: stress) < 1e-6 * S
+    von_mises = S * math.sqrt(1 - NU + NU**2)
+    assert field_error(run, "von_mises_stress", lambda x, y, z: von_mises) < 1e-6 * S
+
+
+def test_pressure_pushes_against_the_normal(tmp_path: Path) -> None:
+    # A pressure of -S pulls the edge outward as a traction of S along x does.
+    conditions = ROLLERS + "\n      - {boundary: xmax, type: pressure, value: -50 MPa}"
+    run = solve(case_from(elastic(conditions)), tmp_path)
+    assert run.issues == []
+    assert field_error(run, "displacement", uniaxial(S / E, -NU * S / E)) < 1e-15
+
+
+def test_cube_tension_is_exact(tmp_path: Path) -> None:
+    conditions = (
+        PULL.replace("x: 50 MPa", "x: 50 MPa, y: 0 Pa")
+        + "\n      - {boundary: zmin, type: displacement, z: 0 m}"
+    )
+    text = elastic(conditions, plane="", shape="{shape: box, min: [0, 0, 0], max: [1, 1, 1]}")
+    run = solve(case_from(text), tmp_path)
+    assert run.issues == []
+    exact = uniaxial(S / E, -NU * S / E, -NU * S / E)
+    assert field_error(run, "displacement", exact) < 1e-15
+    assert field_error(run, "von_mises_stress", lambda x, y, z: S) < 1e-6 * S
+
+
+def test_two_ranks_with_multigrid_give_the_exact_solution(tmp_path: Path) -> None:
+    extra = (
+        "resources: {ranks: 2}\nsolver: {linear: {method: iterative, relative_tolerance: 1e-12}}"
+    )
+    run = solve(case_from(elastic(PULL, size="0.1", extra=extra)), tmp_path)
+    assert run.issues == []
+    assert run.diagnostics is not None and run.diagnostics.converged
+    iterations = run.diagnostics.convergence[-1].iteration
+    assert 0 < iterations < 30  # GAMG with the rigid-body modes takes 12
+    assert field_error(run, "displacement", uniaxial(S / E, -NU * S / E)) < 1e-10
+
+
+def test_hanging_plate_is_exact_on_second_order_elements(tmp_path: Path) -> None:
+    # Plane stress under its own weight w, free at the top y = 1: sigma_yy = w (y - 1),
+    # all else 0. The displacement is quadratic, so exact for second-order elements:
+    # u = (-nu w x (y - 1) / E, w (y^2 / 2 - y + nu x^2 / 2) / E). The bottom edge is
+    # held at that displacement; the other edges are free.
+    w = 1e6  # N/m^3
+    a = w / E
+    conditions = f"""      - {{boundary: ymin, type: displacement,
+         x: {{expression: "{NU * a}*x", unit: m}},
+         y: {{expression: "{NU * a / 2}*x^2", unit: m}}}}"""
+    body_force = f"body_force: {{y: -{w} N/m^3}}"
+    run = solve(case_from(elastic(conditions, order=2, body_force=body_force)), tmp_path)
+    assert run.issues == []
+
+    def exact(x: float, y: float, z: float) -> list[float]:
+        return [-NU * a * x * (y - 1), a * (y**2 / 2 - y + NU * x**2 / 2), 0.0]
+
+    assert field_error(run, "displacement", exact) < 1e-12 * a
+    assert field_error(run, "von_mises_stress", lambda x, y, z: w * (1 - y)) < 1e-6 * w
+
+
+def test_elastic_plate_without_support_is_refused(tmp_path: Path) -> None:
+    conditions = "      - {boundary: xmax, type: traction, value: {x: 50 MPa}}"
+    run = solve(case_from(elastic(conditions)), tmp_path)
+    assert [(i.code, i.pointer, i.found) for i in run.issues] == [
+        ("backend.not_well_posed", "/physics/body/boundary_conditions", "x, y")
+    ]
+    assert run.results is None

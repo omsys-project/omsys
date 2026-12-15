@@ -130,6 +130,22 @@ def test_results_open_with_vtk(text: str, steps: int, tmp_path: Path) -> None:
         assert seen["times"] == pytest.approx([0, 15, 30, 45, 60])
 
 
+@pytest.mark.parametrize("name", ["elastic_plate.yaml", "elastic_cube.yaml"])
+def test_elasticity_results_open_with_vtk(name: str, tmp_path: Path) -> None:
+    result = run(tmp_path, (ROOT / "tests/model/cases/valid" / name).read_text("utf-8"))
+    assert result.ok, result.issues
+    record = result.record
+    seen = {}
+    for file in record["results"]:
+        (field,) = file["fields"]
+        (step,) = open_with_vtk(result.directory / file["file"])["steps"]
+        assert step["arrays"] == [field["name"]]
+        assert step["points"] == record["mesh"]["nodes"]
+        seen[field["name"]] = (step["components"][0], field["unit"])
+    # Vectors have three components and the stress nine, in 2D as in 3D (ADR 0066).
+    assert seen == {"displacement": (3, "m"), "stress": (9, "Pa"), "von_mises_stress": (1, "Pa")}
+
+
 def test_case_without_source_or_flux_solves(tmp_path: Path) -> None:
     # Only a fixed temperature and insulated sides: the right-hand side is empty, and
     # the exact solution is that temperature everywhere.
@@ -249,8 +265,8 @@ SWEEP = {
     "unit_square.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
-    "elastic_plate.yaml": ("refused", ["backend.unsupported_physics"]),
-    "elastic_cube.yaml": ("refused", ["backend.unsupported_physics"]),
+    "elastic_plate.yaml": ("succeeded", []),
+    "elastic_cube.yaml": ("succeeded", []),
     "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),
     "existing_mesh.yaml": ("failed", ["mesh.file_not_found"]),
     "plate_step.yaml": ("failed", ["mesh.file_not_found"]),
