@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Refines: [0047](0047-physics-section-and-heat-transfer.md)
+- Refined by: [0069](0069-fenicsx-linear-elasticity.md)
 
 ## Context
 

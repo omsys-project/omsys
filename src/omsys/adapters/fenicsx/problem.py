@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from omsys.model.errors import Issue
 from omsys.pipeline.interfaces import ExpressionConversion, Message
 
 Value = float | ExpressionConversion
@@ -31,6 +32,37 @@ class Condition(Message):
     """Heat transfer coefficient, W/(m²·K), for convection."""
     ambient: Value | None = None
     """Ambient temperature (K), for convection."""
+
+
+Axis = Literal["x", "y", "z"]
+HEAT_FIELDS = ("temperature",)
+ELASTICITY_FIELDS = ("displacement", "stress", "von_mises_stress")
+"""The result fields the solver writes, one VTKHDF file each (ADR 0057, ADR 0069)."""
+
+
+class ElasticCondition(Message):
+    """A boundary condition of linear elasticity on the facets with one tag."""
+
+    pointer: str
+    region: str
+    tag: int
+    type: Literal["displacement", "traction", "pressure"]
+    components: dict[Axis, Value] = Field(default_factory=dict)
+    """Displacement (m) or traction (Pa) by axis; displacements left out are free,
+    tractions left out are 0."""
+    pressure: Value | None = None
+    """Pressure (Pa) pushing on the boundary, for ``pressure``."""
+
+
+class Elasticity(Message):
+    """Linear elasticity, for the ``linear_elasticity`` catalog entry (ADR 0066)."""
+
+    youngs_modulus: float
+    poisson_ratio: float
+    plane: Literal["stress", "strain"] | None
+    """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
+    body_force: dict[Axis, Value] = Field(default_factory=dict)
+    conditions: list[ElasticCondition] = Field(default_factory=list)
 
 
 class TimeSettings(Message):
@@ -54,7 +86,11 @@ class LinearSolverSettings(Message):
 
 
 class FenicsxProblem(Message):
-    """Heat conduction on a mesh, as the FEniCSx solver reads it."""
+    """Heat conduction or linear elasticity on a mesh, as the FEniCSx solver reads it.
+
+    ``elasticity`` is set for linear elasticity; otherwise the problem is heat
+    conduction, with ``conductivity`` and the fields after it.
+    """
 
     format: Literal["omsys-fenicsx/v1"] = "omsys-fenicsx/v1"
     mesh: str
@@ -64,7 +100,8 @@ class FenicsxProblem(Message):
     """JSON pointer of the physics block in the case, for error messages."""
     domain_region: str
     domain_tag: int
-    conductivity: float
+    elasticity: Elasticity | None = None
+    conductivity: float | None = None
     density: float | None = None
     specific_heat: float | None = None
     source: Value | None = None
@@ -76,8 +113,15 @@ class FenicsxProblem(Message):
     """``solver.backend_options.fenicsx.petsc_options``, applied after omsys's own options."""
 
 
-def petsc_options(linear: LinearSolverSettings, ranks: int) -> dict[str, Any]:
-    """Return the PETSc options for the linear solver settings (ADR 0057)."""
+def petsc_options(
+    linear: LinearSolverSettings, ranks: int, *, vector: bool = False
+) -> dict[str, Any]:
+    """Return the PETSc options for the linear solver settings (ADR 0057).
+
+    Algebraic multigrid is BoomerAMG for a scalar field, and PETSc's GAMG for a
+    vector one, which builds its coarse spaces from the rigid-body modes the solver
+    attaches (ADR 0069).
+    """
     if linear.method == "direct":
         return {
             "ksp_type": "preonly",
@@ -91,7 +135,9 @@ def petsc_options(linear: LinearSolverSettings, ranks: int) -> dict[str, Any]:
     }
     preconditioner = linear.preconditioner or "amg"
     if preconditioner == "amg":
-        options |= {"pc_type": "hypre", "pc_hypre_type": "boomeramg"}
+        options |= (
+            {"pc_type": "gamg"} if vector else {"pc_type": "hypre", "pc_hypre_type": "boomeramg"}
+        )
     elif preconditioner == "ilu":
         options |= (
             {"pc_type": "ilu"} if ranks == 1 else {"pc_type": "bjacobi", "sub_pc_type": "ilu"}
@@ -103,4 +149,21 @@ def petsc_options(linear: LinearSolverSettings, ranks: int) -> dict[str, Any]:
 
 def petsc_options_for(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
     """Return every PETSc option the solver sets: omsys's, then the case's own."""
-    return petsc_options(problem.linear, ranks) | dict(problem.petsc_options)
+    vector = problem.elasticity is not None
+    return petsc_options(problem.linear, ranks, vector=vector) | dict(problem.petsc_options)
+
+
+def sliding(pointer: str, free: list[str]) -> Issue:
+    """Return the issue of an elastic body whose displacement no boundary holds along ``free``.
+
+    The body could slide that way, so the displacement is not determined.
+    """
+    return Issue(
+        "backend.not_well_posed",
+        pointer,
+        "no boundary prescribes the displacement along "
+        + " or ".join(free)
+        + ", so the body is free to move that way and the displacement is not determined",
+        found=", ".join(free),
+        fix="add a displacement condition with " + ", ".join(f"`{a}`" for a in free),
+    )

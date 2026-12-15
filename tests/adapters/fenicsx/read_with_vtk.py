@@ -1,7 +1,7 @@
 """Open a result file with VTK's VTKHDF reader, the one ParaView uses; print what it sees.
 
 Run in the ``vtk`` environment. Prints JSON: the time steps, and for each step the
-number of points and cells and the point arrays.
+number of points and cells, the point arrays and how many components each has.
 """
 
 import json
@@ -31,6 +31,7 @@ for t in times or [None]:
             "points": grid.GetNumberOfPoints(),
             "cells": grid.GetNumberOfCells(),
             "arrays": arrays,
+            "components": [data.GetArray(i).GetNumberOfComponents() for i in range(len(arrays))],
             "range": list(temperature.GetRange()) if temperature is not None else None,
         }
     )

@@ -3,7 +3,11 @@
 Run as ``python -m omsys.adapters.fenicsx.solver DIRECTORY``, alone or under
 ``mpiexec``. It writes into DIRECTORY:
 
-- ``temperature.vtkhdf``: the temperature at the mesh nodes, one step per output time;
+- for heat conduction, ``temperature.vtkhdf``: the temperature at the mesh nodes, one
+  step per output time;
+- for linear elasticity, ``displacement.vtkhdf``, ``stress.vtkhdf`` and
+  ``von_mises_stress.vtkhdf``: each field at the mesh nodes, vectors with three
+  components and the stress as a 3-by-3 tensor (ADR 0069);
 - ``results.json``: the result files and their fields, read by ``collect``;
 - ``diagnostics.json``: convergence, timings, messages and coded issues.
 
@@ -19,7 +23,7 @@ import math
 import sys
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +34,15 @@ from dolfinx.fem.petsc import LinearProblem
 from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
-from omsys.adapters.fenicsx.problem import FenicsxProblem, Value, petsc_options_for
+from omsys.adapters.fenicsx.problem import (
+    ELASTICITY_FIELDS,
+    HEAT_FIELDS,
+    Axis,
+    FenicsxProblem,
+    Value,
+    petsc_options_for,
+    sliding,
+)
 from omsys.model.errors import Issue
 from omsys.model.expressions import (
     CallNode,
@@ -42,8 +54,6 @@ from omsys.model.expressions import (
 )
 from omsys.pipeline.interfaces import ConvergenceRecord, Diagnostics, EngineMessage
 
-RESULT_FILE = "temperature.vtkhdf"
-FIELD = "temperature"
 CASE_ISSUE_EXIT = 3
 """Exit status when the case cannot be solved for a reason reported as a coded issue."""
 
@@ -101,7 +111,10 @@ def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
 
 
 class Solver:
-    """Heat conduction with Lagrange elements, steady or with fixed time steps."""
+    """Heat conduction, steady or with fixed time steps, or static linear elasticity.
+
+    Lagrange elements of the mesh's geometric order; vector ones for the displacement.
+    """
 
     def __init__(self, directory: Path, comm: MPI.Comm) -> None:
         """Read the native case in ``directory`` and its mesh, on every rank of ``comm``."""
@@ -125,9 +138,11 @@ class Solver:
         self.facet_tags = data.facet_tags
         # The degree of the mesh's geometry, so the nodes of the result file are the
         # degrees of freedom (see ``write``).
-        degree = self.mesh.geometry.cmap.degree
-        self.V = fem.functionspace(self.mesh, ("Lagrange", degree))
+        self.degree = self.mesh.geometry.cmap.degree
+        shape = (self.problem.dimension,) if self.problem.elasticity is not None else ()
+        self.V = fem.functionspace(self.mesh, ("Lagrange", self.degree, shape))
         self.x = ufl.SpatialCoordinate(self.mesh)
+        self.zero = fem.Constant(self.mesh, np.float64(0.0))
         self.dx = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)(
             self.problem.domain_tag
         )
@@ -190,6 +205,7 @@ class Solver:
         the domain.
         """
         p = self.problem
+        assert p.conductivity is not None
         form = p.conductivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * self.dx
         if p.source is not None:
             form -= self.value(p.source, t) * v * self.dx
@@ -244,20 +260,31 @@ class Solver:
     # --- solve ---------------------------------------------------------------------------
 
     def linear_problem(
-        self, form: Any, u: fem.Function, bcs: list[fem.DirichletBC]
+        self,
+        form: Any,
+        u: fem.Function,
+        bcs: list[fem.DirichletBC],
+        options: dict[str, Any] | None = None,
     ) -> LinearProblem:
-        """Make a linear problem with the chosen solver and its PETSc options."""
+        """Make a linear problem with the chosen solver and its PETSc options.
+
+        ``options`` replaces the case's solver options, for auxiliary solves.
+        """
         a, L = ufl.system(form)
         if L.empty():  # no source and no flux: dolfinx needs a right-hand side all the same
-            zero = fem.Constant(self.mesh, np.float64(0.0))
-            L = zero * ufl.TestFunction(self.V) * ufl.dx(domain=self.mesh)
+            space = u.function_space
+            zero = fem.Constant(self.mesh, np.zeros(space.value_shape, dtype=np.float64))
+            v = ufl.TestFunction(space)
+            L = (ufl.inner(zero, v) if space.value_shape else zero * v) * ufl.dx(domain=self.mesh)
         return LinearProblem(
             a,
             L,
             bcs=bcs,
             u=u,
             petsc_options_prefix=f"omsys_{id(form)}_",
-            petsc_options=petsc_options_for(self.problem, self.comm.size),
+            petsc_options=(
+                petsc_options_for(self.problem, self.comm.size) if options is None else options
+            ),
         )
 
     def check(self, problem: LinearProblem, t: float | None) -> None:
@@ -283,16 +310,22 @@ class Solver:
                 )
             )
 
-    def solve(self) -> None:
-        """Solve, writing the result file and its time steps."""
+    def solve(self) -> list[str]:
+        """Solve, writing the result files; return the fields written."""
+        if self.problem.elasticity is not None:
+            self.solve_elasticity()
+            return list(ELASTICITY_FIELDS)
+        self.solve_heat()
+        return list(HEAT_FIELDS)
+
+    def solve_heat(self) -> None:
+        """Solve heat conduction, writing the temperature and its time steps."""
         p = self.problem
         u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
-        output = self.directory / RESULT_FILE
+        (field,) = HEAT_FIELDS
+        output = self.directory / f"{field}.vtkhdf"
         uh = fem.Function(self.V)
         start = time.perf_counter()
-        if self.comm.rank == 0:
-            output.unlink(missing_ok=True)
-        self.comm.barrier()
         vtkhdf.write_mesh(str(output), self.mesh)
 
         if p.time is None:
@@ -357,22 +390,195 @@ class Solver:
             EngineMessage(severity="info", text=f"{steps} steps of {dt:g} s with {p.time.scheme}")
         )
 
+    # --- linear elasticity ------------------------------------------------------------------
+
+    def vector(self, components: Mapping[Axis, Value]) -> Any:
+        """Return a vector of the mesh's dimension from components by axis; 0 where left out."""
+        axes: tuple[Axis, ...] = ("x", "y", "z")[: self.problem.dimension]
+        # steady: expressions cannot use t (ADR 0056), so it is given as 0
+        return ufl.as_vector(
+            [self.value(components[a], self.zero) if a in components else self.zero for a in axes]
+        )
+
+    def displacement_conditions(self) -> list[fem.DirichletBC]:
+        """Return one Dirichlet condition per prescribed displacement component."""
+        assert self.problem.elasticity is not None
+        tdim = self.mesh.topology.dim
+        found = []
+        for condition in self.problem.elasticity.conditions:
+            if condition.type != "displacement":
+                continue
+            facets = self.facet_tags.find(condition.tag)
+            for axis, value in condition.components.items():
+                sub = self.V.sub("xyz".index(axis))
+                expression = self.value(value, self.zero)
+                if isinstance(expression, float):  # a constant, or one that folds to one
+                    dofs = fem.locate_dofs_topological(sub, tdim - 1, facets)
+                    found.append(fem.dirichletbc(np.float64(expression), dofs, sub))
+                    continue
+                collapsed, _ = sub.collapse()
+                target = fem.Function(collapsed)
+                target.interpolate(
+                    fem.Expression(
+                        expression, collapsed.element.interpolation_points, comm=self.mesh.comm
+                    )
+                )
+                dofs = fem.locate_dofs_topological((sub, collapsed), tdim - 1, facets)
+                found.append(fem.dirichletbc(target, dofs, sub))
+        return found
+
+    def solve_elasticity(self) -> None:
+        """Solve static linear elasticity and write displacement, stress and von Mises stress.
+
+        sigma = lambda tr(eps) I + 2 mu eps; in plane stress lambda is replaced by
+        2 lambda mu / (lambda + 2 mu) (ADR 0066).
+        The stress is projected onto Lagrange elements of the mesh order, so it has
+        values at the mesh nodes.
+        """
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        # validation requires `plane` exactly on a 2D mesh (ADR 0066)
+        assert (self.problem.dimension == 2) == (elasticity.plane is not None)
+        self.check_held()
+        start = time.perf_counter()
+        E, nu = elasticity.youngs_modulus, elasticity.poisson_ratio
+        mu = E / (2 * (1 + nu))
+        lam = E * nu / ((1 + nu) * (1 - 2 * nu))
+        in_plane = 2 * lam * mu / (lam + 2 * mu) if elasticity.plane == "stress" else lam
+
+        def strain(w: Any) -> Any:
+            return ufl.sym(ufl.grad(w))
+
+        def stress(w: Any) -> Any:
+            identity = ufl.Identity(self.problem.dimension)
+            return in_plane * ufl.tr(strain(w)) * identity + 2 * mu * strain(w)
+
+        u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
+        form = ufl.inner(stress(u), strain(v)) * self.dx
+        if elasticity.body_force:
+            form -= ufl.inner(self.vector(elasticity.body_force), v) * self.dx
+        n = ufl.FacetNormal(self.mesh)
+        for condition in elasticity.conditions:
+            ds = self.ds(condition.tag)
+            if condition.type == "traction":
+                form -= ufl.inner(self.vector(condition.components), v) * ds
+            elif condition.type == "pressure":
+                form += self.value(condition.pressure, self.zero) * ufl.inner(n, v) * ds
+        uh = fem.Function(self.V)
+        problem = self.linear_problem(form, uh, self.displacement_conditions())
+        if petsc_options_for(self.problem, self.comm.size).get("pc_type") == "gamg":
+            problem.A.setNearNullSpace(self.rigid_body_modes())
+        problem.solve()
+        self.check(problem, None)
+        self.timings["solve"] = time.perf_counter() - start
+
+        start = time.perf_counter()
+        sigma = stress(uh)
+        if self.problem.dimension == 2:
+            # The out-of-plane stress: 0 in plane stress, lambda tr(eps) in plane strain.
+            szz = 0.0 if elasticity.plane == "stress" else lam * ufl.tr(strain(uh))
+            sigma = ufl.as_tensor(
+                [
+                    [sigma[0, 0], sigma[0, 1], 0.0],
+                    [sigma[1, 0], sigma[1, 1], 0.0],
+                    [0.0, 0.0, szz],
+                ]
+            )
+        deviator = sigma - ufl.tr(sigma) / 3 * ufl.Identity(3)
+        von_mises = ufl.sqrt(1.5 * ufl.inner(deviator, deviator))
+        stress_h = self.project(sigma, (3, 3))
+        von_mises_h = self.project(von_mises, ())
+        self.timings["stress"] = time.perf_counter() - start
+
+        for name, field in zip(ELASTICITY_FIELDS, (uh, stress_h, von_mises_h), strict=True):
+            output = self.directory / f"{name}.vtkhdf"
+            vtkhdf.write_mesh(str(output), self.mesh)
+            self.write(output, field, 0.0)
+
+    def check_held(self) -> None:
+        """Refuse a case whose displacement conditions leave an axis of the mesh free.
+
+        The backend checks this before the run when the geometry fixes the dimension;
+        a mesh file or a ``.geo`` geometry is checked here, once the mesh is read.
+        """
+        assert self.problem.elasticity is not None
+        held = {
+            axis
+            for condition in self.problem.elasticity.conditions
+            if condition.type == "displacement"
+            for axis in condition.components
+        }
+        axes = ("x", "y", "z")[: self.problem.dimension]
+        free = [axis for axis in axes if axis not in held]
+        if free:
+            raise CaseIssue(sliding(f"{self.problem.physics}/boundary_conditions", free))
+
+    def rigid_body_modes(self) -> Any:
+        """Return the rigid-body motions as a PETSc null space, which multigrid needs."""
+        from dolfinx import la
+        from petsc4py import PETSc
+
+        dimension = self.problem.dimension
+        index_map = self.V.dofmap.index_map
+        count = 3 if dimension == 2 else 6
+        modes = [la.vector(index_map, dimension, dtype=PETSc.ScalarType) for _ in range(count)]
+        arrays = [mode.array for mode in modes]
+        x = self.V.tabulate_dof_coordinates()[: index_map.size_local]
+        node = np.arange(index_map.size_local)
+        for i in range(dimension):  # translations
+            arrays[i][node * dimension + i] = 1.0
+        # rotations: about z in 2D; about x, y and z in 3D
+        rotations = [(0, 1)] if dimension == 2 else [(0, 1), (1, 2), (2, 0)]
+        for k, (a, b) in enumerate(rotations, start=dimension):
+            arrays[k][node * dimension + a] = -x[:, b]
+            arrays[k][node * dimension + b] = x[:, a]
+        la.orthonormalize(modes)
+        return PETSc.NullSpace().create(vectors=[mode.petsc_vec for mode in modes])
+
+    def project(self, expression: Any, shape: tuple[int, ...]) -> fem.Function:
+        """Return the L2 projection of ``expression`` onto Lagrange elements of the mesh order."""
+        space = fem.functionspace(self.mesh, ("Lagrange", self.degree, shape))
+        p, q = ufl.TrialFunction(space), ufl.TestFunction(space)
+        projected = fem.Function(space)
+        direct = {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
+        form = ufl.inner(p, q) * self.dx - ufl.inner(expression, q) * self.dx
+        problem = self.linear_problem(form, projected, [], options=direct)
+        problem.solve()
+        reason = problem.solver.getConvergedReason()
+        if reason <= 0:
+            raise CaseIssue(
+                Issue(
+                    "backend.solver_failed",
+                    self.problem.physics,
+                    f"projecting the stress to the mesh nodes failed (PETSc reason {reason})",
+                    found=str(reason),
+                )
+            )
+        return projected
+
+    # --- output ------------------------------------------------------------------------------
+
     def write(self, output: Path, u: fem.Function, t: float) -> None:
-        """Append the temperature at the mesh nodes, at time ``t``."""
-        nodes = np.zeros(self.mesh.geometry.x.shape[0])
-        nodes[self.mesh.geometry.dofmap.ravel()] = u.x.array[self.V.dofmap.list.ravel()]
+        """Append a field at the mesh nodes, at time ``t``; vectors get three components."""
+        space = u.function_space
+        size = space.dofmap.index_map_bs
+        values = u.x.array.reshape(-1, size)
+        nodes = np.zeros((self.mesh.geometry.x.shape[0], size))
+        nodes[self.mesh.geometry.dofmap.ravel()] = values[space.dofmap.list.ravel()]
+        if space.value_shape == (2,):  # a 2D vector: z = 0, as VTK expects three
+            nodes = np.hstack([nodes, np.zeros((nodes.shape[0], 1))])
         local = self.mesh.geometry.index_map().size_local
-        vtkhdf.write_point_data(str(output), self.mesh, nodes[:local], t)
+        vtkhdf.write_point_data(str(output), self.mesh, nodes[:local].ravel(), t)
 
 
-def rename_field(output: Path) -> None:
-    """Name the written field ``temperature`` (dolfinx names point data ``u``)."""
+def rename_field(output: Path, field: str) -> None:
+    """Name the written field after the file (dolfinx names point data ``u``)."""
     import h5py
 
     with h5py.File(output, "r+") as file:
         root = file["VTKHDF"]
-        root["PointData"].move("u", FIELD)
-        root["Steps"]["PointDataOffsets"].move("u", FIELD)
+        root["PointData"].move("u", field)
+        root["Steps"]["PointDataOffsets"].move("u", field)
 
 
 def main(argv: list[str]) -> int:
@@ -384,7 +590,7 @@ def main(argv: list[str]) -> int:
     status = 0
     try:
         solver = Solver(directory, comm)
-        solver.solve()
+        fields = solver.solve()
     except CaseIssue as err:
         issues.append(err.issue)
         status = CASE_ISSUE_EXIT
@@ -398,21 +604,18 @@ def main(argv: list[str]) -> int:
     comm.barrier()
     if comm.rank == 0:
         if status == 0:
-            rename_field(directory / RESULT_FILE)
-            (directory / "results.json").write_text(
-                json.dumps(
+            files = []
+            for field in fields:
+                rename_field(directory / f"{field}.vtkhdf", field)
+                files.append(
                     {
-                        "files": [
-                            {
-                                "path": RESULT_FILE,
-                                "format": "vtkhdf",
-                                "fields": [{"name": FIELD, "location": "point"}],
-                            }
-                        ]
-                    },
-                    indent=2,
-                ),
-                encoding="utf-8",
+                        "path": f"{field}.vtkhdf",
+                        "format": "vtkhdf",
+                        "fields": [{"name": field, "location": "point"}],
+                    }
+                )
+            (directory / "results.json").write_text(
+                json.dumps({"files": files}, indent=2), encoding="utf-8"
             )
         diagnostics = Diagnostics(
             converged=status == 0,

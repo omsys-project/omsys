@@ -106,3 +106,32 @@ def test_petsc_options_that_write_files_or_load_code_are_refused() -> None:
         ("fenicsx.option_not_allowed", f"{base}/{name}")
         for name in ("ksp_rtol", "ksp_view", "options_file", "pc_type")
     ]
+
+
+ELASTIC = """
+schema: omsys/v0.1
+problem: {{kind: field}}
+geometry: {geometry}
+mesh: {{generator: gmsh, size: 0.5}}
+materials: {{steel: {{youngs_modulus: 200 GPa, poisson_ratio: 0.25}}}}
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    {plane}
+    boundary_conditions:
+      - {{boundary: xmin, type: displacement, x: 0 m, y: 0 m}}
+"""
+
+
+def test_an_elastic_body_free_along_an_axis_is_rejected_before_meshing() -> None:
+    def found(geometry: str, plane: str) -> list[str | None]:
+        result = validate_case(parse_case_text(ELASTIC.format(geometry=geometry, plane=plane)))
+        assert result.ok, result.issues
+        issues = FenicsxBackend().validate(SICase.from_validation(result)).issues
+        assert {i.code for i in issues} <= {"backend.not_well_posed"}
+        return [i.found for i in issues]
+
+    assert found("{shape: box, min: [0, 0, 0], max: [1, 1, 1]}", "") == ["z"]
+    assert found("{shape: rectangle, min: [0, 0], max: [1, 1]}", "plane: stress") == []

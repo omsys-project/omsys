@@ -130,6 +130,22 @@ def test_results_open_with_vtk(text: str, steps: int, tmp_path: Path) -> None:
         assert seen["times"] == pytest.approx([0, 15, 30, 45, 60])
 
 
+@pytest.mark.parametrize("name", ["elastic_plate.yaml", "elastic_cube.yaml"])
+def test_elasticity_results_open_with_vtk(name: str, tmp_path: Path) -> None:
+    result = run(tmp_path, (ROOT / "tests/model/cases/valid" / name).read_text("utf-8"))
+    assert result.ok, result.issues
+    record = result.record
+    seen = {}
+    for file in record["results"]:
+        (field,) = file["fields"]
+        (step,) = open_with_vtk(result.directory / file["file"])["steps"]
+        assert step["arrays"] == [field["name"]]
+        assert step["points"] == record["mesh"]["nodes"]
+        seen[field["name"]] = (step["components"][0], field["unit"])
+    # Vectors have three components and the stress nine, in 2D as in 3D (ADR 0066).
+    assert seen == {"displacement": (3, "m"), "stress": (9, "Pa"), "von_mises_stress": (1, "Pa")}
+
+
 def test_case_without_source_or_flux_solves(tmp_path: Path) -> None:
     # Only a fixed temperature and insulated sides: the right-hand side is empty, and
     # the exact solution is that temperature everywhere.
@@ -200,8 +216,12 @@ def test_same_case_gives_the_same_record(text: str, tmp_path: Path) -> None:
     assert reports[0].split("## Timing")[0] == reports[1].split("## Timing")[0]
 
 
+@pytest.mark.parametrize("name", ["transient", "elastic_plate.yaml"])
 def test_cli_runs_a_case_with_fenicsx(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     from omsys.cli import main
     from omsys.cli.commands import output_schema
@@ -209,7 +229,8 @@ def test_cli_runs_a_case_with_fenicsx(
     monkeypatch.setenv("OMSYS_CONFIG", str(tmp_path / "no-config.toml"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "case.yaml").write_text(TRANSIENT, encoding="utf-8")
+    text = TRANSIENT if name == "transient" else (VALID / name).read_text("utf-8")
+    (tmp_path / "case.yaml").write_text(text, encoding="utf-8")
 
     def call(*argv: str) -> tuple[int, dict[str, Any]]:
         code = main([*argv, "--json"])
@@ -249,8 +270,8 @@ SWEEP = {
     "unit_square.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
-    "elastic_plate.yaml": ("refused", ["backend.unsupported_physics"]),
-    "elastic_cube.yaml": ("refused", ["backend.unsupported_physics"]),
+    "elastic_plate.yaml": ("succeeded", []),
+    "elastic_cube.yaml": ("succeeded", []),
     "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),
     "existing_mesh.yaml": ("failed", ["mesh.file_not_found"]),
     "plate_step.yaml": ("failed", ["mesh.file_not_found"]),
@@ -293,6 +314,8 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
 
     case = tmp_path / "case.yaml"
     case.write_text(STEADY, encoding="utf-8")
+    elastic = tmp_path / "elastic.yaml"
+    elastic.write_bytes((VALID / "elastic_plate.yaml").read_bytes())
     server = StdioServerParameters(
         command=sys.executable,
         args=["-m", "omsys.cli", "mcp"],
@@ -311,6 +334,7 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
         ("check", {"case": str(case), "backend": "fenicsx"}),
         ("run", {"case": str(case)}),
         ("verify", {"benchmark": str(ROOT / "benchmarks/heat_transfer/manufactured_square.yaml")}),
+        ("run", {"case": str(elastic)}),
     ]
 
     async def go() -> tuple[list[str], list[dict[str, Any]]]:
@@ -343,3 +367,8 @@ def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
     record = json.loads((Path(run["directory"]) / "run.json").read_text("utf-8"))
     assert record["status"] == "succeeded"
     assert record["backend"]["name"] == "fenicsx"
+    elastic_run = documents[7]["result"]  # linear elasticity, through MCP too
+    assert elastic_run["status"] == "succeeded"
+    elastic_record = json.loads((Path(elastic_run["directory"]) / "run.json").read_text("utf-8"))
+    fields = [f["name"] for file in elastic_record["results"] for f in file["fields"]]
+    assert fields == ["displacement", "stress", "von_mises_stress"]

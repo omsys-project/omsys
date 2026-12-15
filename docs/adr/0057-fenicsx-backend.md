@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Refines: [0029](0029-fenicsx-version-pin.md), [0016](0016-backend-adapter-contract.md)
+- Refined by: [0069](0069-fenicsx-linear-elasticity.md)
 - Amends: [0051](0051-backend-contract-v1.md) (diagnostics carry coded issues; four generic `backend.*` codes), [0052](0052-isolated-runner.md) (the runner stops a step's process group), [0055](0055-solver-section.md) (the step divides the run)
 
 ## Context
