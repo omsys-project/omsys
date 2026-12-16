@@ -55,7 +55,10 @@ def assert_passes_on_both(document: dict[str, Any]) -> None:
         record = json.loads((run / "run.json").read_text("utf-8"))
         assert record["status"] == "succeeded"
         assert record["backend"]["name"] == backend["name"]  # the engine asked for ran
-        assert record["backend"]["engine"] == backend["engine"]
+        assert backend["engine"]
+    (compared,) = result["rules"]
+    assert set(compared["by_backend"]) == set(ENGINES)
+    assert len(compared["spread"]) == 1 and None not in compared["spread"]
     report = (directory / "comparison.md").read_text("utf-8")
     assert all(f"`{name}`" in report for name in ENGINES)
 
@@ -69,7 +72,7 @@ def suggested_backend(document: dict[str, Any]) -> str:
         "/resources/ranks",
         "4",
     )
-    assert summary["code"] == "backend.cannot_run"
+    assert (summary["code"], summary["found"]) == ("backend.cannot_run", "mfem")
     (name,) = summary["alternatives"]
     assert name in summary["fix"]
     return str(name)

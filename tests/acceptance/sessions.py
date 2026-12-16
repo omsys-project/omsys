@@ -21,10 +21,16 @@ Call = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
 def environment(folder: Path) -> dict[str, str]:
-    """A user's environment, with no limits file of theirs and state kept in ``folder``."""
+    """A user's environment, with limits of its own and state kept in ``folder``.
+
+    The limits allow 4 ranks whatever the machine's CPU count, which is the default
+    limit: the M2 case must be refused by the backend, not by the limits.
+    """
+    config = folder / "config.toml"
+    config.write_text("[limits]\nranks = 4\n", encoding="utf-8")
     return {
         **os.environ,
-        "OMSYS_CONFIG": str(folder / "no-config.toml"),
+        "OMSYS_CONFIG": str(config),
         "XDG_STATE_HOME": str(folder / "state"),
     }
 
@@ -61,6 +67,8 @@ def mcp_session(folder: Path, script: Callable[[Call], Awaitable[None]]) -> None
         env=environment(folder),
     )
 
+    failures: list[Exception] = []
+
     async def session() -> None:
         async with Client(server, read_timeout_seconds=TIMEOUT) as client:
 
@@ -72,6 +80,11 @@ def mcp_session(folder: Path, script: Callable[[Call], Awaitable[None]]) -> None
                 Draft202012Validator(output_schema()).validate(document)
                 return document
 
-            await script(call)
+            try:
+                await script(call)
+            except Exception as err:  # raised below, outside the client's task groups
+                failures.append(err)
 
     anyio.run(session)
+    if failures:
+        raise failures[0]
