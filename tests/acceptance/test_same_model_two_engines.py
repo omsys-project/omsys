@@ -1,0 +1,118 @@
+"""Acceptance case of milestone M2, Same model, two engines (docs/planning/milestones.md).
+
+The shipped benchmark ``benchmarks/linear_elasticity/nafems_le1.yaml`` must pass on
+FEniCSx and on MFEM, and the same case asking MFEM for 4 processes must be refused with
+FEniCSx suggested. Both are done as a user and an agent would: through the ``omsys``
+command line, and through a scripted MCP session with ``omsys mcp`` over stdio. The
+benchmark's own rule judges the numbers (ADR 0071); the test reads its verdicts.
+
+Locally skipped when the ``gmsh``, ``fenicsx`` or ``mfem`` environment is not
+installed; in CI they must run.
+"""
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+from engines import ROOT, require
+from sessions import Call, command_line, mcp_session
+
+ENGINES = ["fenicsx", "mfem"]
+LE1 = ROOT / "benchmarks" / "linear_elasticity" / "nafems_le1.yaml"
+
+
+@pytest.fixture(autouse=True)
+def installed() -> None:
+    require("gmsh", *ENGINES)
+
+
+@pytest.fixture
+def four_processes(tmp_path: Path) -> Path:
+    """Write LE1's case, asking for 4 processes, beside a copy of its geometry."""
+    shutil.copy(LE1.with_suffix(".geo"), tmp_path)
+    case = tmp_path / "four_processes.yaml"
+    text = LE1.with_suffix(".case.yaml").read_text("utf-8")
+    case.write_text(text + "resources: {ranks: 4}\n", encoding="utf-8")
+    return case
+
+
+def assert_passes_on_both(document: dict[str, Any]) -> None:
+    """LE1 passed on each engine, by its published value, and the report shows both."""
+    assert document["ok"] is True and document["issues"] == [], document["issues"]
+    result = document["result"]
+    assert result["status"] == "passed"
+    assert [(b["name"], b["status"]) for b in result["backends"]] == [
+        (name, "passed") for name in ENGINES
+    ]
+    directory = Path(result["directory"])
+    for backend in result["backends"]:
+        (rule,) = backend["verification"]["rules"]
+        assert (rule["rule"], rule["status"]) == ("point_value", "passed")
+        (level,) = backend["verification"]["levels"]
+        run = directory / backend["directory"] / level["directory"]
+        record = json.loads((run / "run.json").read_text("utf-8"))
+        assert record["status"] == "succeeded"
+        assert record["backend"]["name"] == backend["name"]  # the engine asked for ran
+        assert backend["engine"]
+    (compared,) = result["rules"]
+    assert set(compared["by_backend"]) == set(ENGINES)
+    assert len(compared["spread"]) == 1 and None not in compared["spread"]
+    report = (directory / "comparison.md").read_text("utf-8")
+    assert all(f"`{name}`" in report for name in ENGINES)
+
+
+def suggested_backend(document: dict[str, Any]) -> str:
+    """MFEM refused the 4 processes; return the one backend the refusal suggests."""
+    assert document["ok"] is False
+    refusal, summary = document["issues"]
+    assert (refusal["code"], refusal["pointer"], refusal["found"]) == (
+        "backend.unsupported_resources",
+        "/resources/ranks",
+        "4",
+    )
+    assert (summary["code"], summary["found"]) == ("backend.cannot_run", "mfem")
+    (name,) = summary["alternatives"]
+    assert name in summary["fix"]
+    return str(name)
+
+
+def assert_nothing_ran(document: dict[str, Any]) -> None:
+    """The run was refused before meshing or solving."""
+    assert document["result"]["status"] == "refused"
+    record = json.loads((Path(document["result"]["directory"]) / "run.json").read_text("utf-8"))
+    assert record["mesh"] is None and record["results"] == []
+
+
+def test_through_the_command_line(tmp_path: Path, four_processes: Path) -> None:
+    named = [argument for name in ENGINES for argument in ("--backend", name)]
+    assert_passes_on_both(command_line(tmp_path, "compare", str(LE1), *named))
+
+    case = str(four_processes)
+    suggested = suggested_backend(command_line(tmp_path, "check", case, "--backend", "mfem"))
+    assert suggested == "fenicsx"
+    ran = command_line(tmp_path, "run", case, "--backend", "mfem")
+    assert suggested_backend(ran) == "fenicsx"
+    assert_nothing_ran(ran)
+    # The suggestion holds: FEniCSx accepts the same case.
+    accepted = command_line(tmp_path, "check", case, "--backend", suggested)
+    assert accepted["ok"] is True and accepted["result"]["backend"]["accepted"] is True
+
+
+def test_through_a_scripted_mcp_session(tmp_path: Path, four_processes: Path) -> None:
+    async def script(call: Call) -> None:
+        listed = await call("backends", {})
+        assert set(ENGINES) <= {b["name"] for b in listed["result"]["backends"]}
+        assert_passes_on_both(await call("compare", {"benchmark": str(LE1), "backends": ENGINES}))
+
+        case = str(four_processes)
+        suggested = suggested_backend(await call("check", {"case": case, "backend": "mfem"}))
+        assert suggested == "fenicsx"
+        ran = await call("run", {"case": case, "backend": "mfem"})
+        assert suggested_backend(ran) == "fenicsx"
+        assert_nothing_ran(ran)
+        accepted = await call("check", {"case": case, "backend": suggested})
+        assert accepted["ok"] is True and accepted["result"]["backend"]["accepted"] is True
+
+    mcp_session(tmp_path, script)

@@ -47,7 +47,7 @@ Acceptance: heat conduction with a manufactured solution on FEniCSx; convergence
 
 ## M2 — Same model, two engines
 
-Acceptance: NAFEMS LE1 passes on FEniCSx and MFEM; asking MFEM for 4 processes is rejected and FEniCSx is suggested, through the CLI and MCP.
+Acceptance: NAFEMS LE1 passes on FEniCSx and MFEM; asking MFEM for 4 processes is rejected and FEniCSx is suggested, through the CLI and MCP. Tested by [`tests/acceptance/test_same_model_two_engines.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_same_model_two_engines.py), which runs the shipped benchmark both ways in CI.
 
 | # | Task | Labels | Done when |
 |---|---|---|---|
