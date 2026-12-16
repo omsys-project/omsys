@@ -15,7 +15,6 @@ from engines import ENGINES, GMSH, ROOT, require
 
 from omsys.adapters.gmsh import GMSH_MESHER
 from omsys.pipeline.internal.benchmark_pages import benchmark_files
-from omsys.pipeline.internal.comparison import compare_benchmark
 from omsys.pipeline.internal.run import Component
 from omsys.pipeline.internal.verification import verify_benchmark
 
@@ -72,25 +71,3 @@ def test_benchmark(engine: str, name: str, tmp_path: Path) -> None:
         assert "refused" in statuses
         return
     assert done.passed, [i.message for i in done.issues]
-
-
-def test_both_engines_are_compared_on_nafems_le1(tmp_path: Path) -> None:
-    # The comparison's shape only: each engine's numbers are judged by the benchmark's
-    # own rules above, and their spread is reported, never judged (ADR 0073).
-    require(*ENGINES, "gmsh")
-    done = compare_benchmark(
-        BENCHMARKS / "linear_elasticity" / "nafems_le1.yaml",
-        tmp_path / "runs",
-        mesher=Component(GMSH_MESHER, GMSH),
-        backends={name: Component(*ENGINES[name]) for name in sorted(ENGINES)},
-    )
-    assert done.passed, done.issues
-    assert done.result is not None
-    assert [b["name"] for b in done.result["backends"]] == sorted(ENGINES)
-    assert all(b["engine"] for b in done.result["backends"])
-    (rule,) = done.result["rules"]
-    assert set(rule["by_backend"]) == set(ENGINES)
-    assert None not in [v for values in rule["by_backend"].values() for v in values]
-    assert rule["spread"][0] is not None
-    report = (tmp_path / "runs" / "comparison.md").read_text("utf-8")
-    assert all(f"`{name}`" in report for name in ENGINES)

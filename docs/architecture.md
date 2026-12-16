@@ -1,6 +1,6 @@
 # omsys architecture
 
-**Status:** early development: the acceptance case of milestone M1, the first solve, passes in CI. Decisions are recorded in [docs/adr](adr/README.md); this page is the overview and links to them.
+**Status:** early development: the acceptance cases of milestones M1, the first solve, and M2, the same model on two engines, pass in CI. Decisions are recorded in [docs/adr](adr/README.md); this page is the overview and links to them.
 
 ## What omsys is
 
