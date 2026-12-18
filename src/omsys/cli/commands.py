@@ -27,7 +27,9 @@ from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
-from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable
+from omsys.pipeline.internal.query import QueryError
+from omsys.pipeline.internal.query import query as answer
+from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable, read_record
 from omsys.pipeline.internal.run import (
     Component,
     RunDirectoryNotEmpty,
@@ -477,6 +479,30 @@ def report(directory: Path) -> Outcome:
             "html": written[1].name,
         }
     )
+
+
+def query(
+    directory: Path,
+    kind: str,
+    *,
+    field: str | None = None,
+    region: str | None = None,
+    point: list[float] | None = None,
+    time: float | None = None,
+) -> Outcome:
+    """Answer a query on a run's results (ADR 0075).
+
+    ``kind`` is ``contents``, ``stats``, ``probe``, ``integral`` or ``convergence``.
+    ``point`` is in metres and ``time`` in seconds; without ``time``, the last step.
+    """
+    try:
+        record = read_record(directory, run_record_schema())
+        result = answer(
+            directory.absolute(), record, kind, field=field, region=region, point=point, time=time
+        )
+    except (RecordUnreadable, QueryError) as err:
+        return Outcome(None, [err.issue])
+    return Outcome({"directory": str(directory.absolute()), **result})
 
 
 def verify(

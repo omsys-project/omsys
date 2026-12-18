@@ -8,7 +8,7 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 
 - [Architecture overview](architecture.md): how a run works, the problem model, the code layers and the backends.
 - [Architecture decision records](adr/README.md): every design decision, with its alternatives and consequences.
-- [Command line](reference/cli.md): `omsys check`, `run`, `report`, `verify`, `compare`, `schema`, `catalog`, `backends` and `errors`, and their JSON output.
+- [Command line](reference/cli.md): `omsys check`, `run`, `report`, `query`, `verify`, `compare`, `schema`, `catalog`, `backends` and `errors`, and their JSON output.
 - [MCP server](reference/mcp.md): the commands as MCP tools, for AI agents.
 - [Physics catalog](reference/catalog/index.md): the physics a case file can use, generated from the schema.
 - [FEniCSx backend](reference/backends/fenicsx.md): heat conduction on dolfinx, steady and transient, and static linear elasticity.

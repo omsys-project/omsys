@@ -26,8 +26,9 @@ omsys checks and runs engineering simulations described in case files (YAML, sch
 omsys/v0.1). Every tool returns an omsys-output/v1 document: `ok`, the command's
 `result`, and `issues`, each with a stable code, a JSON pointer into the case file and,
 where possible, alternatives and a fix. Read `schema` and `catalog` before writing a
-case; `check` it before you `run` it. Paths are files on the machine running omsys;
-give absolute paths. omsys reports only numbers its solvers computed.
+case; `check` it before you `run` it, and `query` a run for the numbers you need
+rather than estimating them. Paths are files on the machine running omsys; give
+absolute paths. omsys reports only numbers its solvers computed.
 """
 
 TOOL_NAMES = (
@@ -36,6 +37,7 @@ TOOL_NAMES = (
     "report",
     "verify",
     "compare",
+    "query",
     "schema",
     "catalog",
     "backends",
@@ -196,6 +198,36 @@ def build_server() -> MCPServer:
             "compare",
             lambda: commands.compare(
                 Path(benchmark), output=directory, backends=backends, wall_time=wall_time
+            ),
+        )
+
+    @server.tool(
+        title="Query a run's results",
+        description=(
+            "Answer a question about a run's results, from the run directory `run` and "
+            "omsys's own reading of its result files; nothing is estimated. `kind` is "
+            "`contents` (the fields, their components and times, and the mesh's regions), "
+            "`stats` (per component, the minimum and maximum at the nodes with where they "
+            "are, and the mean), `probe` (the field interpolated at `point`, in metres), "
+            "`integral` (of each component, over a region, a boundary or the whole mesh) "
+            "or `convergence` (the solver's history and messages, also for a failed run). "
+            "`field` names a result field; `region` a region or boundary of the mesh "
+            "(default: the whole mesh); `time` a step's time in seconds (default: the last)."
+        ),
+        annotations=_READ_ONLY,
+    )
+    async def query(
+        run: str,
+        kind: str,
+        field: str | None = None,
+        region: str | None = None,
+        point: list[float] | None = None,
+        time: float | None = None,
+    ) -> dict[str, Any]:
+        return await _in_thread(
+            "query",
+            lambda: commands.query(
+                Path(run), kind, field=field, region=region, point=point, time=time
             ),
         )
 

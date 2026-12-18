@@ -15,6 +15,7 @@ pixi run omsys check case.yaml --backend fenicsx   # validate and check against 
 pixi run omsys run case.yaml --backend fenicsx     # mesh, solve, and write run.json and the report
 pixi run omsys verify benchmarks/heat_transfer/manufactured_square.yaml --backend mfem   # check convergence
 pixi run omsys compare benchmarks/linear_elasticity/nafems_le1.yaml        # both engines, side by side
+pixi run omsys query runs/case-1 stats temperature --region xmin            # read the results of a run
 ```
 
 Every command takes `--json` and prints one document following a published schema. `omsys schema`, `omsys catalog`, `omsys backends` and `omsys errors` describe the case-file schema, the physics, the installed backends and every error code. `omsys mcp` serves the same commands as MCP tools. See the [command line](docs/reference/cli.md) and the [MCP server](docs/reference/mcp.md).

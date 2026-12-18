@@ -86,6 +86,14 @@ returns this list.
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
+| `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, integral or convergence, with the arguments each takes. |
+| `query.no_results` | error | The run has no results to query, or no diagnostics, since it did not get that far. | Query a run that succeeded; a failed run still has its convergence history. |
+| `query.no_step_at_time` | error | The result file has no step at the time given. | Give one of the times listed, in seconds, or leave the time out for the last step. |
+| `query.point_outside_mesh` | error | The point is not inside the mesh. | Give a point inside the geometry, in metres. |
+| `query.reader_unavailable` | error | Querying results needs numpy and h5py, which are not installed. | Install omsys with its verify extra: pip install 'omsys[verify]'. |
+| `query.unknown_field` | error | The run has no result field of that name. | Use one of the fields listed; `contents` lists them. |
+| `query.unknown_region` | error | The run's mesh has no region of that name. | Use one of the regions listed; `contents` lists them. |
+| `query.unsupported_result` | error | The result or mesh file is in a form a query does not read, so it is refused rather than read approximately. | Query a result of Lagrange lines, triangles or tetrahedra of order 1 or 2, in one piece; or query the whole mesh when its regions cannot be read. |
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |
 | `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |

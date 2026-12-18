@@ -170,10 +170,11 @@ ONE_PIECE = (
 )
 
 
-def _unsupported(path: Path, why: str, fix: str = ONE_PIECE) -> UnsupportedResult:
-    return UnsupportedResult(
-        Issue("verify.unsupported_result", "", f"{path.name} cannot be measured: {why}", fix=fix)
-    )
+def _unsupported(
+    path: Path, why: str, fix: str = ONE_PIECE, code: str = "verify.unsupported_result"
+) -> UnsupportedResult:
+    verb = "queried" if code.startswith("query.") else "measured"
+    return UnsupportedResult(Issue(code, "", f"{path.name} cannot be {verb}: {why}", fix=fix))
 
 
 @dataclass
@@ -189,14 +190,19 @@ class _Field:
     time: float
 
 
-def _read(path: Path, field: str, time: float | None) -> _Field:
-    """Read ``field`` at the step at ``time``, or at the last step when it is None."""
+def read_field(
+    path: Path, field: str, time: float | None, code: str = "verify.unsupported_result"
+) -> _Field:
+    """Read ``field`` at the step at ``time``, or at the last step when it is None.
+
+    A file that cannot be read as one piece is refused with ``code``.
+    """
     np, h5py = modules()
     try:
         with h5py.File(path, "r") as file:
             root = file["VTKHDF"]
             if root.attrs.get("Type") not in (b"UnstructuredGrid", "UnstructuredGrid"):
-                raise _unsupported(path, "it is not an unstructured grid")
+                raise _unsupported(path, "it is not an unstructured grid", code=code)
             steps = root["Steps"]
             times = steps["Values"][:]
             if time is None:
@@ -205,19 +211,23 @@ def _read(path: Path, field: str, time: float | None) -> _Field:
                 close = np.flatnonzero(np.isclose(times, time, rtol=1e-9, atol=1e-12))
                 if len(close) == 0:
                     written = ", ".join(f"{t:g}" for t in times)
-                    raise _unsupported(path, f"it has no step at t = {time:g} s (it has {written})")
+                    raise _unsupported(
+                        path, f"it has no step at t = {time:g} s (it has {written})", code=code
+                    )
                 step = int(close[0])
             if len(root["NumberOfPoints"]) != 1 or int(steps["NumberOfParts"][step]) != 1:
-                raise _unsupported(path, "it is written in more than one piece")
+                raise _unsupported(path, "it is written in more than one piece", code=code)
             if int(steps["PointOffsets"][step]) != 0 or int(steps["CellOffsets"][step]) != 0:
-                raise _unsupported(path, "its mesh changes between steps")
+                raise _unsupported(path, "its mesh changes between steps", code=code)
             if field not in root["PointData"]:
-                raise _unsupported(path, f"it has no point field named {field!r}")
+                raise _unsupported(path, f"it has no point field named {field!r}", code=code)
             points = root["Points"][:]
             start = int(steps["PointDataOffsets"][field][step])
             values = root["PointData"][field][start : start + points.shape[0]]
             if len(values) != points.shape[0]:
-                raise _unsupported(path, f"{field!r} does not have a value at every node")
+                raise _unsupported(
+                    path, f"{field!r} does not have a value at every node", code=code
+                )
             read = _Field(
                 points=points,
                 connectivity=root["Connectivity"][:],
@@ -227,13 +237,13 @@ def _read(path: Path, field: str, time: float | None) -> _Field:
                 time=float(times[step]),
             )
     except OSError as err:
-        raise _unsupported(path, f"it is not a readable HDF5 file ({err})") from err
+        raise _unsupported(path, f"it is not a readable HDF5 file ({err})", code=code) from err
     except KeyError as err:
-        raise _unsupported(path, f"it lacks the VTKHDF entry {err}") from err
+        raise _unsupported(path, f"it lacks the VTKHDF entry {err}", code=code) from err
     except (IndexError, ValueError) as err:
-        raise _unsupported(path, f"its VTKHDF entries do not agree ({err})") from err
+        raise _unsupported(path, f"its VTKHDF entries do not agree ({err})", code=code) from err
     if not np.all(np.isfinite(read.values)):
-        raise _unsupported(path, f"{field!r} holds NaN or infinite values")
+        raise _unsupported(path, f"{field!r} holds NaN or infinite values", code=code)
     return read
 
 
@@ -255,7 +265,7 @@ def l2_error(
 ) -> Measurement:
     """Return the L2 norm of ``field`` minus ``exact`` at the step at ``time`` (the last)."""
     np, _ = modules()
-    read = _read(path, field, time)
+    read = read_field(path, field, time)
     points, types, offsets = read.points, read.types, read.offsets
     if read.values.shape[1] != 1:
         raise _unsupported(path, f"{field!r} is not a scalar field")
@@ -296,7 +306,7 @@ def nodal_error(
     any order: the exact solution is only evaluated at the nodes.
     """
     np, _ = modules()
-    read = _read(path, field, time)
+    read = read_field(path, field, time)
     if read.values.shape[1] != len(exact):
         raise _unsupported(
             path,
@@ -333,7 +343,7 @@ def value_at(
     with no interpolation.
     """
     np, _ = modules()
-    read = _read(path, field, time)
+    read = read_field(path, field, time)
     count = read.values.shape[1]
     name = f"name a component from 0 to {count - 1}"
     if component is None and count != 1:

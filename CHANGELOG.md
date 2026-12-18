@@ -63,6 +63,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Fixed: FEniCSx reported a solution that is not a number as converged. Both backends now refuse values and solutions that are NaN or infinite (`backend.non_finite_value`) and conditions whose boundary is not in the mesh (`backend.boundary_not_in_mesh`) (ADR 0074).
 - Fixed: `omsys verify` passed a `max_error` rule whose error was NaN; an exact solution that is not finite where it is compared is now refused (ADR 0074).
 - Benchmarks `selected_regions`, conditions on regions named by selectors, and `submicron_square`, a shape smaller than a micrometre.
+- `omsys query` and the MCP tool `query`: a run's fields and regions, statistics per field and region, a probe at a point, integrals over a region or boundary, and the convergence history, from the run's result files and mesh. Curved quadratic cells are integrated over their own shape; anything a query cannot read exactly is refused with `query.unsupported_result` (ADR 0075).
 
 ### Changed
 

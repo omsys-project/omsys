@@ -8,6 +8,9 @@ omsys check CASE [--backend NAME [--wall-time TIME]] [--strict]
 omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a case into a new run directory
 omsys report DIR                               write a run's report again from its run.json
+omsys query DIR KIND [FIELD] [--region NAME] [--point X Y [Z]] [--time T]
+                                               query a run's results: contents, stats, probe,
+                                               integral or convergence
 omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a verification benchmark and judge its rules
 omsys compare BENCHMARK [--backend NAME]... [--output DIR] [--wall-time TIME]
@@ -40,6 +43,29 @@ omsys run case.yaml --backend fenicsx --wall-time "10 min"
 ```bash
 omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --backend mfem
 ```
+
+## Querying results
+
+`omsys query` answers questions about a run's results, reading its result files and the mesh it was solved on ([ADR 0075](../adr/0075-querying-results.md)):
+
+| Kind | Answers |
+|---|---|
+| `contents` | The result fields, with their units, components and written times, and the mesh's regions |
+| `stats FIELD` | Per component, and a vector's magnitude: the minimum and maximum at the nodes, with where they are, and the mean |
+| `probe FIELD --point X Y [Z]` | Each component at a point, in metres, interpolated in the cell that holds it |
+| `integral FIELD` | The integral of each component, and the length, area or volume integrated over |
+| `convergence` | The solver's history and messages, also for a run that failed |
+
+`--region` names a region or a boundary of the mesh; without it, a query covers the whole mesh. `--time` names a written step, in seconds; without it, the last. Components are named `value` for a scalar, `x` to `z` for a vector and `xx` to `zz`, row by row, for a tensor. In 2D an integral is per metre of thickness.
+
+```bash
+omsys query runs/nafems_le1-1 contents
+omsys query runs/nafems_le1-1 stats von_mises_stress --region membrane
+omsys query runs/nafems_le1-1 probe stress --point 2 0
+omsys query runs/nafems_le1-1 integral displacement --region outer --json
+```
+
+The field is evaluated with the shape functions of its own cells, curved quadratic ones included, and integrated exactly for quadratic fields. A query reads Lagrange lines, triangles and tetrahedra of order 1 or 2; anything else is refused with `query.unsupported_result` rather than read approximately. It needs numpy and h5py, the `verify` extra, except for `convergence`.
 
 `check` never meshes or solves. It reads the case's [material files](materials.md) from beside the case file. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 

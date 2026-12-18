@@ -88,3 +88,36 @@ def mcp_session(folder: Path, script: Callable[[Call], Awaitable[None]]) -> None
     anyio.run(session)
     if failures:
         raise failures[0]
+
+
+def query_arguments(run: Path, query: dict[str, Any]) -> list[str]:
+    """Return the command-line arguments of a query given as MCP tool arguments."""
+    argv = ["query", str(run), query["kind"]]
+    if "field" in query:
+        argv.append(query["field"])
+    if "region" in query:
+        argv += ["--region", query["region"]]
+    if "point" in query:
+        argv += ["--point", *(str(c) for c in query["point"])]
+    return argv
+
+
+def assert_answered(query: dict[str, Any], document: dict[str, Any]) -> None:
+    """The query was answered, of the kind asked, about what was asked.
+
+    Only the form of the answer is checked: the numbers are the benchmarks' to judge
+    (ADR 0071).
+    """
+    assert document["command"] == "query"
+    assert document["ok"] is True and document["issues"] == [], document["issues"]
+    result = document["result"]
+    assert result["query"] == query["kind"]
+    if "field" in query:
+        assert result["field"] == query["field"]
+        width = len(result["components"])
+        rows = result.get("statistics") or result.get("values") or result.get("integrals")
+        assert rows is not None and len(rows) in (width, width + 1)  # a vector's magnitude
+    if "region" in query:
+        assert result["region"] == query["region"] and result["measure"] > 0
+    if query["kind"] == "convergence":
+        assert result["converged"] is True and result["records"] >= 1
