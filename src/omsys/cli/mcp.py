@@ -10,25 +10,34 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import anyio
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from omsys import __version__
+from omsys.pipeline.internal.query import KINDS
 
 from . import commands
-from .commands import Outcome
+from .commands import SCHEMAS, Outcome
 
 INSTRUCTIONS = """\
 omsys checks and runs engineering simulations described in case files (YAML, schema
 omsys/v0.1). Every tool returns an omsys-output/v1 document: `ok`, the command's
 `result`, and `issues`, each with a stable code, a JSON pointer into the case file and,
-where possible, alternatives and a fix. Read `schema` and `catalog` before writing a
-case; `check` it, `dry_run` it to see its size, then `run` it, and `query` a run for
-the numbers you need rather than estimating them. Paths are files on the machine running omsys; give
-absolute paths. omsys reports only numbers its solvers computed.
+where possible, alternatives and a fix. Paths are files on the machine running omsys;
+give absolute paths.
+
+The loop: read `schema` and `catalog` before writing a case; `check` it and fix each
+issue at its pointer; `dry_run` it to see its size; `run` it; then `query` the run
+directory. Give `backend` "auto" to have omsys choose the backend by recorded rules.
+Query `checks` first: take numbers only from a run whose checks passed, and say which
+were not checked. Then query `stats`, `probe` or `integral` for the numbers you need rather than
+estimating them. With `retry_alternatives`, a failed solve is tried again with the
+settings the case leaves open; every attempt is recorded. omsys reports only numbers its
+solvers computed.
 """
 
 TOOL_NAMES = (
@@ -44,6 +53,41 @@ TOOL_NAMES = (
     "backends",
     "errors",
 )
+
+
+def _shown(description: str, *, choices: tuple[str, ...] = ()) -> Any:
+    """Describe a parameter in the tool's input schema, with its values if they are few.
+
+    The values are shown, not enforced: a value outside them reaches omsys, which
+    answers with a document and a stable code, as the CLI does (ADR 0044).
+    """
+    extra: dict[str, Any] | None = {"enum": list(choices)} if choices else None
+    return Field(description=description, json_schema_extra=extra)
+
+
+CASE = Annotated[str, _shown("Absolute path of the case file (YAML or JSON, omsys/v0.1).")]
+BACKEND = Annotated[
+    str | None,
+    _shown(
+        'An installed backend\'s name, as `backends` lists them, or "auto" to have omsys '
+        "choose by its recorded rules. Needed when several are installed."
+    ),
+]
+WALL_TIME = Annotated[
+    str | float | None,
+    _shown(
+        'Wall time to ask for, at most the user\'s limit: a quantity such as "10 min", or seconds.'
+    ),
+]
+OUTPUT = Annotated[
+    str | None,
+    _shown(
+        "A new or empty directory to write into; by default one under runs/ in the server's folder."
+    ),
+]
+BENCHMARK = Annotated[
+    str, _shown("Absolute path of a verification benchmark file (omsys-benchmark/v1).")
+]
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 
@@ -84,10 +128,10 @@ def build_server() -> MCPServer:
         annotations=_READ_ONLY,
     )
     async def check(
-        case: str,
-        backend: str | None = None,
-        strict: bool = False,
-        wall_time: str | float | None = None,
+        case: CASE,
+        backend: BACKEND = None,
+        strict: Annotated[bool, _shown("Warn about numbers written without units.")] = False,
+        wall_time: WALL_TIME = None,
     ) -> dict[str, Any]:
         return await _in_thread(
             "check",
@@ -113,9 +157,9 @@ def build_server() -> MCPServer:
         ),
     )
     async def dry_run(
-        case: str,
-        backend: str | None = None,
-        wall_time: str | float | None = None,
+        case: CASE,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
     ) -> dict[str, Any]:
         return await _in_thread(
             "dry-run",
@@ -145,11 +189,17 @@ def build_server() -> MCPServer:
         ),
     )
     async def run(
-        case: str,
-        output: str | None = None,
-        backend: str | None = None,
-        wall_time: str | float | None = None,
-        retry_alternatives: bool = False,
+        case: CASE,
+        output: OUTPUT = None,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
+        retry_alternatives: Annotated[
+            bool,
+            _shown(
+                "After a failed solve, try the solver settings the case leaves open, then, "
+                'with "auto", the other backends; every attempt is recorded.'
+            ),
+        ] = False,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -173,7 +223,9 @@ def build_server() -> MCPServer:
             open_world_hint=False,
         ),
     )
-    async def report(directory: str) -> dict[str, Any]:
+    async def report(
+        directory: Annotated[str, _shown("Absolute path of a run directory.")],
+    ) -> dict[str, Any]:
         return await _in_thread("report", lambda: commands.report(Path(directory)))
 
     @server.tool(
@@ -196,10 +248,10 @@ def build_server() -> MCPServer:
         ),
     )
     async def verify(
-        benchmark: str,
-        output: str | None = None,
-        backend: str | None = None,
-        wall_time: str | float | None = None,
+        benchmark: BENCHMARK,
+        output: OUTPUT = None,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -229,10 +281,13 @@ def build_server() -> MCPServer:
         ),
     )
     async def compare(
-        benchmark: str,
-        output: str | None = None,
-        backends: list[str] | None = None,
-        wall_time: str | float | None = None,
+        benchmark: BENCHMARK,
+        output: OUTPUT = None,
+        backends: Annotated[
+            list[str] | None,
+            _shown("Two or more installed backends, each once; by default every one."),
+        ] = None,
+        wall_time: WALL_TIME = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -260,12 +315,20 @@ def build_server() -> MCPServer:
         annotations=_READ_ONLY,
     )
     async def query(
-        run: str,
-        kind: str,
-        field: str | None = None,
-        region: str | None = None,
-        point: list[float] | None = None,
-        time: float | None = None,
+        run: Annotated[str, _shown("Absolute path of a run directory.")],
+        kind: Annotated[str, _shown("What to ask.", choices=KINDS)],
+        field: Annotated[str | None, _shown("A result field, as `contents` lists them.")] = None,
+        region: Annotated[
+            str | None,
+            _shown(
+                "A region or boundary of the mesh, as `contents` lists them; "
+                "default the whole mesh."
+            ),
+        ] = None,
+        point: Annotated[
+            list[float] | None, _shown("For `probe`: the point's coordinates, in metres.")
+        ] = None,
+        time: Annotated[float | None, _shown("A step's time in seconds; default the last.")] = None,
     ) -> dict[str, Any]:
         return await _in_thread(
             "query",
@@ -283,7 +346,9 @@ def build_server() -> MCPServer:
         ),
         annotations=_READ_ONLY,
     )
-    def schema(name: str = "case") -> dict[str, Any]:
+    def schema(
+        name: Annotated[str, _shown("Which schema.", choices=tuple(SCHEMAS))] = "case",
+    ) -> dict[str, Any]:
         return _document("schema", lambda: commands.schema(name))
 
     @server.tool(
@@ -295,7 +360,11 @@ def build_server() -> MCPServer:
         ),
         annotations=_READ_ONLY,
     )
-    def catalog(name: str | None = None) -> dict[str, Any]:
+    def catalog(
+        name: Annotated[
+            str | None, _shown("A physics type, such as heat_transfer; omit to list them.")
+        ] = None,
+    ) -> dict[str, Any]:
         return _document("catalog", lambda: commands.catalog(name))
 
     @server.tool(
