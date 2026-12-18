@@ -26,7 +26,7 @@ A check that a solve converged needs one measure for every backend. A residual o
 - **The size of each system.** `Diagnostics` gains `dofs`: by system, the number of unknowns over all processes, fixed ones included. It is the size of the matrix, and what a dry run predicts.
 - **Messages.** Both engines say how many processes ran: FEniCSx "ran on N MPI ranks", MFEM "ran on 1 process".
 - **The contract stays `omsys-backend/v1`.** `system` and `dofs` are optional fields of existing messages, which [0051](0051-backend-contract-v1.md) allows without a new version. A backend that leaves them out records `system: null` and no `dofs`.
-- **The record and the report.** `run.json` records `diagnostics.dofs` and each record's `system`. The run report lists the unknowns per system, adds a system column to the history, and says what the residual is. `omsys query RUN convergence` returns both.
+- **The record and the report.** `run.json` records `diagnostics.dofs`, a required key, and each record's `system`. `omsys-run/v1` keeps its version, as in [0059](0059-run-report.md), since it has not been released; a `run.json` written before this change no longer validates, so `omsys report` and `omsys query` refuse it with `run.record_unreadable`. The run report lists the unknowns per system, adds a system column to the history, and says what the residual is. `omsys query RUN convergence` returns both.
 
 ## Alternatives rejected
 
