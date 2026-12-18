@@ -591,3 +591,7 @@ class UnreadableMeshBackend(FakeBackend):
     def __init__(self) -> None:
         super().__init__()
         self.manifest = self.manifest.model_copy(update={"mesh_formats": ["xdmf"]})
+
+
+class CountingReactingBackend(CountingBackend, ReactingBackend):
+    """ReactingBackend that also offers dry runs, as CountingBackend does."""

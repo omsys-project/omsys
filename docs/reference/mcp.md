@@ -40,6 +40,20 @@ Each tool returns the same `omsys-output/v1` document as the matching [command](
 
 A failed command is still a document, with `ok: false`, so the codes, pointers and fixes reach the agent. An error omsys did not expect is a document too, with `cli.unexpected_error`.
 
+Every argument is described in the tool's input schema. The schema lists the values of `query`'s `kind` and `schema`'s `name`. They are shown, not enforced: another value reaches omsys and is answered with a document and its code, such as `query.invalid_request` with the kinds there are.
+
+## The agent loop
+
+The server's instructions, which a client receives when it connects, give an agent this loop:
+
+1. Read `schema` and `catalog` before writing a case.
+2. `check` the case, and fix each issue at its JSON pointer, using its alternatives.
+3. `dry_run` the case to see its size.
+4. `run` it. `backend` `"auto"` has omsys choose the backend, and `retry_alternatives` tries again after a failed solve.
+5. `query` the run directory, starting with `checks`. Take numbers only from a run whose checks passed, and say which were not checked. Then ask for `stats`, `probe` or `integral` rather than estimating anything.
+
+The tests run this loop as a scripted session: an in-process one with fake backends on every change, and one over standard input and output with the real engines on NAFEMS LE1.
+
 ## Paths and limits
 
 Paths are files on the machine running omsys; give absolute paths. Every run is bounded by the same [limits](configuration.md) as the command line. `wall_time`, such as `"10 min"` or a number of seconds, asks for less time than the limit; for `verify` and `compare` it bounds each level's run.

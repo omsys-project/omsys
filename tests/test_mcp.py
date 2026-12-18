@@ -368,3 +368,92 @@ def test_run_retries_alternatives_on_request(fakes: Path, monkeypatch: pytest.Mo
     assert [a["status"] for a in document["result"]["attempts"]] == ["failed", "solved"]
     run = next(t for t in tools if t.name == "run")
     assert run.input_schema["properties"]["retry_alternatives"]["default"] is False
+
+
+def test_a_scripted_agent_session_goes_from_a_case_to_a_checked_answer(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The agent loop of milestone M3 in one session: read the catalog, write a case, fix
+    what `check` reports from its pointer and alternatives alone, choose a backend with
+    "auto", dry-run, run, and query the run for its checks and its numbers.
+
+    The backends are fakes: the numbers are their fixtures, and only the loop is tested.
+    The same loop on LE1 with the real engines is the milestone's acceptance test.
+    """
+    import yaml
+
+    installed = {
+        "reacting": Component("fake_backend:CountingReactingBackend", FAKES),
+        "warning": Component("fake_backend:WarningBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
+    validator = Draft202012Validator(output_schema())
+    case = fakes / "agent.yaml"
+    seen: list[str] = []
+
+    async def script(client: Client) -> None:
+        async def call(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+            result = await client.call_tool(tool, arguments)
+            assert not result.is_error, result
+            document = result.structured_content
+            assert document is not None
+            validator.validate(document)
+            seen.append(tool)
+            return document
+
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        kinds = tools["query"].input_schema["properties"]["kind"]["enum"]
+        assert {"contents", "stats", "checks"} <= set(kinds)
+
+        entry = await call("catalog", {"name": "heat_transfer"})
+        assert entry["ok"], entry["issues"]
+
+        # A first draft names a boundary the geometry does not have.
+        case.write_text(BALANCED.replace("boundary: xmin", "boundary: left"), encoding="utf-8")
+        checked = await call("check", {"case": str(case)})
+        assert checked["ok"] is False
+        (issue,) = checked["issues"]
+        assert issue["code"] == "reference.unknown_region"
+        # Fix it from the document alone: the pointer says where, the alternatives what.
+        assert "xmin" in issue["alternatives"]
+        document = yaml.safe_load(case.read_text("utf-8"))
+        *path, last = issue["pointer"].strip("/").split("/")
+        node = document
+        for key in path:
+            node = node[int(key)] if isinstance(node, list) else node[key]
+        node[last] = "xmin"
+        case.write_text(yaml.safe_dump(document), encoding="utf-8")
+
+        checked = await call("check", {"case": str(case), "backend": "auto"})
+        assert checked["ok"], checked["issues"]
+        assert checked["result"]["selection"]["chosen"] == "reacting"  # fewer warnings
+
+        counted = await call("dry_run", {"case": str(case), "backend": "auto"})
+        assert counted["ok"], counted["issues"]
+        assert counted["result"]["selection"]["chosen"] == "reacting"
+
+        run = str(fakes / "agent-run")
+        ran = await call("run", {"case": str(case), "backend": "auto", "output": run})
+        assert ran["ok"], ran["issues"]
+        assert ran["result"]["backend"] == "reacting"
+
+        contents = await call("query", {"run": run, "kind": "contents"})
+        assert "temperature" in [f["field"] for f in contents["result"]["fields"]]
+        verdict = await call("query", {"run": run, "kind": "checks"})
+        assert verdict["result"]["passed"] is True
+        stats = await call(
+            "query", {"run": run, "kind": "stats", "field": "temperature", "region": "xmax"}
+        )
+        assert stats["ok"] and stats["result"]["statistics"], stats["issues"]
+        # A mistaken question is answered with a code and what would have been right.
+        wrong = await call("query", {"run": run, "kind": "stats", "field": "heat"})
+        assert wrong["ok"] is False
+        assert "temperature" in wrong["issues"][0]["alternatives"]
+
+    async def go() -> None:
+        async with Client(build_server()) as client:
+            await script(client)
+
+    anyio.run(go)
+    assert {"query", "dry_run", "run", "check"} <= set(seen)
