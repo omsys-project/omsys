@@ -17,10 +17,19 @@ from typing import Any
 
 import pytest
 from engines import ROOT, require
-from sessions import Call, command_line, mcp_session
+from sessions import Call, assert_answered, command_line, mcp_session, query_arguments
 
 ENGINES = ["fenicsx", "mfem"]
 LE1 = ROOT / "benchmarks" / "linear_elasticity" / "nafems_le1.yaml"
+QUERIES = [
+    {"kind": "contents"},
+    {"kind": "stats", "field": "von_mises_stress", "region": "membrane"},
+    {"kind": "stats", "field": "displacement", "region": "outer"},
+    {"kind": "integral", "field": "stress", "region": "membrane"},
+    {"kind": "probe", "field": "stress", "point": [2, 0]},
+    {"kind": "convergence"},
+]
+"""Queries of each engine's LE1 results (milestone task M3-1)."""
 
 
 @pytest.fixture(autouse=True)
@@ -38,8 +47,11 @@ def four_processes(tmp_path: Path) -> Path:
     return case
 
 
-def assert_passes_on_both(document: dict[str, Any]) -> None:
-    """LE1 passed on each engine, by its published value, and the report shows both."""
+def assert_passes_on_both(document: dict[str, Any]) -> list[Path]:
+    """LE1 passed on each engine, by its published value, and the report shows both.
+
+    Return each engine's run directory.
+    """
     assert document["ok"] is True and document["issues"] == [], document["issues"]
     result = document["result"]
     assert result["status"] == "passed"
@@ -47,11 +59,13 @@ def assert_passes_on_both(document: dict[str, Any]) -> None:
         (name, "passed") for name in ENGINES
     ]
     directory = Path(result["directory"])
+    runs = []
     for backend in result["backends"]:
         (rule,) = backend["verification"]["rules"]
         assert (rule["rule"], rule["status"]) == ("point_value", "passed")
         (level,) = backend["verification"]["levels"]
         run = directory / backend["directory"] / level["directory"]
+        runs.append(run)
         record = json.loads((run / "run.json").read_text("utf-8"))
         assert record["status"] == "succeeded"
         assert record["backend"]["name"] == backend["name"]  # the engine asked for ran
@@ -61,6 +75,7 @@ def assert_passes_on_both(document: dict[str, Any]) -> None:
     assert len(compared["spread"]) == 1 and None not in compared["spread"]
     report = (directory / "comparison.md").read_text("utf-8")
     assert all(f"`{name}`" in report for name in ENGINES)
+    return runs
 
 
 def suggested_backend(document: dict[str, Any]) -> str:
@@ -87,7 +102,10 @@ def assert_nothing_ran(document: dict[str, Any]) -> None:
 
 def test_through_the_command_line(tmp_path: Path, four_processes: Path) -> None:
     named = [argument for name in ENGINES for argument in ("--backend", name)]
-    assert_passes_on_both(command_line(tmp_path, "compare", str(LE1), *named))
+    runs = assert_passes_on_both(command_line(tmp_path, "compare", str(LE1), *named))
+    for run in runs:
+        for query in QUERIES:
+            assert_answered(query, command_line(tmp_path, *query_arguments(run, query)))
 
     case = str(four_processes)
     suggested = suggested_backend(command_line(tmp_path, "check", case, "--backend", "mfem"))
@@ -104,7 +122,10 @@ def test_through_a_scripted_mcp_session(tmp_path: Path, four_processes: Path) ->
     async def script(call: Call) -> None:
         listed = await call("backends", {})
         assert set(ENGINES) <= {b["name"] for b in listed["result"]["backends"]}
-        assert_passes_on_both(await call("compare", {"benchmark": str(LE1), "backends": ENGINES}))
+        compared = await call("compare", {"benchmark": str(LE1), "backends": ENGINES})
+        for run in assert_passes_on_both(compared):
+            for query in QUERIES:
+                assert_answered(query, await call("query", {"run": str(run), **query}))
 
         case = str(four_processes)
         suggested = suggested_backend(await call("check", {"case": case, "backend": "mfem"}))

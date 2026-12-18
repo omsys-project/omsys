@@ -32,7 +32,8 @@
         "run",
         "report",
         "verify",
-        "compare"
+        "compare",
+        "query"
       ]
     },
     "ok": {
@@ -267,6 +268,29 @@
               },
               {
                 "$ref": "#/$defs/compare_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "query"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/query_result"
               }
             ]
           }
@@ -1176,6 +1200,515 @@
           }
         }
       }
+    },
+    "query_result": {
+      "description": "The answer to one query on a run's results (ADR 0075).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "status",
+            "fields",
+            "regions"
+          ],
+          "properties": {
+            "query": {
+              "const": "contents"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "status": {
+              "description": "The run's status, from run.json.",
+              "enum": [
+                "invalid",
+                "refused",
+                "failed",
+                "succeeded"
+              ]
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "physics",
+                  "unit",
+                  "dimension",
+                  "rank",
+                  "components",
+                  "times"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "physics": {
+                    "type": "string"
+                  },
+                  "unit": {
+                    "type": "string"
+                  },
+                  "dimension": {
+                    "type": "string"
+                  },
+                  "rank": {
+                    "enum": [
+                      "scalar",
+                      "vector",
+                      "tensor"
+                    ]
+                  },
+                  "components": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "times": {
+                    "description": "Times of the written steps, in seconds.",
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "kind"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "domain",
+                      "boundary"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "field",
+            "physics",
+            "unit",
+            "dimension",
+            "components",
+            "time",
+            "region",
+            "region_kind",
+            "nodes",
+            "measure",
+            "measure_unit",
+            "statistics"
+          ],
+          "properties": {
+            "query": {
+              "const": "stats"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "physics": {
+              "type": "string"
+            },
+            "unit": {
+              "description": "The field's SI unit.",
+              "type": "string"
+            },
+            "dimension": {
+              "type": "string"
+            },
+            "components": {
+              "description": "Component names in the order the file holds them: `value` for a scalar, `x` to `z` for a vector, `xx` to `zz`, row by row, for a tensor.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "time": {
+              "description": "Time of the step queried, in seconds.",
+              "type": "number"
+            },
+            "region": {
+              "description": "The region or boundary queried; null for the whole mesh.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "region_kind": {
+              "enum": [
+                "domain",
+                "boundary"
+              ]
+            },
+            "nodes": {
+              "description": "Nodes the minimum and maximum are taken over.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "measure": {
+              "description": "Length, area or volume of what was integrated over, in `measure_unit`.",
+              "type": "number"
+            },
+            "measure_unit": {
+              "enum": [
+                "m",
+                "m^2",
+                "m^3"
+              ]
+            },
+            "statistics": {
+              "description": "One row per component and, for a vector, its magnitude.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "component",
+                  "min",
+                  "min_at",
+                  "max",
+                  "max_at",
+                  "mean"
+                ],
+                "properties": {
+                  "component": {
+                    "type": "string"
+                  },
+                  "min": {
+                    "type": "number"
+                  },
+                  "min_at": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "max": {
+                    "type": "number"
+                  },
+                  "max_at": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "mean": {
+                    "description": "The integral divided by the measure; null when the measure is zero.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "field",
+            "physics",
+            "unit",
+            "dimension",
+            "components",
+            "time",
+            "point",
+            "values"
+          ],
+          "properties": {
+            "query": {
+              "const": "probe"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "physics": {
+              "type": "string"
+            },
+            "unit": {
+              "description": "The field's SI unit.",
+              "type": "string"
+            },
+            "dimension": {
+              "type": "string"
+            },
+            "components": {
+              "description": "Component names in the order the file holds them: `value` for a scalar, `x` to `z` for a vector, `xx` to `zz`, row by row, for a tensor.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "time": {
+              "description": "Time of the step queried, in seconds.",
+              "type": "number"
+            },
+            "point": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "component",
+                  "value"
+                ],
+                "properties": {
+                  "component": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "field",
+            "physics",
+            "unit",
+            "dimension",
+            "components",
+            "time",
+            "region",
+            "region_kind",
+            "measure",
+            "measure_unit",
+            "integral_unit",
+            "integrals"
+          ],
+          "properties": {
+            "query": {
+              "const": "integral"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "physics": {
+              "type": "string"
+            },
+            "unit": {
+              "description": "The field's SI unit.",
+              "type": "string"
+            },
+            "dimension": {
+              "type": "string"
+            },
+            "components": {
+              "description": "Component names in the order the file holds them: `value` for a scalar, `x` to `z` for a vector, `xx` to `zz`, row by row, for a tensor.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "time": {
+              "description": "Time of the step queried, in seconds.",
+              "type": "number"
+            },
+            "region": {
+              "description": "The region or boundary queried; null for the whole mesh.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "region_kind": {
+              "enum": [
+                "domain",
+                "boundary"
+              ]
+            },
+            "measure": {
+              "description": "Length, area or volume of what was integrated over, in `measure_unit`.",
+              "type": "number"
+            },
+            "measure_unit": {
+              "enum": [
+                "m",
+                "m^2",
+                "m^3"
+              ]
+            },
+            "integral_unit": {
+              "description": "The field's unit times the measure's, such as `K*m^2`.",
+              "type": "string"
+            },
+            "integrals": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "component",
+                  "value"
+                ],
+                "properties": {
+                  "component": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "status",
+            "converged",
+            "records",
+            "history",
+            "messages"
+          ],
+          "properties": {
+            "query": {
+              "const": "convergence"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "status": {
+              "description": "The run's status, from run.json.",
+              "enum": [
+                "invalid",
+                "refused",
+                "failed",
+                "succeeded"
+              ]
+            },
+            "converged": {
+              "description": "Null when the engine does not say.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "records": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "history": {
+              "description": "As in run.json's `diagnostics.convergence`.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "iteration",
+                  "residual"
+                ],
+                "properties": {
+                  "iteration": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "residual": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "time": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "messages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "severity",
+                  "text"
+                ],
+                "properties": {
+                  "severity": {
+                    "enum": [
+                      "info",
+                      "warning",
+                      "error"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

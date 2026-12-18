@@ -19,9 +19,18 @@ from typing import Any
 import pytest
 import yaml
 from engines import ROOT, require
-from sessions import Call, command_line, mcp_session
+from sessions import Call, assert_answered, command_line, mcp_session, query_arguments
 
 BENCHMARK = ROOT / "benchmarks" / "heat_transfer" / "manufactured_square.yaml"
+QUERIES = [
+    {"kind": "contents"},
+    {"kind": "stats", "field": "temperature"},
+    {"kind": "stats", "field": "temperature", "region": "xmin"},
+    {"kind": "integral", "field": "temperature", "region": "domain"},
+    {"kind": "probe", "field": "temperature", "point": [0.5, 0.5]},
+    {"kind": "convergence"},
+]
+"""Queries of the finest level's results (milestone task M3-1)."""
 
 
 @pytest.fixture(autouse=True)
@@ -57,14 +66,23 @@ def assert_converges(document: dict[str, Any]) -> None:
         assert (directory / "report.md").is_file()
 
 
+def finest(document: dict[str, Any]) -> Path:
+    """Return the run directory of the finest level."""
+    result = document["result"]
+    return Path(result["directory"]) / result["levels"][-1]["directory"]
+
+
 def test_through_the_command_line(tmp_path: Path) -> None:
     case = BENCHMARK.parent / yaml.safe_load(BENCHMARK.read_text("utf-8"))["case"]
     checked = command_line(tmp_path, "check", str(case), "--backend", "fenicsx")
     assert checked["ok"] is True and checked["result"]["valid"] is True, checked["issues"]
     output = str(tmp_path / "runs")
-    assert_converges(
-        command_line(tmp_path, "verify", str(BENCHMARK), "--backend", "fenicsx", "-o", output)
+    verified = command_line(
+        tmp_path, "verify", str(BENCHMARK), "--backend", "fenicsx", "-o", output
     )
+    assert_converges(verified)
+    for query in QUERIES:
+        assert_answered(query, command_line(tmp_path, *query_arguments(finest(verified), query)))
 
 
 def test_through_a_scripted_mcp_session(tmp_path: Path) -> None:
@@ -79,8 +97,10 @@ def test_through_a_scripted_mcp_session(tmp_path: Path) -> None:
         assert_converges(document)
         verified = document["result"]
         assert Path(verified["directory"]).parent == tmp_path / "runs"
-        finest = Path(verified["directory"]) / verified["levels"][-1]["directory"]
-        report = await call("report", {"directory": str(finest)})
+        run = finest(document)
+        report = await call("report", {"directory": str(run)})
         assert report["ok"] is True, report["issues"]
+        for query in QUERIES:
+            assert_answered(query, await call("query", {"run": str(run), **query}))
 
     mcp_session(tmp_path, script)

@@ -177,6 +177,45 @@ def _text_compare(result: dict[str, Any]) -> None:
     print(f"report: {Path(result['directory']) / 'comparison.md'}")
 
 
+def _text_query(result: dict[str, Any]) -> None:
+    kind = result["query"]
+    if kind == "contents":
+        print(f"{result['status']}: {result['directory']}")
+        for f in result["fields"]:
+            times = f["times"]
+            steps = (
+                f"{len(times)} steps, t = {times[0]:g} to {times[-1]:g} s" if len(times) > 1 else ""
+            )
+            print(f"  {f['field']} ({f['rank']}, {f['unit']}) {steps}".rstrip())
+        for r in result["regions"]:
+            print(f"  region {r['name']} ({r['kind']})")
+        return
+    if kind == "convergence":
+        verdict = {True: "converged", False: "did not converge", None: "not reported"}
+        print(f"{result['status']}: {verdict[result['converged']]}")
+        for r in result["history"]:
+            at = "" if r["time"] is None else f"t = {r['time']:g} s  "
+            residual = "not finite" if r["residual"] is None else f"{r['residual']:.3e}"
+            print(f"  {at}iteration {r['iteration']}  residual {residual}")
+        for m in result["messages"]:
+            print(f"  {m['severity']}: {m['text']}")
+        return
+    where = f" on {result['region']}" if result.get("region") else ""
+    print(f"{result['field']}{where} at t = {result['time']:g} s ({result['unit']})")
+    if kind == "probe":
+        at = ", ".join(f"{c:g}" for c in result["point"])
+        for v in result["values"]:
+            print(f"  {v['component']} at ({at}): {v['value']:.6g}")
+    elif kind == "integral":
+        print(f"  measure: {result['measure']:.6g} {result['measure_unit']}")
+        for v in result["integrals"]:
+            print(f"  integral of {v['component']}: {v['value']:.6g} {result['integral_unit']}")
+    else:
+        for row in result["statistics"]:
+            mean = "-" if row["mean"] is None else f"{row['mean']:.6g}"
+            print(f"  {row['component']}: min {row['min']:.6g}, max {row['max']:.6g}, mean {mean}")
+
+
 _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "errors": _text_errors,
     "schema": _text_schema,
@@ -187,6 +226,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "report": _text_report,
     "verify": _text_verify,
     "compare": _text_compare,
+    "query": _text_query,
 }
 
 
@@ -221,6 +261,15 @@ def _call(args: argparse.Namespace) -> Outcome:
         output = None if args.output is None else Path(args.output)
         return commands.compare(
             Path(args.benchmark), output=output, backends=args.backend, wall_time=args.wall_time
+        )
+    if command == "query":
+        return commands.query(
+            Path(args.directory),
+            args.kind,
+            field=args.field,
+            region=args.region,
+            point=args.point,
+            time=args.time,
         )
     assert command == "report"
     return commands.report(Path(args.directory))
@@ -264,6 +313,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p = command("report", "write the report of a run again from its run.json")
     p.add_argument("directory", help="the run directory")
+    p = command(
+        "query",
+        "query a run's results: contents, stats, probe, integral or convergence",
+    )
+    p.add_argument("directory", help="the run directory")
+    p.add_argument("kind", help="contents, stats, probe, integral or convergence")
+    p.add_argument("field", nargs="?", help="a result field, for stats, probe and integral")
+    p.add_argument("--region", help="a region or boundary of the mesh (default: the whole mesh)")
+    p.add_argument(
+        "--point", nargs="+", type=float, metavar="X", help="for probe: the point, in metres"
+    )
+    p.add_argument("--time", type=float, help="the step's time in seconds (default: the last)")
     p = command("verify", "run a verification benchmark and report each of its rules")
     p.add_argument("benchmark", help="the benchmark file")
     p.add_argument("--backend", help="the backend to use; needed when several are installed")

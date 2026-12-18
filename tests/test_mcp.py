@@ -248,3 +248,38 @@ def test_compare_runs_a_benchmark_on_each_backend(
     assert [b["status"] for b in both["result"]["backends"]] == ["passed", "failed"]
     assert both["result"]["rules"][0]["by_backend"] == {"a": [2.0], "b": [2.25]}
     assert [i["code"] for i in one["issues"]] == ["compare.backends_required"]
+
+
+def test_query_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"field": Component("fake_backend:FieldBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
+    run = str(fakes / "run")
+    calls = [
+        ("run", {"case": str(fakes / "case.yaml"), "output": run}),
+        ("query", {"run": run, "kind": "contents"}),
+        ("query", {"run": run, "kind": "stats", "field": "temperature", "region": "domain"}),
+        ("query", {"run": run, "kind": "probe", "field": "temperature", "point": [0.5, 0.5]}),
+        ("query", {"run": run, "kind": "integral", "field": "temperature", "region": "xmax"}),
+        ("query", {"run": run, "kind": "convergence"}),
+        ("query", {"run": run, "kind": "stats", "field": "temperature", "region": "x"}),
+    ]
+    _, documents = session(calls)
+    validator = Draft202012Validator(output_schema())
+    for (_, arguments), document in zip(calls[1:], documents[1:], strict=True):
+        validator.validate(document)
+        expected = commands.query(
+            Path(run),
+            arguments["kind"],
+            field=arguments.get("field"),
+            region=arguments.get("region"),
+            point=arguments.get("point"),
+        )
+        assert document["result"] == expected.result
+        assert [i["code"] for i in document["issues"]] == [i.code for i in expected.issues]
+    assert documents[3]["result"]["values"][0]["value"] == pytest.approx(1.5)
+    assert [i["code"] for i in documents[6]["issues"]] == ["query.unknown_region"]
+    tools, _ = session([])
+    query = next(t for t in tools if t.name == "query")
+    assert query.annotations.read_only_hint is True
+    assert query.input_schema["required"] == ["run", "kind"]

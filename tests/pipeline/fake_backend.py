@@ -220,6 +220,63 @@ class FakeMesher:
         )
 
 
+SQUARE_MSH = """\
+$MeshFormat
+4.1 0 8
+$EndMeshFormat
+$Entities
+4 4 1 0
+1 0 0 0 0
+2 1 0 0 0
+3 1 1 0 0
+4 0 1 0 0
+1 0 0 0 1 0 0 1 4 2 1 -2
+2 1 0 0 1 1 0 1 3 2 2 -3
+3 0 1 0 1 1 0 1 5 2 3 -4
+4 0 0 0 0 1 0 1 2 2 4 -1
+1 0 0 0 1 1 0 1 1 4 1 2 3 4
+$EndEntities
+$Nodes
+1 4 1 4
+2 1 0 4
+1
+2
+3
+4
+0 0 0
+1 0 0
+1 1 0
+0 1 0
+$EndNodes
+$Elements
+5 6 1 6
+1 1 1 1
+1 1 2
+1 2 1 1
+2 2 3
+1 3 1 1
+3 3 4
+1 4 1 1
+4 4 1
+2 1 2 2
+5 1 2 3
+6 1 3 4
+$EndElements
+"""
+"""FieldBackend's two triangles of the unit square in Gmsh's format, with the regions
+FakeMesher names: domain 1, xmin 2, xmax 3, ymin 4, ymax 5."""
+
+
+class SquareMesher(FakeMesher):
+    """Writes the unit square's two triangles as a real mesh file, for queries by region."""
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        outcome = super().mesh(case, directory)
+        assert outcome.mesh is not None
+        outcome.mesh.path.write_text(SQUARE_MSH, encoding="utf-8")
+        return outcome
+
+
 class SlowMesher(FakeMesher):
     """Takes far longer than any test's wall time to mesh."""
 

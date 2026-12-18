@@ -764,3 +764,119 @@ def test_compare_runs_a_benchmark_on_each_backend(
     out = capsys.readouterr().out
     assert "  a (none): passed\n  b (none): failed\n" in out
     assert "point_value t_at_b: spread of the values 0.25" in out
+
+
+@pytest.fixture
+def field_run(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Path:
+    """A run of FieldBackend on SquareMesher: T = 1 + x, written by the fixture."""
+    installed = {"field": Component("fake_backend:FieldBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
+    code, document = call(capsys, "run", "case.yaml", "-o", "runs/field")
+    assert code == 0, document["issues"]
+    return fakes / "runs" / "field"
+
+
+def test_query_answers_each_kind(field_run: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = str(field_run)
+    code, document = call(capsys, "query", run, "contents")
+    assert code == 0
+    result = document["result"]
+    assert result["status"] == "succeeded"
+    assert [(f["field"], f["rank"], f["unit"], f["times"]) for f in result["fields"]] == [
+        ("temperature", "scalar", "K", [0.0])
+    ]
+    assert [r["name"] for r in result["regions"]] == ["domain", "xmax", "xmin", "ymax", "ymin"]
+
+    code, document = call(capsys, "query", run, "stats", "temperature")
+    assert code == 0
+    result = document["result"]
+    assert (result["region"], result["nodes"], result["measure"]) == (None, 4, pytest.approx(1))
+    (row,) = result["statistics"]
+    assert (row["min"], row["max"], row["mean"]) == (1, 2, pytest.approx(1.5))
+    assert row["min_at"][0] == 0 and row["max_at"][0] == 1
+
+    for region, measure, value in [("xmax", 1, 2), ("xmin", 1, 1), ("ymin", 1, 1.5)]:
+        code, document = call(capsys, "query", run, "integral", "temperature", "--region", region)
+        assert code == 0
+        result = document["result"]
+        assert (result["region_kind"], result["measure_unit"], result["integral_unit"]) == (
+            "boundary",
+            "m",
+            "K*m",
+        )
+        assert result["measure"] == pytest.approx(measure)
+        assert result["integrals"] == [{"component": "value", "value": pytest.approx(value)}]
+
+    code, document = call(
+        capsys, "query", run, "stats", "temperature", "--region", "domain", "--time", "0"
+    )
+    assert code == 0 and document["result"]["statistics"][0]["mean"] == pytest.approx(1.5)
+
+    code, document = call(capsys, "query", run, "probe", "temperature", "--point", "0.25", "0.5")
+    assert code == 0
+    assert document["result"]["point"] == [0.25, 0.5, 0]
+    assert document["result"]["values"] == [{"component": "value", "value": pytest.approx(1.25)}]
+
+    code, document = call(capsys, "query", run, "convergence")
+    assert code == 0
+    assert (document["result"]["converged"], document["result"]["status"]) == (True, "succeeded")
+
+
+@pytest.mark.parametrize(
+    ("argv", "code"),
+    [
+        (["nope"], "query.invalid_request"),
+        (["stats", "pressure"], "query.unknown_field"),
+        (["stats"], "query.unknown_field"),
+        (["stats", "temperature", "--region", "nowhere"], "query.unknown_region"),
+        (["stats", "temperature", "--time", "3"], "query.no_step_at_time"),
+        (["probe", "temperature", "--point", "2", "0"], "query.point_outside_mesh"),
+        (["probe", "temperature"], "query.invalid_request"),
+        (["probe", "temperature", "--point", "1"], "query.invalid_request"),
+        (["convergence", "temperature"], "query.invalid_request"),
+    ],
+)
+def test_query_refusals_are_coded(
+    field_run: Path, capsys: pytest.CaptureFixture[str], argv: list[str], code: str
+) -> None:
+    status, document = call(capsys, "query", str(field_run), *argv)
+    assert status == 1 and codes(document) == [code]
+    assert document["result"] is None
+
+
+def test_query_needs_a_run_directory_and_results(
+    fakes: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status, document = call(capsys, "query", str(fakes), "contents")
+    assert status == 1 and codes(document) == ["run.record_unreadable"]
+    status, document = call(capsys, "run", "case.yaml", "-o", "runs/placeholder")
+    assert status == 0
+    run = str(fakes / "runs" / "placeholder")
+    status, document = call(capsys, "query", run, "stats", "temperature")
+    assert status == 1 and codes(document) == ["query.unsupported_result"]  # not HDF5
+
+
+def test_query_reads_a_failed_runs_convergence(
+    fakes: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed = {"fake": Component("fake_backend:FailingBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    status, _ = call(capsys, "run", "case.yaml", "-o", "runs/failed")
+    assert status == 1
+    run = str(fakes / "runs" / "failed")
+    status, document = call(capsys, "query", run, "convergence")
+    assert status == 0 and document["result"]["status"] == "failed"
+    status, document = call(capsys, "query", run, "stats", "temperature")
+    assert status == 1 and codes(document) == ["query.no_results"]
+
+
+def test_query_text_output(field_run: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["query", str(field_run), "integral", "temperature", "--region", "xmax"]) == 0
+    out = capsys.readouterr().out
+    assert "temperature on xmax at t = 0 s (K)" in out
+    assert "integral of value: 2 K*m" in out
+    assert main(["query", str(field_run), "contents"]) == 0
+    assert "region xmax (boundary)" in capsys.readouterr().out
