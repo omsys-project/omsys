@@ -83,6 +83,7 @@ class MfemBackend:
                 ),
             },
             mesh_formats=["msh4"],
+            dry_run=True,
             parallel=False,
             platforms=["linux-64", "osx-arm64"],
             characters=CharacterSupport(linearity=["linear"], types=["elliptic"]),
@@ -112,6 +113,8 @@ class MfemBackend:
     def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
         """Run the solver on one process."""
         command = [sys.executable, "-m", "omsys.adapters.mfem.solver", str(native.directory)]
+        if resources.count_only:
+            command.append("--count")
         return run_solver(command, native, resources.wall_time, RESULT_FIELDS)
 
     def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:

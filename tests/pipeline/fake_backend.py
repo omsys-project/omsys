@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import ClassVar
 
 from pydantic import JsonValue
 
@@ -468,3 +469,47 @@ class OffsetFieldBackend(FieldBackend):
     """FieldBackend's values plus 0.25 everywhere: a second backend that differs."""
 
     OFFSET = 0.25
+
+
+class CountingBackend(FakeBackend):
+    """Offers dry runs: asked to count, it reports 4 temperature unknowns and solves nothing.
+
+    The count is a fixture, as every value these fakes report.
+    """
+
+    MARK = "counted"
+    COUNT: ClassVar[dict[str, int]] = {"temperature": 4}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.manifest = self.manifest.model_copy(update={"dry_run": True})
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        if resources.count_only:
+            (native.directory / self.MARK).touch()
+        return super().run(native, resources)
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        if (native.directory / self.MARK).exists():
+            raise AssertionError("a dry run collected results")
+        return super().collect(native, outcome)
+
+    def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
+        diagnostics = super().diagnostics(native, outcome)
+        if (native.directory / self.MARK).exists() and outcome.succeeded:
+            return diagnostics.model_copy(update={"converged": None, "dofs": dict(self.COUNT)})
+        return diagnostics
+
+
+class UncountingBackend(CountingBackend):
+    """Offers dry runs but reports no unknowns: a fault the dry run must report."""
+
+    COUNT: ClassVar[dict[str, int]] = {}
+
+
+class FailingCounterBackend(CountingBackend):
+    """Offers dry runs, but its engine exits with status 1."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True

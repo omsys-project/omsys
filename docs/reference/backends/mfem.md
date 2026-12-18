@@ -22,6 +22,7 @@ PyMFEM comes from PyPI, which has wheels for Linux x86_64 and for macOS 14 or la
 | Elements | Lagrange, of the mesh's geometric order (1 or 2); vector Lagrange for the displacement |
 | Mesh | Gmsh `.msh` 4.1 with physical groups; triangles and tetrahedra of order 1 or 2 |
 | Ranks | one: `parallel: false` |
+| Dry runs | yes: `omsys dry-run` counts the unknowns of each system the run solves, without solving ([ADR 0078](../../adr/0078-dry-run.md)) |
 | Platforms | `linux-64`, `osx-arm64` |
 | Characters | linear; elliptic |
 | Results | the same files as FEniCSx: `temperature.vtkhdf`, or `displacement.vtkhdf`, `stress.vtkhdf` and `von_mises_stress.vtkhdf`, at the mesh nodes |

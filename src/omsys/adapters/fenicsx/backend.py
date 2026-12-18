@@ -88,6 +88,7 @@ class FenicsxBackend:
                 ),
             },
             mesh_formats=["msh4"],
+            dry_run=True,
             parallel=True,
             platforms=["linux-64", "linux-aarch64", "osx-arm64"],
             characters=CharacterSupport(linearity=["linear"], types=["elliptic", "parabolic"]),
@@ -118,6 +119,8 @@ class FenicsxBackend:
         """Run the solver, under MPI when more than one rank is asked for."""
         python = sys.executable
         command = [python, "-m", "omsys.adapters.fenicsx.solver", str(native.directory)]
+        if resources.count_only:
+            command.append("--count")
         if resources.ranks > 1:
             mpiexec = Path(python).parent / "mpiexec"
             command = [str(mpiexec), "-n", str(resources.ranks), *command]

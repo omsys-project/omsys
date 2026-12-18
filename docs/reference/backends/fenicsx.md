@@ -24,6 +24,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
 | Mesh | Gmsh `.msh` 4.1 with physical groups |
 | Ranks | any number, through MPI |
+| Dry runs | yes: `omsys dry-run` counts the unknowns of each system the run solves, without solving ([ADR 0078](../../adr/0078-dry-run.md)) |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
 | Characters | linear; elliptic (steady) and parabolic (transient) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |

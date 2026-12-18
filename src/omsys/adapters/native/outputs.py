@@ -47,10 +47,15 @@ def write_diagnostics(
     messages: list[EngineMessage],
     dofs: dict[str, int] | None = None,
     reactions: list[Reaction] | None = None,
+    counted: bool = False,
 ) -> None:
-    """Write ``diagnostics.json``: converged when there is no issue."""
+    """Write ``diagnostics.json``: converged when there is no issue.
+
+    ``counted``: a dry run, which solved nothing, so ``converged`` is null unless an
+    issue stopped it (ADR 0078).
+    """
     diagnostics = Diagnostics(
-        converged=not issues,
+        converged=False if issues else (None if counted else True),
         convergence=convergence,
         timings=timings,
         dofs=dofs or {},

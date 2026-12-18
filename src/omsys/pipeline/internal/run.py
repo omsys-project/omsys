@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from functools import cache
@@ -91,6 +92,88 @@ class RunResult:
     def ok(self) -> bool:
         """True when the run succeeded."""
         return bool(self.record["status"] == "succeeded")
+
+
+@dataclass
+class DryRunResult:
+    """What :func:`dry_run_case` found: the mesh and the unknowns of each system (ADR 0078).
+
+    ``status`` is ``counted`` when the backend set up every system; otherwise
+    ``invalid``, ``refused`` or ``failed``, as a run would end, with the issues.
+    """
+
+    status: Literal["invalid", "refused", "failed", "counted"]
+    backend: str | None
+    mesh: dict[str, Any] | None
+    dofs: dict[str, int] | None
+    issues: list[Issue] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """True when the systems were counted."""
+        return self.status == "counted"
+
+
+def dry_run_case(
+    case_file: Path,
+    *,
+    mesher: Component,
+    backend: Component,
+    limits: Limits | None = None,
+    requested_wall_time: float | None = None,
+    jobs_directory: Path | None = None,
+    alternatives: Alternatives | None = None,
+) -> DryRunResult:
+    """Mesh ``case_file`` and count the unknowns of each system, without solving (ADR 0078).
+
+    The case takes the path of a run up to the engine, with its checks, refusals and
+    limits; the backend then sets up its systems, reports their sizes and stops. All of
+    it happens in a temporary directory, removed afterwards: a dry run leaves no record.
+    """
+    case_file = case_file.absolute()
+    with tempfile.TemporaryDirectory(prefix="omsys-dry-run-") as scratch:
+        directory = Path(scratch) / "run"
+        claim(directory, "run")
+        builder = _Record(directory, case_file, None, counting=True)
+        try:
+            builder.run(mesher, backend, limits, requested_wall_time, jobs_directory, alternatives)
+        except Exception as err:
+            builder.fail(
+                Issue(
+                    "run.unexpected_error",
+                    "",
+                    f"the dry run stopped on an unexpected error: {type(err).__name__}: {err}",
+                    fix="report this as a fault in omsys or the backend",
+                )
+            )
+        status = builder.status
+        counted = status == "succeeded"
+        mesh = None
+        if builder.mesh is not None:
+            mesh = {key: builder.mesh[key] for key in ("dimension", "nodes", "cells")}
+        dofs = (builder.diagnostics or {}).get("dofs") if counted else None
+        return DryRunResult(
+            status="counted" if status == "succeeded" else status,
+            backend=builder.backend["name"] if builder.backend else None,
+            mesh=mesh,
+            dofs=dofs,
+            issues=[_detached(i, directory) for i in builder.issues],
+        )
+
+
+def _detached(issue: Issue, directory: Path) -> Issue:
+    """Return ``issue`` without the paths of the temporary ``directory``, still in place."""
+
+    def inside(text: str) -> bool:
+        words = [w.strip("`'\",.;:()") for w in text.split()]
+        paths = [w for w in words if "/" in w]  # a run's files are named as paths in it
+        return str(directory) in text or any((directory / w).exists() for w in paths)
+
+    fix = issue.fix
+    if fix is not None and inside(fix):
+        fix = "run the case with `omsys run` to keep its engine log"  # this one is removed
+    message = issue.message.replace(str(directory) + os.sep, "")
+    return dataclasses.replace(issue, message=message, fix=fix)
 
 
 @cache
@@ -183,8 +266,17 @@ def claim(directory: Path, what: str = "run", folder: str = CLAIM) -> None:
 class _Record:
     """Builds the run record step by step; ``finish`` writes it."""
 
-    def __init__(self, directory: Path, case_file: Path, source: Path | None = None) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        case_file: Path,
+        source: Path | None = None,
+        *,
+        counting: bool = False,
+    ) -> None:
         self.directory = directory
+        self.counting = counting
+        """A dry run: the engine counts its systems and solves nothing (ADR 0078)."""
         self.case_file = case_file
         self.started = dt.datetime.now(dt.UTC)
         self.clock = time.monotonic()
@@ -252,6 +344,13 @@ class _Record:
             if not checked.ok:
                 self.status = "refused"
                 return
+            if self.counting:
+                if not checked.manifest.dry_run:
+                    self.add([_no_dry_run(checked.manifest.name)])
+                    self.status = "refused"
+                    return
+                resources = checked.resources.model_copy(update={"count_only": True})
+                checked = dataclasses.replace(checked, resources=resources)
             if limits is None:
                 self.mesh_and_solve(mesher, remote, checked, self.si, None)
                 return
@@ -302,6 +401,24 @@ class _Record:
             disk_root=self.directory,
         )
         self.record_backend_run(run)
+        if self.counting:
+            if not self.ok_so_far():
+                return
+            if self.diagnostics is None or not self.diagnostics["dofs"]:
+                name = self.backend["name"] if self.backend else "the backend"
+                self.add(
+                    [
+                        Issue(
+                            "run.not_counted",
+                            "",
+                            f"{name} finished its dry run without counting any unknowns",
+                            fix="report this as a fault in the backend",
+                        )
+                    ]
+                )
+                return
+            self.status = "succeeded"
+            return
         if run.results is None or not self.ok_so_far():
             return
         if self.keep_results(run, si) and self.ok_so_far():
@@ -699,6 +816,16 @@ def _out_of_time(limits: Limits | None) -> Issue:
     )
 
 
+def _no_dry_run(name: str) -> Issue:
+    return Issue(
+        "run.dry_run_unsupported",
+        "",
+        f"the backend {name!r} cannot count its unknowns without solving",
+        found=name,
+        fix="choose a backend whose manifest has `dry_run`; `omsys backends` lists them",
+    )
+
+
 def _link_or_copy(source: Path, target: Path) -> None:
     try:
         os.link(source, target)
@@ -732,6 +859,18 @@ register(
         "Run the case again in a new directory.",
     ),
     ErrorCode(
+        "run.dry_run_unsupported",
+        "error",
+        "The backend cannot count the unknowns of a case without solving it.",
+        "Choose a backend whose manifest has `dry_run`; `omsys backends` lists them.",
+    ),
+    ErrorCode(
+        "run.not_counted",
+        "error",
+        "A backend that offers dry runs finished one without counting any unknowns.",
+        "Report it as a fault in the backend.",
+    ),
+    ErrorCode(
         "run.missing_result",
         "error",
         "The backend listed a result file it did not write.",
@@ -748,9 +887,11 @@ register(
 __all__ = [
     "RECORD_VERSION",
     "Component",
+    "DryRunResult",
     "RunDirectoryNotEmpty",
     "RunResult",
     "claim",
+    "dry_run_case",
     "run_case",
     "run_record_schema",
     "write_run_report",

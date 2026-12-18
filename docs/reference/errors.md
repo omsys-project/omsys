@@ -101,9 +101,11 @@ returns this list.
 | `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |
 | `run.directory_not_empty` | error | The run directory already holds files. | Choose a new or empty directory; a run never overwrites another. |
+| `run.dry_run_unsupported` | error | The backend cannot count the unknowns of a case without solving it. | Choose a backend whose manifest has `dry_run`; `omsys backends` lists them. |
 | `run.environment_unavailable` | error | An environment a run needs could not be started. | Install it, for example with `pixi install -e <name>`. |
 | `run.interrupted` | error | The run was interrupted before it finished. | Run the case again in a new directory. |
 | `run.missing_result` | error | The backend listed a result file it did not write. | Read the engine log; this is a fault in the backend. |
+| `run.not_counted` | error | A backend that offers dry runs finished one without counting any unknowns. | Report it as a fault in the backend. |
 | `run.record_unreadable` | error | run.json is missing, unreadable or not an omsys-run/v1 record. | Give the directory of a run omsys wrote. |
 | `run.report_failed` | warning | The run report could not be written; run.json holds the full record. | Read run.json, or write the report again from it. |
 | `run.unexpected_error` | error | The run stopped on an error omsys did not expect. | Report it as a fault in omsys or the backend, with the run directory. |

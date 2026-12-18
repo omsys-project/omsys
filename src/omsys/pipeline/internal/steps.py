@@ -345,7 +345,7 @@ def execute(
             )
         )
         return run
-    if over_disk():
+    if over_disk() or resources.count_only:  # a dry run writes no results (ADR 0078)
         return run
     run.results = backend.collect(run.native, run.outcome)
     over_disk()

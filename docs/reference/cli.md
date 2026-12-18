@@ -7,6 +7,9 @@ omsys check CASE [--backend NAME [--wall-time TIME]] [--strict]
                                                validate a case; with --backend, check it against that backend and the limits
 omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a case into a new run directory
+omsys dry-run CASE [--backend NAME] [--wall-time TIME]
+                                               mesh a case and count the unknowns of each
+                                               system, without solving
 omsys report DIR                               write a run's report again from its run.json
 omsys query DIR KIND [FIELD] [--region NAME] [--point X Y [Z]] [--time T]
                                                query a run's results: contents, stats, probe,
@@ -33,6 +36,12 @@ omsys run case.yaml --backend fenicsx --wall-time "10 min"
 ```
 
 `omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report. Once the results are written, omsys checks that every linear solve converged and that energy or force balances; the result lists each check's verdict, and a failed check fails the run, with the results kept ([ADR 0077](../adr/0077-checks-after-the-solve.md)). `omsys query DIR checks` gives the reasons and the terms of each balance.
+
+`omsys dry-run` takes a case as `omsys run` does, through validation, the backend's checks, the limits and meshing, then has the backend set up each system it would solve and count its unknowns, without solving ([ADR 0078](../adr/0078-dry-run.md)). It prints the mesh's dimension, nodes and cells and the unknowns of each system, the numbers the run records in its diagnostics, and leaves no run directory. It is refused as the run would be, by validation, the backend's checks, the limits, the mesher and the engine's checks of the mesh and the supports; it cannot catch what only assembling or solving finds, such as a value that is not finite or a solver that fails. A backend whose manifest lacks `dry_run` is refused with `run.dry_run_unsupported`.
+
+```bash
+omsys dry-run benchmarks/linear_elasticity/nafems_le1.case.yaml --backend mfem
+```
 
 `--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify` and `compare`, it bounds the run of each refinement level.
 
