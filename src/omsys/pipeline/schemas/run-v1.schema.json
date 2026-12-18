@@ -206,7 +206,7 @@
         }
       }
     },
-    "selection_rule": { "enum": ["starts", "limits", "manifest", "validate", "fewest_warnings", "name"] },
+    "selection_rule": { "enum": ["starts", "manifest", "validate", "fewest_warnings", "name"] },
     "backend": {
       "type": "object",
       "additionalProperties": false,

@@ -44,7 +44,7 @@ from omsys.pipeline.internal.runner import (
     StepFailed,
     SubprocessRunner,
 )
-from omsys.pipeline.internal.selection import AUTO, Answer, Selection, choose
+from omsys.pipeline.internal.selection import AUTO, Answer, Selection, choose, over_limits
 from omsys.pipeline.internal.steps import Alternatives, preflight
 from omsys.pipeline.internal.verification import (
     VerificationResult,
@@ -298,6 +298,10 @@ def check(
     if limits is None or not outcome.ok:
         return outcome
     if not isinstance(component, Component):
+        refused = over_limits(si, limits, requested)
+        if refused:  # as for a named backend: no choice is made (ADR 0079)
+            outcome.issues += refused
+            return outcome
         selection, answers = _choose(component, si, limits, requested)
         result["selection"] = _selection(selection.record)
         if selection.chosen is None:

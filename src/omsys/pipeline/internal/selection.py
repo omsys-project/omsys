@@ -14,20 +14,23 @@ from typing import Any
 
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.pipeline.interfaces import SICase
-from omsys.pipeline.internal.steps import Preflight, check_capabilities
+from omsys.pipeline.internal.limits import Limits, check_resources
+from omsys.pipeline.internal.steps import Preflight, check_capabilities, resources_of
 
 AUTO = "auto"
 """The backend name that asks omsys to choose; no backend may be called this."""
 
 RULES: tuple[tuple[str, str], ...] = (
     ("starts", "its environment starts and it describes itself"),
-    ("limits", "the case's resources fit within the limits"),
     ("manifest", "its capability manifest accepts the case"),
     ("validate", "it accepts the case when asked"),
     ("fewest_warnings", "it has the fewest warnings about the case"),
     ("name", "its name comes first, an arbitrary order that only makes the choice stable"),
 )
-"""The rules, in the order they rank the candidates: a candidate failing one is out."""
+"""The rules, in the order they rank the candidates: a candidate failing one is out.
+
+The limits are not among them: they do not depend on the backend, so they are checked
+once, before any candidate is asked, and refuse the run with their own codes."""
 
 _ORDER = {rule: index for index, (rule, _) in enumerate(RULES)}
 
@@ -72,8 +75,6 @@ def _excluded_by(answer: Answer, case: SICase) -> str | None:
     errors = [i for i in answer.preflight.issues if i.severity == "error"]
     if not errors:
         return None
-    if any(i.code.startswith("limits.") for i in errors):
-        return "limits"
     refused = {i.code for i in check_capabilities(answer.preflight.manifest, case)}
     if any(i.code in refused for i in errors):
         return "manifest"
@@ -177,4 +178,15 @@ register(
     ),
 )
 
-__all__ = ["AUTO", "RULES", "Answer", "Selection", "choose"]
+
+def over_limits(
+    case: SICase, limits: Limits | None, requested_wall_time: float | None
+) -> list[Issue]:
+    """Return the limits' refusals of the case, which no backend can change."""
+    if limits is None:
+        return []
+    _, issues = check_resources(resources_of(case), limits, requested_wall_time=requested_wall_time)
+    return [i for i in issues if i.severity == "error"]
+
+
+__all__ = ["AUTO", "RULES", "Answer", "Selection", "choose", "over_limits"]

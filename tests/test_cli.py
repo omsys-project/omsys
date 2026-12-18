@@ -1025,6 +1025,22 @@ def test_backend_auto_with_no_backend_accepting_is_refused_with_one_code(
     assert document["result"]["backend"] is None
 
 
+def test_backend_auto_over_the_limits_gives_the_limits_code(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {"plain": Component("fake_backend:FakeBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    config = fakes / "config.toml"
+    config.write_text("[limits]\nranks = 1\n", encoding="utf-8")
+    monkeypatch.setenv("OMSYS_CONFIG", str(config))
+    (fakes / "case.yaml").write_text(CASE + "resources: {ranks: 2}\n", encoding="utf-8")
+    for command in ("check", "run"):
+        code, document = call(capsys, command, "case.yaml", "--backend", "auto")
+        assert code == 1
+        assert codes(document) == ["limits.ranks_exceeded"], command
+        assert document["result"]["selection"] is None
+
+
 def test_without_a_backend_named_the_fix_offers_auto(
     fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

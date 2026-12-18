@@ -12,14 +12,14 @@ A backend's manifest says what it supports, but not everything: its own `validat
 
 ## Decision
 
-- **Every installed backend is a candidate, asked as a run would ask it.** For each, omsys starts its environment and runs the checks a run makes before meshing: the limits, the manifest and the backend's `validate`. A backend that cannot be started or describe itself is a candidate too, ruled out with the reason.
+- **The limits come first.** They do not depend on the backend, so they are checked once, before any backend is asked. A case over a limit is refused with the limit's own code, such as `limits.ranks_exceeded`, as when a backend is named, and no choice is made.
+- **Every installed backend is a candidate, asked as a run would ask it.** For each, omsys starts its environment and runs the checks a run makes before meshing: the manifest and the backend's `validate`. A backend that cannot be started or describe itself is a candidate too, ruled out with the reason.
 - **The rules, in order.** A candidate that fails a rule is out:
   1. `starts`: its environment starts and it describes itself.
-  2. `limits`: the case's resources fit within the limits.
-  3. `manifest`: its capability manifest accepts the case.
-  4. `validate`: it accepts the case when asked.
-  5. `fewest_warnings`: of those that accept, the fewest warnings about the case, such as a setting the backend would not use.
-  6. `name`: then the name, in alphabetical order. This order says nothing about the backends; it only makes the choice the same every time.
+  2. `manifest`: its capability manifest accepts the case.
+  3. `validate`: it accepts the case when asked.
+  4. `fewest_warnings`: of those that accept, the fewest warnings about the case, such as a setting the backend would not use.
+  5. `name`: then the name, in alphabetical order. This order says nothing about the backends; it only makes the choice the same every time.
 
   The rules read only the candidates' answers. They never name an engine, and they hold no opinion about which engine is better for a case. A rule that prefers one engine needs a measurable reason, an ADR and its tests.
 - **Where it happens.** The choice is made in the core, after the case is validated and before anything is meshed, so it is made once and recorded even when every backend refuses. `run_case` and `dry_run_case` take the candidates by name in place of one backend.

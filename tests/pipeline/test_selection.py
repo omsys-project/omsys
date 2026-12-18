@@ -15,6 +15,7 @@ import omsys.adapters.gmsh  # noqa: F401  (registers the mesh.* codes, as the CL
 from omsys.model.errors import Issue
 from omsys.model.validation import validate_case_text
 from omsys.pipeline.interfaces import Resources, SICase
+from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.run import Component, dry_run_case, run_case, run_record_schema
 from omsys.pipeline.internal.runner import Environment
 from omsys.pipeline.internal.selection import RULES, Answer, choose
@@ -71,7 +72,6 @@ def test_each_rule_rules_out_a_candidate_in_its_order() -> None:
     )
     answers = [
         Answer("a_missing", unavailable="its environment did not start"),
-        answer("b_too_big", Issue("limits.ranks_exceeded", "/resources/ranks", "too many")),
         Answer(
             "c_elsewhere",
             preflight=Preflight(elsewhere, Resources(), check_capabilities(elsewhere, si_case())),
@@ -85,7 +85,6 @@ def test_each_rule_rules_out_a_candidate_in_its_order() -> None:
     assert selection.chosen == "f_clean"
     assert statuses(selection.record) == [
         ("a_missing", "unavailable", "starts"),
-        ("b_too_big", "refused", "limits"),
         ("c_elsewhere", "refused", "manifest"),
         ("d_picky", "refused", "validate"),
         ("e_warns", "accepted", "fewest_warnings"),
@@ -98,8 +97,8 @@ def test_each_rule_rules_out_a_candidate_in_its_order() -> None:
     assert selection.record["reason"] == (
         "f_clean: the backends that accept the case, e_warns, f_clean, g_clean, have as few "
         "warnings, and its name comes first, an order that only makes the choice stable; "
-        "a_missing fails the rule starts, b_too_big fails the rule limits, c_elsewhere fails "
-        "the rule manifest, d_picky fails the rule validate"
+        "a_missing fails the rule starts, c_elsewhere fails the rule manifest, d_picky fails "
+        "the rule validate"
     )
 
 
@@ -199,6 +198,24 @@ def test_a_run_none_accepts_is_refused_before_meshing(tmp_path: Path) -> None:
     assert [i["code"] for i in record["issues"]] == ["run.no_backend_accepts"]
     assert record["mesh"] is None and record["backend"] is None
     assert record["selection"]["chosen"] is None
+
+
+def test_a_case_over_the_limits_is_refused_with_their_code_before_any_choice(
+    tmp_path: Path,
+) -> None:
+    case = tmp_path / "case.yaml"
+    case.write_text(CASE + "resources: {ranks: 2}\n", encoding="utf-8")
+    result = run_case(
+        case,
+        tmp_path / "run",
+        mesher=Component("fake_backend:FakeMesher", ENVIRONMENT),
+        backend=candidates(serial="FakeBackend", parallel="ParallelBackend"),
+        limits=Limits(ranks=1, wall_time=60, disk=None, jobs=1),
+    )
+    assert result.record["status"] == "refused"
+    assert [i.code for i in result.issues] == ["limits.ranks_exceeded"]
+    assert result.record["selection"] is None
+    assert not [s for s in result.record["steps"] if s["step"].startswith("choose-")]
 
 
 def test_a_named_backend_records_no_selection(tmp_path: Path) -> None:

@@ -60,7 +60,7 @@ from omsys.pipeline.internal.runner import (
     StepFailed,
     SubprocessRunner,
 )
-from omsys.pipeline.internal.selection import Answer, choose
+from omsys.pipeline.internal.selection import Answer, choose, over_limits
 from omsys.pipeline.internal.steps import (
     Alternatives,
     BackendRun,
@@ -527,6 +527,10 @@ class _Record:
     ) -> tuple[Component, Preflight] | None:
         """Ask every candidate about the case and rank their answers (ADR 0079)."""
         assert self.si is not None
+        refused = over_limits(self.si, limits, requested_wall_time)
+        if refused:  # as for a named backend: no choice is made (ADR 0079)
+            self.add(refused)
+            return None
         answers: list[Answer] = []
         for name, component in sorted(candidates.items()):
             reason = self.describe(component.environment)

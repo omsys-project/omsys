@@ -1988,7 +1988,6 @@
                 {
                   "enum": [
                     "starts",
-                    "limits",
                     "manifest",
                     "validate",
                     "fewest_warnings",
@@ -2031,7 +2030,6 @@
                       {
                         "enum": [
                           "starts",
-                          "limits",
                           "manifest",
                           "validate",
                           "fewest_warnings",

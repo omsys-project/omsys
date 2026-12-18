@@ -43,7 +43,7 @@ omsys run case.yaml --backend fenicsx --wall-time "10 min"
 omsys dry-run benchmarks/linear_elasticity/nafems_le1.case.yaml --backend mfem
 ```
 
-`--backend auto` has omsys choose the backend ([ADR 0079](../adr/0079-backend-auto.md)). It asks every installed backend about the case, as a run would, and ranks the answers by rules, in order: the backend's environment starts, the case fits within the limits, the manifest accepts it, the backend's own checks accept it, the fewest warnings, then the name. The name order only makes the choice stable. `run`, `dry-run`, `check` and `verify` take it. The result names the backend and gives the choice in a sentence with each backend's status. The run's `run.json` has the rules and every backend's answer, under `selection`. When no backend accepts the case, the run is refused with `run.no_backend_accepts`.
+`--backend auto` has omsys choose the backend ([ADR 0079](../adr/0079-backend-auto.md)). It asks every installed backend about the case, as a run would, and ranks the answers by rules, in order: the backend's environment starts, the manifest accepts the case, the backend's own checks accept it, the fewest warnings, then the name. The name order only makes the choice stable. The limits are checked first, once: a case over a limit is refused with the limit's own code, as when a backend is named. `run`, `dry-run`, `check` and `verify` take it. The result names the backend and gives the choice in a sentence with each backend's status. The run's `run.json` has the rules and every backend's answer, under `selection`. When no backend accepts the case, the run is refused with `run.no_backend_accepts`.
 
 ```bash
 omsys run case.yaml --backend auto
