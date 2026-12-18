@@ -943,3 +943,31 @@ def test_query_text_output(field_run: Path, capsys: pytest.CaptureFixture[str]) 
     assert "region xmax (boundary)" in capsys.readouterr().out
     assert main(["query", str(field_run), "checks"]) == 0
     assert "balance of body: not checked: " in capsys.readouterr().out
+
+
+def test_dry_run_counts_the_unknowns_and_leaves_no_run(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {"fake": Component("fake_backend:CountingBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
+    code, document = call(capsys, "dry-run", "case.yaml")
+    assert code == 0, document["issues"]
+    assert document["result"] == {
+        "status": "counted",
+        "backend": "fake",
+        "mesh": {"dimension": 2, "nodes": 4, "cells": 2},
+        "dofs": {"temperature": 4},
+    }
+    assert not (fakes / "runs").exists()
+    assert main(["dry-run", "case.yaml"]) == 0
+    assert "temperature: 4 unknowns" in capsys.readouterr().out
+
+
+def test_dry_run_on_a_backend_without_it_is_refused_with_its_code(
+    fakes: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, document = call(capsys, "dry-run", "case.yaml")
+    assert code == 1
+    assert document["result"]["status"] == "refused"
+    assert [i["code"] for i in document["issues"]] == ["run.dry_run_unsupported"]

@@ -84,3 +84,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0075](0075-querying-results.md) | Querying a run's results: `omsys query` | Accepted |
 | [0076](0076-diagnostics-measured-alike.md) | Diagnostics measured the same way by every backend | Accepted |
 | [0077](0077-checks-after-the-solve.md) | Checks after the solve: convergence and balance | Accepted |
+| [0078](0078-dry-run.md) | Dry runs: the size of a case without solving it | Accepted |

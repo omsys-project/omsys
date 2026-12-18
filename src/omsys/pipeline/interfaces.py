@@ -242,6 +242,9 @@ class Manifest(Message):
     parallel: bool
     """Whether the backend runs on more than one MPI rank (ADR 0009)."""
     gpu: bool = False
+    dry_run: bool = False
+    """Whether ``run`` can count the unknowns of each system without solving, when asked
+    with ``Resources.count_only`` (ADR 0078)."""
     platforms: list[Platform] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
     """Platforms the backend runs on (ADR 0030)."""
     characters: CharacterSupport
@@ -268,6 +271,10 @@ class Resources(Message):
     gpu: bool = False
     wall_time: float | None = Field(default=None, gt=0)
     """Wall-time limit in seconds, if any."""
+    count_only: bool = False
+    """A dry run (ADR 0078): set up each system the case needs, report its unknowns in
+    ``Diagnostics.dofs`` and write no results. Only for a backend whose manifest has
+    ``dry_run``."""
 
 
 # --- mesh ------------------------------------------------------------------------

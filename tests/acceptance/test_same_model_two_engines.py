@@ -2,9 +2,10 @@
 
 The shipped benchmark ``benchmarks/linear_elasticity/nafems_le1.yaml`` must pass on
 FEniCSx and on MFEM, and the same case asking MFEM for 4 processes must be refused with
-FEniCSx suggested. Both are done as a user and an agent would: through the ``omsys``
-command line, and through a scripted MCP session with ``omsys mcp`` over stdio. The
-benchmark's own rule judges the numbers (ADR 0071); the test reads its verdicts.
+FEniCSx suggested; a dry run on each engine counts what its run solved. All are done
+as a user and an agent would: through the ``omsys`` command line, and through a
+scripted MCP session with ``omsys mcp`` over stdio. The benchmark's own rule judges the
+numbers (ADR 0071); the test reads its verdicts.
 
 Locally skipped when the ``gmsh``, ``fenicsx`` or ``mfem`` environment is not
 installed; in CI they must run.
@@ -21,6 +22,7 @@ from sessions import Call, assert_answered, command_line, mcp_session, query_arg
 
 ENGINES = ["fenicsx", "mfem"]
 LE1 = ROOT / "benchmarks" / "linear_elasticity" / "nafems_le1.yaml"
+CASE = LE1.with_suffix(".case.yaml")
 QUERIES = [
     {"kind": "contents"},
     {"kind": "stats", "field": "von_mises_stress", "region": "membrane"},
@@ -79,6 +81,17 @@ def assert_passes_on_both(document: dict[str, Any]) -> list[Path]:
     return runs
 
 
+def assert_counted(document: dict[str, Any], run: Path) -> None:
+    """The dry run counted what the run solved: the same mesh and unknowns (ADR 0078)."""
+    assert document["ok"] is True, document["issues"]
+    record = json.loads((run / "run.json").read_text("utf-8"))
+    result = document["result"]
+    assert result["status"] == "counted"
+    assert result["backend"] == record["backend"]["name"]
+    assert result["dofs"] == record["diagnostics"]["dofs"]
+    assert result["mesh"] == {k: record["mesh"][k] for k in ("dimension", "nodes", "cells")}
+
+
 def suggested_backend(document: dict[str, Any]) -> str:
     """MFEM refused the 4 processes; return the one backend the refusal suggests."""
     assert document["ok"] is False
@@ -104,7 +117,9 @@ def assert_nothing_ran(document: dict[str, Any]) -> None:
 def test_through_the_command_line(tmp_path: Path, four_processes: Path) -> None:
     named = [argument for name in ENGINES for argument in ("--backend", name)]
     runs = assert_passes_on_both(command_line(tmp_path, "compare", str(LE1), *named))
-    for run in runs:
+    for name, run in zip(ENGINES, runs, strict=True):
+        counted = command_line(tmp_path, "dry-run", str(CASE), "--backend", name)
+        assert_counted(counted, run)
         for query in QUERIES:
             assert_answered(query, command_line(tmp_path, *query_arguments(run, query)))
 
@@ -124,7 +139,10 @@ def test_through_a_scripted_mcp_session(tmp_path: Path, four_processes: Path) ->
         listed = await call("backends", {})
         assert set(ENGINES) <= {b["name"] for b in listed["result"]["backends"]}
         compared = await call("compare", {"benchmark": str(LE1), "backends": ENGINES})
-        for run in assert_passes_on_both(compared):
+        runs = assert_passes_on_both(compared)
+        for name, run in zip(ENGINES, runs, strict=True):
+            counted = await call("dry_run", {"case": str(CASE), "backend": name})
+            assert_counted(counted, run)
             for query in QUERIES:
                 assert_answered(query, await call("query", {"run": str(run), **query}))
 

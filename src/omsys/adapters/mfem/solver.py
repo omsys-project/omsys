@@ -149,6 +149,10 @@ def _xyz(x: Any) -> tuple[float, float, float]:
     return point[0], point[1], point[2]
 
 
+STRESS_ENTRIES = tuple((i, j) for i in range(3) for j in range(3))
+"""The stress entries projected, each a system on the scalar space; in 2D too (ADR 0066)."""
+
+
 class Solver:
     """Steady heat conduction or static linear elasticity with Lagrange elements."""
 
@@ -338,6 +342,24 @@ class Solver:
 
     # --- heat conduction --------------------------------------------------------------------
 
+    def unknowns(self) -> dict[str, int]:
+        """Return the unknowns of each system a solve sets up (ADR 0078).
+
+        Every field uses the scalar space or copies of it: the displacement one per
+        axis, the stress one per entry it projects.
+        """
+        n = int(self.scalar.GetVSize())
+        if self.problem.elasticity is None:
+            return {HEAT_FIELDS[0]: n}
+        issue = unheld_axes(self.problem)  # refused as the solve would refuse it
+        if issue is not None:
+            raise CaseIssue(issue)
+        return {
+            ELASTICITY_FIELDS[0]: self.dimension * n,
+            ELASTICITY_FIELDS[1]: len(STRESS_ENTRIES) * n,
+            ELASTICITY_FIELDS[2]: n,
+        }
+
     def solve(self) -> list[str]:
         """Solve, writing the result files; return the fields written."""
         if self.problem.elasticity is not None:
@@ -465,7 +487,7 @@ class Solver:
         self.timings["solve"] = time.perf_counter() - start
 
         start = time.perf_counter()
-        entries: list[tuple[int, int] | None] = [(i, j) for i in range(3) for j in range(3)]
+        entries: list[tuple[int, int] | None] = list(STRESS_ENTRIES)
         stress, von_mises = self.project([StressCoefficient(self, u, e) for e in [*entries, None]])
         self.timings["stress"] = time.perf_counter() - start
         displacement = values.reshape(self.dimension, nodes).T
@@ -619,22 +641,29 @@ def _union(arrays: list[np.ndarray]) -> np.ndarray:
 
 
 def main(argv: list[str]) -> int:
-    """Run the solver on the native case in ``argv[0]``; return the exit status."""
+    """Run the solver on the native case in ``argv[0]``; return the exit status.
+
+    With ``--count``, set up each system, report its unknowns and solve nothing.
+    """
     directory = Path(argv[0])
+    counting = "--count" in argv[1:]
     issues: list[Issue] = []
     solver: Solver | None = None
     fields: list[str] = []
     status = 0
     try:
         solver = Solver(directory)
-        fields = solver.solve()
+        if counting:
+            solver.dofs = solver.unknowns()
+        else:
+            fields = solver.solve()
     except CaseIssue as err:
         issues.append(err.issue)
         status = CASE_ISSUE_EXIT
     except Exception:
         traceback.print_exc()
         return 1
-    if status == 0:
+    if status == 0 and not counting:
         write_results(directory, fields)
     write_diagnostics(
         directory,
@@ -644,6 +673,7 @@ def main(argv: list[str]) -> int:
         messages=[EngineMessage(severity="info", text="ran on 1 process")] if solver else [],
         dofs=solver.dofs if solver else {},
         reactions=solver.reactions if solver else [],
+        counted=counting,
     )
     return status
 

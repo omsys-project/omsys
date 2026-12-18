@@ -104,6 +104,10 @@ def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
     return left**right
 
 
+STRESS_SHAPE = (3, 3)
+"""The stress is projected as a 3-by-3 tensor, in 2D too (ADR 0066)."""
+
+
 class Solver:
     """Heat conduction, steady or with fixed time steps, or static linear elasticity.
 
@@ -389,6 +393,27 @@ class Solver:
         if last:
             self.react(problem, system, t)
 
+    def unknowns(self) -> dict[str, int]:
+        """Return the unknowns of each system a solve sets up, over all ranks (ADR 0078).
+
+        The spaces are those the solve uses: the primary field's, and for elasticity
+        the projections' onto Lagrange elements of the mesh order.
+        """
+
+        def size(space: Any) -> int:
+            return int(space.dofmap.index_map.size_global * space.dofmap.index_map_bs)
+
+        if self.problem.elasticity is None:
+            return {HEAT_FIELDS[0]: size(self.V)}
+        self.check_held()  # refused as the solve would refuse it, before any value is read
+        return {
+            ELASTICITY_FIELDS[0]: size(self.V),
+            ELASTICITY_FIELDS[1]: size(
+                fem.functionspace(self.mesh, ("Lagrange", self.degree, STRESS_SHAPE))
+            ),
+            ELASTICITY_FIELDS[2]: size(fem.functionspace(self.mesh, ("Lagrange", self.degree))),
+        }
+
     def solve(self) -> list[str]:
         """Solve, writing the result files; return the fields written."""
         if self.problem.elasticity is not None:
@@ -567,7 +592,7 @@ class Solver:
             )
         deviator = sigma - ufl.tr(sigma) / 3 * ufl.Identity(3)
         von_mises = ufl.sqrt(1.5 * ufl.inner(deviator, deviator))
-        stress_h = self.project(sigma, (3, 3), ELASTICITY_FIELDS[1])
+        stress_h = self.project(sigma, STRESS_SHAPE, ELASTICITY_FIELDS[1])
         von_mises_h = self.project(von_mises, (), ELASTICITY_FIELDS[2])
         self.timings["stress"] = time.perf_counter() - start
 
@@ -660,15 +685,23 @@ def rename_field(output: Path, field: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """Run the solver on the native case in ``argv[0]``; return the exit status."""
+    """Run the solver on the native case in ``argv[0]``; return the exit status.
+
+    With ``--count``, set up each system, report its unknowns and solve nothing.
+    """
     directory = Path(argv[0])
+    counting = "--count" in argv[1:]
     comm = MPI.COMM_WORLD
     issues: list[Issue] = []
     solver: Solver | None = None
     status = 0
     try:
         solver = Solver(directory, comm)
-        fields = solver.solve()
+        if counting:
+            solver.dofs = solver.unknowns()
+            fields = []
+        else:
+            fields = solver.solve()
     except CaseIssue as err:
         issues.append(err.issue)
         status = CASE_ISSUE_EXIT
@@ -681,7 +714,7 @@ def main(argv: list[str]) -> int:
         return 1
     comm.barrier()
     if comm.rank == 0:
-        if status == 0:
+        if status == 0 and not counting:
             for field in fields:
                 rename_field(directory / f"{field}.vtkhdf", field)
             write_results(directory, fields)
@@ -693,6 +726,7 @@ def main(argv: list[str]) -> int:
             messages=solver.messages if solver else [],
             dofs=solver.dofs if solver else {},
             reactions=list(solver.reactions.values()) if solver else [],
+            counted=counting,
         )
     return status
 

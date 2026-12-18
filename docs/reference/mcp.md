@@ -22,6 +22,7 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 |---|---|---|
 | `check` | `case`, `backend`, `strict`, `wall_time` | Validates a case file without meshing or solving; with `backend`, also checks it against that backend and the limits |
 | `run` | `case`, `output`, `backend`, `wall_time` | Runs a case into a new run directory, with `run.json` and the report, and returns the verdict of each check after the solve |
+| `dry_run` | `case`, `backend`, `wall_time` | [Counts a case's unknowns](cli.md#examples) without solving: the mesh's dimension, nodes and cells and the unknowns of each system, as the run would record them; leaves no run directory |
 | `report` | `directory` | Writes a run's report again from its `run.json` |
 | `query` | `run`, `kind`, `field`, `region`, `point`, `time` | [Queries a run's results](cli.md#querying-results): contents, statistics, a probe at a point, integrals, the convergence history and the checks after the solve |
 | `verify` | `benchmark`, `output`, `backend`, `wall_time` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |

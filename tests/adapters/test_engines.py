@@ -7,6 +7,7 @@ the isolated runner. Whether the numbers are right is for the benchmarks, in
 
 import json
 import math
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from engines import (
     CONVECTION,
     ENGINES,
     FLUX,
+    GMSH,
+    GMSH_MESHER,
     HERE,
     PULL,
     ROOT,
@@ -32,6 +35,7 @@ from engines import (
 from jsonschema import Draft202012Validator
 
 from omsys.pipeline.interfaces import MeshRegion, Resources
+from omsys.pipeline.internal.run import Component, dry_run_case
 
 SQUARE = ROOT / "benchmarks" / "heat_transfer" / "manufactured_square.yaml"
 
@@ -197,6 +201,33 @@ def test_checks_after_the_solve_pass_with_a_reaction_for_each_fixed_condition(
         assert [t["term"] for t in record["post_solve"][1]["terms"]] == terms
 
 
+def test_a_dry_run_counts_what_the_run_solves(engine: str, tmp_path: Path) -> None:
+    """The unknowns a dry run counts are those the run records, system by system, on the
+    same mesh: in 2D and 3D, on one rank and, where the engine runs in parallel, two
+    (ADR 0078)."""
+    cases = {
+        "heat": square(CONVECTION),
+        "plate": (VALID / "elastic_plate.yaml").read_text("utf-8"),
+        "cube": (VALID / "elastic_cube.yaml").read_text("utf-8"),
+    }
+    if engine == "fenicsx":
+        cases["ranks"] = square(CONVECTION, extra="resources: {ranks: 2}")
+    factory, environment = ENGINES[engine]
+    for name, text in cases.items():
+        (tmp_path / name).mkdir()
+        ran = run_on(engine, tmp_path / name, text)
+        assert ran.ok, ran.issues
+        counted = dry_run_case(
+            tmp_path / name / "case.yaml",
+            mesher=Component(GMSH_MESHER, GMSH),
+            backend=Component(factory, environment),
+        )
+        assert counted.status == "counted", counted.issues
+        assert counted.dofs == ran.record["diagnostics"]["dofs"], name
+        mesh = {key: ran.record["mesh"][key] for key in ("dimension", "nodes", "cells")}
+        assert counted.mesh == mesh, name
+
+
 def test_solver_failure_is_reported(engine: str, tmp_path: Path) -> None:
     extra = (
         "solver: {linear: {method: iterative, preconditioner: none, max_iterations: 1, "
@@ -247,6 +278,17 @@ def test_cube_from_a_file_free_along_z_is_refused_once_meshed(engine: str, tmp_p
         ("backend.not_well_posed", "/physics/body/boundary_conditions", "z")
     ]
     assert run.results is None
+    # A dry run refuses it too: the engine checks the supports before counting (ADR 0078).
+    (tmp_path / "dry").mkdir()
+    case = tmp_path / "dry" / "case.yaml"
+    case.write_text(text, encoding="utf-8")
+    shutil.copy(HERE / "cube.geo", tmp_path / "dry")
+    factory, environment = ENGINES[engine]
+    counted = dry_run_case(
+        case, mesher=Component(GMSH_MESHER, GMSH), backend=Component(factory, environment)
+    )
+    assert counted.status == "failed" and counted.dofs is None
+    assert [(i.code, i.found) for i in counted.issues] == [("backend.not_well_posed", "z")]
 
 
 # --- whole runs ------------------------------------------------------------------------------

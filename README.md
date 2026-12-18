@@ -12,6 +12,7 @@ From a source checkout, after `pixi install`, `pixi install -e gmsh`, `pixi inst
 
 ```bash
 pixi run omsys check case.yaml --backend fenicsx   # validate and check against the backend, without solving
+pixi run omsys dry-run case.yaml --backend fenicsx # mesh and count the unknowns, without solving
 pixi run omsys run case.yaml --backend fenicsx     # mesh, solve, and write run.json and the report
 pixi run omsys verify benchmarks/heat_transfer/manufactured_square.yaml --backend mfem   # check convergence
 pixi run omsys compare benchmarks/linear_elasticity/nafems_le1.yaml        # both engines, side by side

@@ -33,6 +33,7 @@ from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable, read_
 from omsys.pipeline.internal.run import (
     Component,
     RunDirectoryNotEmpty,
+    dry_run_case,
     run_case,
     run_record_schema,
     write_run_report,
@@ -462,6 +463,47 @@ def run(
         "record": "run.json",
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
         "checks": _checks(done.record.get("post_solve")),
+    }
+    outcome.issues = list(done.issues)
+    return outcome
+
+
+def dry_run(
+    case_file: Path,
+    *,
+    backend: str | None = None,
+    wall_time: str | float | None = None,
+) -> Outcome:
+    """Mesh a case and count the unknowns of each system, without solving (ADR 0078).
+
+    The case takes a run's path, with its checks, refusals and limits, and leaves no run
+    directory behind.
+    """
+    missing = _unreadable(case_file)
+    if missing is not None:
+        return Outcome(None, [missing])
+    chosen = _backend(backend)
+    if isinstance(chosen, Issue):
+        return Outcome(None, [chosen])
+    name, component = chosen
+    outcome = Outcome()
+    requested = _wall_time(wall_time, outcome)
+    limits = _limits(outcome)
+    if limits is None or not outcome.ok:
+        return outcome
+    done = dry_run_case(
+        case_file,
+        mesher=components.mesher(),
+        backend=component,
+        limits=limits,
+        requested_wall_time=requested,
+        alternatives=_alternatives(name),
+    )
+    outcome.result = {
+        "status": done.status,
+        "backend": done.backend,
+        "mesh": done.mesh,
+        "dofs": done.dofs,
     }
     outcome.issues = list(done.issues)
     return outcome

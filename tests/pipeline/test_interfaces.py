@@ -300,6 +300,8 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "run.unexpected_error",
         "run.missing_result",
         "run.unknown_field",
+        "run.dry_run_unsupported",
+        "run.not_counted",
         "run.report_failed",
         "run.record_unreadable",
         "runner.timeout",

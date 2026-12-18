@@ -311,3 +311,21 @@ def test_query_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyP
     query = next(t for t in tools if t.name == "query")
     assert query.annotations.read_only_hint is True
     assert query.input_schema["required"] == ["run", "kind"]
+
+
+def test_dry_run_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"fake": Component("fake_backend:CountingBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
+    case = str(fakes / "case.yaml")
+    tools, documents = session([("dry_run", {"case": case}), ("dry_run", {"case": "none.yaml"})])
+    validator = Draft202012Validator(output_schema())
+    for document in documents:
+        validator.validate(document)
+    assert documents[0]["command"] == "dry-run"
+    assert documents[0]["result"] == commands.dry_run(Path(case)).result
+    assert documents[0]["result"]["dofs"] == {"temperature": 4}
+    assert documents[1]["ok"] is False and documents[1]["issues"]
+    tool = next(t for t in tools if t.name == "dry_run")
+    assert tool.annotations.read_only_hint is True
+    assert tool.input_schema["required"] == ["case"]

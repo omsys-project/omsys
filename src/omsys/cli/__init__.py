@@ -129,6 +129,15 @@ def _text_run(result: dict[str, Any]) -> None:
         print(f"report: {Path(result['directory']) / result['report']['markdown']}")
 
 
+def _text_dry_run(result: dict[str, Any]) -> None:
+    print(f"{result['status']}" + (f" on {result['backend']}" if result["backend"] else ""))
+    mesh = result["mesh"]
+    if mesh is not None:
+        print(f"mesh: {mesh['dimension']}D, {mesh['nodes']} nodes, {mesh['cells']} cells")
+    for system, count in (result["dofs"] or {}).items():
+        print(f"{system}: {count} unknowns")
+
+
 def _text_report(result: dict[str, Any]) -> None:
     for key in ("markdown", "html"):
         print(Path(result["directory"]) / result[key])
@@ -232,6 +241,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "backends": _text_backends,
     "check": _text_check,
     "run": _text_run,
+    "dry-run": _text_dry_run,
     "report": _text_report,
     "verify": _text_verify,
     "compare": _text_compare,
@@ -261,6 +271,8 @@ def _call(args: argparse.Namespace) -> Outcome:
         return commands.run(
             Path(args.case), output=output, backend=args.backend, wall_time=args.wall_time
         )
+    if command == "dry-run":
+        return commands.dry_run(Path(args.case), backend=args.backend, wall_time=args.wall_time)
     if command == "verify":
         output = None if args.output is None else Path(args.output)
         return commands.verify(
@@ -320,6 +332,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--wall-time",
         help='the run\'s wall time, at most the limit, e.g. "10 min" (default: the limit)',
     )
+    p = command(
+        "dry-run",
+        "mesh a case and count the unknowns of each system, without solving; "
+        "leaves no run directory",
+    )
+    p.add_argument("case", help="the case file")
+    p.add_argument("--backend", help="the backend to count with; needed when several are installed")
+    p.add_argument("--wall-time", help='the dry run\'s wall time, at most the limit, e.g. "1 min"')
     p = command("report", "write the report of a run again from its run.json")
     p.add_argument("directory", help="the run directory")
     p = command(

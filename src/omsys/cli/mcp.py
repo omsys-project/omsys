@@ -26,14 +26,15 @@ omsys checks and runs engineering simulations described in case files (YAML, sch
 omsys/v0.1). Every tool returns an omsys-output/v1 document: `ok`, the command's
 `result`, and `issues`, each with a stable code, a JSON pointer into the case file and,
 where possible, alternatives and a fix. Read `schema` and `catalog` before writing a
-case; `check` it before you `run` it, and `query` a run for the numbers you need
-rather than estimating them. Paths are files on the machine running omsys; give
+case; `check` it, `dry_run` it to see its size, then `run` it, and `query` a run for
+the numbers you need rather than estimating them. Paths are files on the machine running omsys; give
 absolute paths. omsys reports only numbers its solvers computed.
 """
 
 TOOL_NAMES = (
     "check",
     "run",
+    "dry_run",
     "report",
     "verify",
     "compare",
@@ -90,6 +91,33 @@ def build_server() -> MCPServer:
         return await _in_thread(
             "check",
             lambda: commands.check(Path(case), backend=backend, strict=strict, wall_time=wall_time),
+        )
+
+    @server.tool(
+        title="Count a case's unknowns",
+        description=(
+            "Dry-run a case file: validate it, mesh it and have the backend set up each "
+            "system it would solve, without solving. Returns the mesh's dimension, nodes "
+            "and cells and the unknowns of each system, the same numbers a run records "
+            "in diagnostics.dofs. Refused as `run` would be before solving; what only "
+            "assembling or solving finds, such as a value that is not finite, is not "
+            "caught. Leaves no run directory. `backend` is needed when several are installed."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+    )
+    async def dry_run(
+        case: str,
+        backend: str | None = None,
+        wall_time: str | float | None = None,
+    ) -> dict[str, Any]:
+        return await _in_thread(
+            "dry-run",
+            lambda: commands.dry_run(Path(case), backend=backend, wall_time=wall_time),
         )
 
     @server.tool(

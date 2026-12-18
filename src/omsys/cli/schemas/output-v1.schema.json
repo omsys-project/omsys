@@ -30,6 +30,7 @@
         "backends",
         "check",
         "run",
+        "dry-run",
         "report",
         "verify",
         "compare",
@@ -291,6 +292,29 @@
               },
               {
                 "$ref": "#/$defs/query_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "dry-run"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/dry_run_result"
               }
             ]
           }
@@ -1837,6 +1861,82 @@
           }
         }
       ]
+    },
+    "dry_run_result": {
+      "description": "What `omsys dry-run` counted (ADR 0078): no run directory is left.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "backend",
+        "mesh",
+        "dofs"
+      ],
+      "properties": {
+        "status": {
+          "description": "`counted` when the backend set up every system; otherwise how a run of the case would have ended.",
+          "enum": [
+            "invalid",
+            "refused",
+            "failed",
+            "counted"
+          ]
+        },
+        "backend": {
+          "description": "The backend that counted, or would have.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mesh": {
+          "description": "The mesh a run would solve on; null before meshing.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "dimension",
+                "nodes",
+                "cells"
+              ],
+              "properties": {
+                "dimension": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3
+                },
+                "nodes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "cells": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        "dofs": {
+          "description": "The unknowns of each system, by the field it solves for, as a run records them in `diagnostics.dofs`; null unless counted.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          ]
+        }
+      }
     }
   }
 }
