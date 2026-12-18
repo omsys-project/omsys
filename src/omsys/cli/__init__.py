@@ -118,9 +118,16 @@ def _text_check(result: dict[str, Any]) -> None:
     if result["backend"] is not None:
         verdict = "accepts" if result["backend"]["accepted"] else "refuses"
         print(f"{result['backend']['name']} {verdict} it")
+    _text_selection(result["selection"])
+
+
+def _text_selection(selection: dict[str, Any] | None) -> None:
+    if selection is not None:
+        print(f"chosen by --backend auto: {selection['reason']}")
 
 
 def _text_run(result: dict[str, Any]) -> None:
+    _text_selection(result["selection"])
     print(f"{result['status']}: {result['directory']}")
     for c in result["checks"] or []:
         of = "" if c["physics"] is None else f" of {c['physics']}"
@@ -130,6 +137,7 @@ def _text_run(result: dict[str, Any]) -> None:
 
 
 def _text_dry_run(result: dict[str, Any]) -> None:
+    _text_selection(result["selection"])
     print(f"{result['status']}" + (f" on {result['backend']}" if result["backend"] else ""))
     mesh = result["mesh"]
     if mesh is not None:

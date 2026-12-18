@@ -376,6 +376,8 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
             {"check": "convergence", "physics": None, "status": "not_checked"},
             {"check": "balance", "physics": "body", "status": "not_checked"},
         ],
+        "backend": "fake",
+        "selection": None,  # the backend was not chosen by omsys: it is the only one
     }
     record = json.loads((fakes / "runs" / "case-1" / "run.json").read_text("utf-8"))
     assert record["status"] == result["status"]
@@ -958,6 +960,7 @@ def test_dry_run_counts_the_unknowns_and_leaves_no_run(
         "backend": "fake",
         "mesh": {"dimension": 2, "nodes": 4, "cells": 2},
         "dofs": {"temperature": 4},
+        "selection": None,
     }
     assert not (fakes / "runs").exists()
     assert main(["dry-run", "case.yaml"]) == 0
@@ -971,3 +974,87 @@ def test_dry_run_on_a_backend_without_it_is_refused_with_its_code(
     assert code == 1
     assert document["result"]["status"] == "refused"
     assert [i["code"] for i in document["issues"]] == ["run.dry_run_unsupported"]
+
+
+def test_backend_auto_chooses_by_its_rules_and_records_why(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {
+        "picky": Component("fake_backend:MaterialRefusingBackend", FAKES),
+        "plain": Component("fake_backend:FakeBackend", FAKES),
+        "warns": Component("fake_backend:WarningBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    expected = [
+        {"name": "picky", "status": "refused", "rule": "validate", "warnings": 0},
+        {"name": "plain", "status": "chosen", "rule": None, "warnings": 0},
+        {"name": "warns", "status": "accepted", "rule": "fewest_warnings", "warnings": 1},
+    ]
+    code, document = call(capsys, "check", "case.yaml", "--backend", "auto")
+    assert code == 0, document["issues"]
+    assert document["result"]["backend"] == {"name": "plain", "accepted": True}
+    assert document["result"]["selection"]["candidates"] == expected
+    code, document = call(capsys, "run", "case.yaml", "--backend", "auto", "-o", "runs/auto")
+    assert code == 0, document["issues"]
+    result = document["result"]
+    assert result["backend"] == "plain"
+    assert result["selection"]["candidates"] == expected
+    assert result["selection"]["decided_by"] == "fewest_warnings"
+    record = json.loads((fakes / "runs" / "auto" / "run.json").read_text("utf-8"))
+    assert record["selection"]["chosen"] == "plain"
+    assert record["backend"]["environment"] == FAKES.name
+    assert main(["run", "case.yaml", "--backend", "auto", "-o", "runs/text"]) == 0
+    assert (
+        "chosen by --backend auto: plain: of the backends that accept the case, plain, warns, "
+        "it has the fewest warnings; picky fails the rule validate"
+    ) in capsys.readouterr().out
+
+
+def test_backend_auto_with_no_backend_accepting_is_refused_with_one_code(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {"picky": Component("fake_backend:MaterialRefusingBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    code, document = call(capsys, "check", "case.yaml", "--backend", "auto")
+    assert code == 1
+    assert codes(document) == ["run.no_backend_accepts"]
+    assert document["result"]["backend"] is None
+    code, document = call(capsys, "run", "case.yaml", "--backend", "auto", "-o", "runs/none")
+    assert code == 1 and document["result"]["status"] == "refused"
+    assert codes(document) == ["run.no_backend_accepts"]
+    assert document["result"]["backend"] is None
+
+
+def test_without_a_backend_named_the_fix_offers_auto(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    two = {n: Component("fake_backend:FakeBackend", FAKES) for n in ("one", "two")}
+    monkeypatch.setattr(components, "backends", lambda: dict(two))
+    code, document = call(capsys, "run", "case.yaml")
+    assert code == 1
+    assert codes(document) == ["cli.backend_required"]
+    assert "--backend auto" in document["issues"][0]["fix"]
+
+
+def test_verify_with_backend_auto_records_each_levels_choice(
+    fakes: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed = {
+        "field": Component("fake_backend:FieldBackend", FAKES),
+        "picky": Component("fake_backend:MaterialRefusingBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    write_rule_benchmarks(fakes)
+    code, document = call(capsys, "verify", "single.yaml", "--backend", "auto", "-o", "auto")
+    assert code == 1  # the second rule fails on the fixture, as when the backend is named
+    assert [r["status"] for r in document["result"]["rules"]] == ["passed", "failed"]
+    record = json.loads((fakes / "auto" / "level-1" / "run.json").read_text("utf-8"))
+    assert record["selection"]["chosen"] == "field"
+    assert record["selection"]["decided_by"] == "validate"
+
+
+def test_compare_does_not_take_auto(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_rule_benchmarks(fakes)
+    code, document = call(capsys, "compare", "single.yaml", "--backend", "auto")
+    assert code == 1
+    assert codes(document) == ["cli.unknown_backend"]

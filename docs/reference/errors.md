@@ -105,6 +105,7 @@ returns this list.
 | `run.environment_unavailable` | error | An environment a run needs could not be started. | Install it, for example with `pixi install -e <name>`. |
 | `run.interrupted` | error | The run was interrupted before it finished. | Run the case again in a new directory. |
 | `run.missing_result` | error | The backend listed a result file it did not write. | Read the engine log; this is a fault in the backend. |
+| `run.no_backend_accepts` | error | `--backend auto` found no installed backend that accepts the case. | Read each backend's reasons in `selection` in run.json; change the case or install a backend that supports it. |
 | `run.not_counted` | error | A backend that offers dry runs finished one without counting any unknowns. | Report it as a fault in the backend. |
 | `run.record_unreadable` | error | run.json is missing, unreadable or not an omsys-run/v1 record. | Give the directory of a run omsys wrote. |
 | `run.report_failed` | warning | The run report could not be written; run.json holds the full record. | Read run.json, or write the report again from it. |

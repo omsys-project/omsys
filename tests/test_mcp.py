@@ -329,3 +329,27 @@ def test_dry_run_returns_the_cli_document(fakes: Path, monkeypatch: pytest.Monke
     tool = next(t for t in tools if t.name == "dry_run")
     assert tool.annotations.read_only_hint is True
     assert tool.input_schema["required"] == ["case"]
+
+
+def test_backend_auto_returns_the_choice(fakes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {
+        "picky": Component("fake_backend:MaterialRefusingBackend", FAKES),
+        "plain": Component("fake_backend:FakeBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    case = str(fakes / "case.yaml")
+    _, documents = session(
+        [
+            ("check", {"case": case, "backend": "auto"}),
+            ("run", {"case": case, "backend": "auto", "output": str(fakes / "auto")}),
+        ]
+    )
+    validator = Draft202012Validator(output_schema())
+    for document in documents:
+        validator.validate(document)
+        assert document["ok"] is True, document["issues"]
+        assert document["result"]["selection"]["chosen"] == "plain"
+        assert document["result"]["selection"]["decided_by"] == "validate"
+    assert documents[1]["result"]["backend"] == "plain"
+    record = json.loads((fakes / "auto" / "run.json").read_text("utf-8"))
+    assert record["selection"]["candidates"][0]["issues"][0]["code"] == "backend.not_well_posed"

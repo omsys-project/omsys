@@ -92,6 +92,27 @@ def assert_counted(document: dict[str, Any], run: Path) -> None:
     assert result["mesh"] == {k: record["mesh"][k] for k in ("dimension", "nodes", "cells")}
 
 
+def assert_chosen_automatically(ran: dict[str, Any], counted: dict[str, Any]) -> None:
+    """`--backend auto` ran the case on the backend that accepts 4 processes, recorded why,
+    and a dry run under `auto` chose the same backend and counted what it solved."""
+    assert ran["ok"] is True, ran["issues"]
+    result = ran["result"]
+    assert result["status"] == "succeeded"
+    assert result["backend"] == "fenicsx"
+    selection = result["selection"]
+    assert (selection["chosen"], selection["decided_by"]) == ("fenicsx", "manifest")
+    assert [(c["name"], c["status"], c["rule"]) for c in selection["candidates"]] == [
+        ("fenicsx", "chosen", None),
+        ("mfem", "refused", "manifest"),
+    ]
+    run = Path(result["directory"])
+    record = json.loads((run / "run.json").read_text("utf-8"))
+    mfem = next(c for c in record["selection"]["candidates"] if c["name"] == "mfem")
+    assert [i["code"] for i in mfem["issues"]] == ["backend.unsupported_resources"]
+    assert counted["result"]["selection"]["chosen"] == "fenicsx"
+    assert_counted(counted, run)
+
+
 def suggested_backend(document: dict[str, Any]) -> str:
     """MFEM refused the 4 processes; return the one backend the refusal suggests."""
     assert document["ok"] is False
@@ -132,6 +153,11 @@ def test_through_the_command_line(tmp_path: Path, four_processes: Path) -> None:
     # The suggestion holds: FEniCSx accepts the same case.
     accepted = command_line(tmp_path, "check", case, "--backend", suggested)
     assert accepted["ok"] is True and accepted["result"]["backend"]["accepted"] is True
+    # Or omsys chooses, and says why (milestone task M3-5).
+    assert_chosen_automatically(
+        command_line(tmp_path, "run", case, "--backend", "auto"),
+        command_line(tmp_path, "dry-run", case, "--backend", "auto"),
+    )
 
 
 def test_through_a_scripted_mcp_session(tmp_path: Path, four_processes: Path) -> None:
@@ -154,5 +180,9 @@ def test_through_a_scripted_mcp_session(tmp_path: Path, four_processes: Path) ->
         assert_nothing_ran(ran)
         accepted = await call("check", {"case": case, "backend": suggested})
         assert accepted["ok"] is True and accepted["result"]["backend"]["accepted"] is True
+        assert_chosen_automatically(
+            await call("run", {"case": case, "backend": "auto"}),
+            await call("dry_run", {"case": case, "backend": "auto"}),
+        )
 
     mcp_session(tmp_path, script)
