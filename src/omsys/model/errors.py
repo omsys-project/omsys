@@ -278,6 +278,12 @@ register(
         "Remove the `z` component.",
     ),
     _e(
+        "model.conflicting_conditions",
+        "Two boundary conditions fix the same quantity on the same boundary, so one of them "
+        "would have no effect.",
+        "Keep one of them, or put them on boundaries that share nothing.",
+    ),
+    _e(
         "model.invalid_time_range",
         "The end time is not after the start time.",
         "Make `solver.time.end` greater than `solver.time.start`.",

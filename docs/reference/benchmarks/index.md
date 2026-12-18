@@ -16,6 +16,8 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Steady heat conduction on the unit square, manufactured solution](heat_transfer/manufactured_square.md) | temperature L2 rate 2 ± 0.1 |
 | [A manufactured solution on one and on two MPI ranks](heat_transfer/manufactured_two_ranks.md) | temperature L2 error ≤ 0.0028 K·m^(d/2) |
 | [Transient heat conduction with a temperature rising linearly in time](heat_transfer/moving_boundary.md) | temperature nodal error ≤ 1e-08 K at t = 1 s |
+| [Steady heat conduction between two boundaries named by selectors](heat_transfer/selected_regions.md) | temperature nodal error ≤ 1e-08 K |
+| [Steady heat conduction across a square smaller than a micrometre](heat_transfer/submicron_square.md) | temperature nodal error ≤ 1e-08 K |
 | [Order of the BDF2 scheme in time](heat_transfer/time_order_bdf2.md) | temperature L2 rate in time 2 ± 0.1; temperature nodal error ≤ 0.005 K at t = 1 s |
 | [Order of the Crank-Nicolson scheme in time](heat_transfer/time_order_crank_nicolson.md) | temperature L2 rate in time 2 ± 0.1; temperature nodal error ≤ 0.001 K at t = 1 s |
 | [Order of the implicit Euler scheme in time](heat_transfer/time_order_implicit_euler.md) | temperature L2 rate in time 1 ± 0.1; temperature nodal error ≤ 0.05 K at t = 1 s |

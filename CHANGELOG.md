@@ -58,9 +58,15 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - NAFEMS LE1, the elliptic membrane, as a benchmark on both engines: a new reference kind, `published`, holds the target values a standard benchmark publishes with their source, and the `point_value` rule compares the field at a value's point with it, relative to it (ADR 0072). Its 1 % tolerance is omsys's own: COMSOL's LE1 verification model, which cites the target, gives no band.
 - `omsys compare` and the MCP tool `compare`: run one benchmark on two backends or more, judge each by its rules, and write `comparison.json` and a report, in Markdown and HTML, of what each measured side by side with the spread between them. A spread is reported, never a failure (ADR 0073).
 - Acceptance case of milestone M2: NAFEMS LE1 passes on FEniCSx and MFEM, and MFEM refuses the same case on 4 processes and suggests FEniCSx, through the `omsys` command line and through a scripted MCP session, in CI (`tests/acceptance`).
+- Fixed: a boundary condition could be dropped silently, giving a wrong result, when its region shared an edge or face with another region. Regions of the same entities now share one tag, and used regions that overlap in part are refused with `mesh.overlapping_regions` (ADR 0074).
+- Fixed: on shapes about a micrometre thick or smaller, `xmin` to `zmax`, boxes and planes selected every side; and a plane selected curved edges and faces that only end in it (ADR 0074).
+- Fixed: FEniCSx reported a solution that is not a number as converged. Both backends now refuse values and solutions that are NaN or infinite (`backend.non_finite_value`) and conditions whose boundary is not in the mesh (`backend.boundary_not_in_mesh`) (ADR 0074).
+- Fixed: `omsys verify` passed a `max_error` rule whose error was NaN; an exact solution that is not finite where it is compared is now refused (ADR 0074).
+- Benchmarks `selected_regions`, conditions on regions named by selectors, and `submicron_square`, a shape smaller than a micrometre.
 
 ### Changed
 
+- Two boundary conditions that fix the same quantity on the same boundary are refused with `model.conflicting_conditions`; one of them used to be dropped (ADR 0074).
 - omsys now registers two backends, so `omsys run` and `omsys verify` need `--backend`, even where only one is installed; without it they stop with `cli.backend_required`.
 - FEniCSx result files name their array in VTK's `Vectors` attribute by the field's name, not dolfinx's `u`.
 - `heat_transfer` cases whose `conductivity`, `density` or `specific_heat` is zero or negative are refused with `material.out_of_range` (ADR 0066).

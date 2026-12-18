@@ -287,7 +287,9 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_character",
         "backend.cannot_run",
         "backend.run_failed",
-        # Produced by a backend; asserted in tests/adapters/fenicsx.
+        # Produced by a backend; asserted in tests/adapters.
+        "backend.boundary_not_in_mesh",
+        "backend.non_finite_value",
         "backend.not_well_posed",
         "backend.setting_not_used",
         "backend.solver_failed",

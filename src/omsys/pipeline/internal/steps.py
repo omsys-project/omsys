@@ -15,7 +15,7 @@ from pathlib import Path
 from omsys.model.catalog import character_of
 from omsys.model.errors import Issue
 from omsys.model.generated import plain
-from omsys.model.validation import mesh_dimension_issues
+from omsys.model.validation import conflicting_condition_issues, mesh_dimension_issues
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     Backend,
@@ -172,10 +172,16 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
 
 
 def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
-    """Check that a backend can read a mesh, and that the case fits its dimension."""
+    """Check that a backend can read a mesh, and that the case fits its dimension and regions.
+
+    Two names may be one boundary, which only the mesh tells, so conflicting conditions
+    are looked for again by tag.
+    """
     if mesh.format in manifest.mesh_formats:
         data = case.case.model_dump(mode="json", by_alias=True, exclude_unset=True)
-        return mesh_dimension_issues(data, mesh.dimension)
+        return mesh_dimension_issues(data, mesh.dimension) + conflicting_condition_issues(
+            data, lambda name: mesh.regions[name].tag if name in mesh.regions else name
+        )
     return [
         Issue(
             "backend.unsupported_mesh_format",

@@ -1,0 +1,21 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.125}
+regions:
+  zone_cold:
+    dim: boundary
+    select: {plane: {point: [0, 0], normal: [1, 0]}}
+  area_warm:
+    dim: boundary
+    select: {box: {min: [1, 0], max: [1, 1]}}
+materials:
+  steel: {conductivity: 45 W/(m*K)}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: zone_cold, type: temperature, value: 300 K}
+      - {boundary: area_warm, type: temperature, value: 400 K}

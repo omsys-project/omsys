@@ -8,6 +8,7 @@ a registered code and a JSON pointer.
 
 import difflib
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -687,6 +688,7 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
     dimension = _geometry_dimension(data)
     if dimension is not None:
         issues += mesh_dimension_issues(data, dimension)
+    issues += conflicting_condition_issues(data)
     for name, block in data["physics"].items():
         base = f"/physics/{escape(name)}"
         character = entries[block["type"]][CATALOG_KEY]["character"]
@@ -829,6 +831,44 @@ def mesh_dimension_issues(data: dict[str, Any], dimension: int) -> list[Issue]:
                 )
                 for pointer in _z_components(block, base)
             ]
+    return issues
+
+
+def conflicting_condition_issues(
+    data: dict[str, Any], group: Callable[[str], object] = str
+) -> list[Issue]:
+    """Return the boundary conditions that fix what an earlier one fixes on the same boundary.
+
+    A solver keeps one of two such values, so the other would be dropped silently. Loads
+    are not compared: they add up. ``group`` says which names are one boundary: during
+    validation the name itself, and after meshing the mesh tag, which two names may share.
+    """
+    issues: list[Issue] = []
+    for name, block in data["physics"].items():
+        held: dict[tuple[object, str], tuple[int, str]] = {}
+        for n, condition in enumerate(block.get("boundary_conditions", [])):
+            if condition["type"] == "temperature":
+                fixed = {"temperature"}
+            elif condition["type"] == "displacement":
+                fixed = {"x", "y", "z"} & set(condition)
+            else:
+                continue
+            boundary = condition["boundary"]
+            for quantity in sorted(fixed):
+                first = held.setdefault((group(boundary), quantity), (n, boundary))
+                if first[0] == n:
+                    continue
+                what = "temperature" if quantity == "temperature" else f"{quantity} displacement"
+                issues.append(
+                    Issue(
+                        "model.conflicting_conditions",
+                        f"/physics/{escape(name)}/boundary_conditions/{n}",
+                        f"the {what} on {boundary!r} is already fixed by condition {first[0]}"
+                        + (f", on the same boundary {first[1]!r}" if first[1] != boundary else ""),
+                        found=boundary,
+                        fix="keep one of the two conditions",
+                    )
+                )
     return issues
 
 

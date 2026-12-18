@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Refines: [0033](0033-gmsh-out-of-process.md), [0024](0024-geometry.md)
-- Refined by: [0065](0065-trusted-input-files-and-whole-run-limits.md)
+- Refined by: [0065](0065-trusted-input-files-and-whole-run-limits.md), [0074](0074-no-condition-is-dropped.md)
 
 ## Context
 

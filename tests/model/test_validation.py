@@ -234,3 +234,32 @@ def test_warning_case_reports_exactly_its_warnings(path: Path) -> None:
     assert all(i.severity == "warning" for i in result.issues)
     assert result.ok
     assert result.si is not None
+
+
+def test_conditions_that_fix_one_quantity_twice_are_refused() -> None:
+    text = """
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.5}
+materials: {steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3}}
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m}
+      - {boundary: xmin, type: displacement, y: 0 m}
+      - {boundary: xmin, type: traction, value: {y: 1 MPa}}
+      - {boundary: xmax, type: displacement, x: 0 m}
+"""
+    assert validate_case_text(text).ok  # x, then y, and a load: nothing is fixed twice
+    twice = text.replace("xmin, type: displacement, y: 0 m", "xmin, type: displacement, x: 1 mm")
+    (issue,) = validate_case_text(twice).issues
+    assert (issue.code, issue.pointer, issue.found) == (
+        "model.conflicting_conditions",
+        "/physics/plate/boundary_conditions/1",
+        "xmin",
+    )

@@ -159,7 +159,9 @@ def evaluate_array(node: ExpressionNode, points: np.ndarray, t: float = 0.0) -> 
         return numpy.power(left, right)
 
     shape = (points.shape[0],)
-    return cast("np.ndarray", numpy.broadcast_to(numpy.asarray(walk(node), dtype=float), shape))
+    with numpy.errstate(all="ignore"):  # the caller refuses what is not finite
+        result = walk(node)
+    return cast("np.ndarray", numpy.broadcast_to(numpy.asarray(result, dtype=float), shape))
 
 
 ONE_PIECE = (
@@ -235,6 +237,19 @@ def _read(path: Path, field: str, time: float | None) -> _Field:
     return read
 
 
+def _exact(path: Path, node: ExpressionNode, points: Any, t: float) -> Any:
+    """Evaluate an exact solution, refusing one that is NaN or infinite at a point."""
+    np, _ = modules()
+    values = evaluate_array(node, points, t)
+    if not np.all(np.isfinite(values)):
+        raise _unsupported(
+            path,
+            "the exact solution is not a finite number at a point where it is compared",
+            "give an exact solution that is finite on the whole domain",
+        )
+    return values
+
+
 def l2_error(
     path: Path, field: str, exact: ExpressionNode, time: float | None = None
 ) -> Measurement:
@@ -261,7 +276,7 @@ def l2_error(
     volume = np.abs(np.linalg.det(jacobian))  # 1/dimension! of it is the cell's measure
     at = np.einsum("qn,cnk->cqk", bary, corners)  # quadrature points, cells x q x 3
     approximate = np.einsum("qn,cn->cq", bary, values[cells])
-    reference = evaluate_array(exact, at.reshape(-1, 3), read.time).reshape(approximate.shape)
+    reference = _exact(path, exact, at.reshape(-1, 3), read.time).reshape(approximate.shape)
     squared = float(np.sum(volume * ((approximate - reference) ** 2 @ weights)))
     return Measurement(
         error=math.sqrt(max(squared, 0.0)),  # some weights are negative: no -1e-28
@@ -287,7 +302,7 @@ def nodal_error(
             path,
             f"{field!r} has {read.values.shape[1]} components and the exact solution {len(exact)}",
         )
-    reference = np.stack([evaluate_array(e, read.points, read.time) for e in exact], axis=1)
+    reference = np.stack([_exact(path, e, read.points, read.time) for e in exact], axis=1)
     flat = np.ptp(read.points[:, 2]) == 0
     return Measurement(
         error=float(np.max(np.abs(read.values - reference))),

@@ -80,3 +80,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0071](0071-benchmarks-for-every-end-to-end-check.md) | Every end-to-end check of computed numbers is a benchmark | Accepted |
 | [0072](0072-published-benchmark-values.md) | Published benchmark values and the point-value rule | Accepted |
 | [0073](0073-comparing-backends.md) | Comparing backends on one benchmark, side by side | Accepted |
+| [0074](0074-no-condition-is-dropped.md) | No boundary condition is dropped, and no result is not a number | Accepted |

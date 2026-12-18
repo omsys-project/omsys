@@ -1,0 +1,29 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction between two boundaries named by selectors
+problem: |
+  Steady heat conduction on the unit square $\Omega = (0, 1)^2$ with $k = 45$ W/(m K)
+  and no source:
+
+  $$-\nabla \cdot (k \nabla T) = 0 \quad \text{in } \Omega.$$
+
+  The temperature is held at 300 K on $x = 0$ and at 400 K on $x = 1$; the other sides are
+  insulated. The solution is $T = 300 + 100\, x$ K, which linear elements hold exactly.
+
+  The two boundaries are regions the case defines, one by a plane and one by a box, on
+  sides a rectangle also names `xmin` and `xmax`. One name sorts before those and one
+  after, since the tag an engine keeps depends on that order. A condition lost on either
+  side gives an error of 100 K or more.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.
+  Linear Lagrange elements contain every linear function: S. C. Brenner and L. R. Scott, "The
+  mathematical theory of finite element methods", 3rd ed., Springer, 2008, chapter 0.'
+case: selected_regions.case.yaml
+exact:
+  temperature: "300 + 100*x"
+rules:
+- rule: max_error
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-08
+  reason: linear elements hold a linear solution exactly; the tolerance covers the rounding
+    of the solve

@@ -1,0 +1,28 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction across a square smaller than a micrometre
+problem: |
+  Steady heat conduction on a square of side $L = 0.5$ µm with $k = 45$ W/(m K) and no
+  source:
+
+  $$-\nabla \cdot (k \nabla T) = 0 \quad \text{in } (0, L)^2.$$
+
+  The temperature is held at 300 K on $x = 0$ and at 400 K on $x = L$; the other sides are
+  insulated. The solution is $T = 300 + 100\, x / L = 300 + 2 \cdot 10^8\, x$ K, which
+  linear elements hold exactly.
+
+  The sides are closer together than a micrometre, so finding them with a fixed tolerance
+  of that size would put both conditions on every side.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.
+  Linear Lagrange elements contain every linear function: S. C. Brenner and L. R. Scott, "The
+  mathematical theory of finite element methods", 3rd ed., Springer, 2008, chapter 0.'
+case: submicron_square.case.yaml
+exact:
+  temperature: "300 + 2e8*x"
+rules:
+- rule: max_error
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-08
+  reason: linear elements hold a linear solution exactly; the tolerance covers the rounding
+    of the solve
