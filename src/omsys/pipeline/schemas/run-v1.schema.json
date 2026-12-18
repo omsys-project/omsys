@@ -5,7 +5,7 @@
   "description": "The record omsys writes as run.json in every run directory (ADR 0014, ADR 0058). Paths are relative to the run directory. Everything outside `volatile` is the same for the same case file and environments (ADR 0044).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "selection", "environments", "results", "diagnostics", "checks", "post_solve", "issues", "steps", "volatile"],
+  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "selection", "choices", "attempts", "environments", "results", "diagnostics", "checks", "post_solve", "issues", "steps", "volatile"],
   "properties": {
     "record": { "const": "omsys-run/v1" },
     "omsys": { "description": "omsys version.", "type": "string" },
@@ -30,6 +30,14 @@
     "selection": {
       "description": "How `--backend auto` chose the backend: its rules in order, every installed backend's answer and the rule that decided (ADR 0079). Null when the backend was named.",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/selection" }]
+    },
+    "choices": {
+      "description": "The solver settings omsys chose for what the case leaves out, from the mathematical character or, after a failure, as an alternative; given to the backend for the solve that the run records (ADR 0080). The backend's `settings` say which it applied, with `chosen_by`. Null when the backend does not take them.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/solver_choices" }]
+    },
+    "attempts": {
+      "description": "With `--retry-alternatives`, every attempt to solve, in order: the backend, the choices given to it, its native directory, whether it solved and what it reported (ADR 0080). Only the last attempt's issues are the run's. Null without the flag.",
+      "oneOf": [{ "type": "null" }, { "type": "array", "items": { "$ref": "#/$defs/attempt" } }]
     },
     "environments": { "type": "array", "items": { "$ref": "#/$defs/environment" } },
     "results": { "type": "array", "items": { "$ref": "#/$defs/result_file" } },
@@ -206,6 +214,43 @@
         }
       }
     },
+    "solver_choices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["linear_method", "time_scheme", "chosen_by", "reason"],
+      "properties": {
+        "linear_method": { "enum": ["direct", "iterative", null] },
+        "time_scheme": { "enum": ["implicit_euler", "bdf2", "crank_nicolson", null] },
+        "chosen_by": { "enum": ["character", "retry"] },
+        "reason": { "type": "string" }
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "backend", "choices", "native", "status", "issues"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 1 },
+        "backend": { "type": "string" },
+        "choices": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/solver_choices" }] },
+        "native": { "description": "Its native directory; null when the mesh was refused before translating.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/path" }] },
+        "status": { "description": "`solved` when the engine reported no error; the checks after the solve judge only the last attempt.", "enum": ["solved", "failed"] },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "severity", "pointer", "message"],
+            "properties": {
+              "code": { "type": "string" },
+              "severity": { "enum": ["error", "warning"] },
+              "pointer": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "selection_rule": { "enum": ["starts", "manifest", "validate", "fewest_warnings", "name"] },
     "backend": {
       "type": "object",
@@ -346,7 +391,8 @@
         "scale": { "description": "Balance: the sum of the sizes of the terms.", "type": "number" },
         "relative": { "description": "Balance: the size of the imbalance over `scale`.", "type": "number" },
         "roundoff": { "description": "Balance: the round-off of the solve the imbalance may hold, 1e-13 times the number of unknowns times the body's stiffness and the largest value of its field, times its size in 3D (ADR 0077).", "type": "number" },
-        "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term, plus `roundoff`.", "type": "number" }
+        "residual": { "description": "Balance: the same bound with the true relative residual of the linear solve in place of 1e-13, when that residual is larger; zero otherwise. It is part of `allowed` only while it is at most `tolerance` times `scale`; beyond that, an imbalance above `allowed` is not checked (ADR 0080).", "type": "number" },
+        "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term, plus `roundoff`, plus `residual` when it counts.", "type": "number" }
       }
     },
     "issue": {

@@ -5,7 +5,7 @@ Every command prints text for people. With `--json`, it prints one JSON document
 ```text
 omsys check CASE [--backend NAME [--wall-time TIME]] [--strict]
                                                validate a case; with --backend, check it against that backend and the limits
-omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME]
+omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME] [--retry-alternatives]
                                                run a case into a new run directory
 omsys dry-run CASE [--backend NAME] [--wall-time TIME]
                                                mesh a case and count the unknowns of each
@@ -47,6 +47,12 @@ omsys dry-run benchmarks/linear_elasticity/nafems_le1.case.yaml --backend mfem
 
 ```bash
 omsys run case.yaml --backend auto
+```
+
+Where the case leaves the linear solver or the time scheme out, omsys chooses it from the mathematical character, and `run.json` records the choice and why, as `choices`: a direct solve, and implicit Euler for a parabolic, stiff problem ([ADR 0080](../adr/0080-solver-choices-and-retries.md)). `--retry-alternatives` tries again after a solve fails with `backend.solver_failed`. It first tries the other linear method, if the case did not set one. With `--backend auto`, it then tries the other backends that accepted the case. Every attempt is recorded in `run.json` as `attempts` and in the report, and the run warns with `run.retried`. A setting the case gives is never changed.
+
+```bash
+omsys run case.yaml --backend auto --retry-alternatives
 ```
 
 `--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify` and `compare`, it bounds the run of each refinement level.

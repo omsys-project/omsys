@@ -77,7 +77,7 @@ def test_record_of_a_transient_run(tmp_path: Path) -> None:
     assert record["backend"]["engine"].startswith("dolfinx 0.10.")
     settings = record["backend"]["settings"]
     assert settings["linear_solver"]["method"] == "direct"
-    assert settings["linear_solver"]["chosen_by"] == "default"
+    assert settings["linear_solver"]["chosen_by"] == "character"  # ADR 0080
     assert settings["petsc_options"]["pc_factor_mat_solver_type"] == "mumps"
     assert settings["time"] == {
         "scheme": "bdf2",
@@ -86,6 +86,7 @@ def test_record_of_a_transient_run(tmp_path: Path) -> None:
         "step": 15.0,
         "steps": 4,
         "first_step": "implicit_euler",
+        "chosen_by": "case",
     }
     assert [e["name"] for e in record["environments"]] == ["omsys", "gmsh", "fenicsx"]
     assert record["diagnostics"]["converged"] is True

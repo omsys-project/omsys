@@ -43,7 +43,7 @@ from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
-from omsys.pipeline.interfaces import Manifest, Mesh, SICase
+from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.environments import (
     EnvironmentNotDescribed,
@@ -61,6 +61,8 @@ from omsys.pipeline.internal.runner import (
     SubprocessRunner,
 )
 from omsys.pipeline.internal.selection import Answer, choose, over_limits
+from omsys.pipeline.internal.solver_choices import RETRY_ON, alternatives
+from omsys.pipeline.internal.solver_choices import choose as choose_solver
 from omsys.pipeline.internal.steps import (
     Alternatives,
     BackendRun,
@@ -200,6 +202,7 @@ def run_case(
     jobs_directory: Path | None = None,
     source_directory: Path | None = None,
     alternatives: Alternatives | None = None,
+    retry_alternatives: bool = False,
 ) -> RunResult:
     """Run ``case_file`` into the new or empty ``directory`` and write ``run.json``.
 
@@ -207,10 +210,13 @@ def run_case(
     file's own directory: a case written elsewhere from another keeps that one's files.
     ``alternatives`` are the other backends, named when the chosen one refuses (ADR 0068).
     ``backend`` given as candidates by name has omsys choose among them (ADR 0079).
+    ``retry_alternatives`` tries other solver settings, then other accepted backends,
+    after a failed solve, recording every attempt (ADR 0080).
     """
     case_file, directory = case_file.absolute(), directory.absolute()  # steps run elsewhere
     claim(directory, "run")
     builder = _Record(directory, case_file, source_directory)
+    builder.retry = retry_alternatives
     try:
         builder.run(mesher, backend, limits, requested_wall_time, jobs_directory, alternatives)
     except Exception as err:  # recorded: a run directory always holds its run.json
@@ -305,6 +311,12 @@ class _Record:
         self.timings: dict[str, float] = {}
         self.checks: list[str] = []
         self.post_solve: list[dict[str, Any]] | None = None
+        self.retry = False
+        """``--retry-alternatives``: try the alternatives after a failed solve (ADR 0080)."""
+        self.attempts: list[dict[str, Any]] | None = None
+        self.choices: dict[str, Any] | None = None
+        self.ranked: list[tuple[str, Component, Preflight]] = []
+        """The other backends ``auto`` accepted, in rank order, for a retry."""
         self.selection: dict[str, Any] | None = None
         """How ``--backend auto`` chose, when it did (ADR 0079)."""
         self.deadline: float | None = None
@@ -400,25 +412,9 @@ class _Record:
         if any(i.severity == "error" for i in issues):
             self.status = "refused"
             return
-        if self.deadline is not None:
-            # The engine gets what is left of the run's wall time (ADR 0053).
-            left = self.deadline - time.monotonic()
-            if left <= 0:
-                self.add([_out_of_time(self.limits)])
-                return
-            resources = checked.resources.model_copy(update={"wall_time": left})
-            checked = dataclasses.replace(checked, resources=resources)
-        run = execute(
-            backend,
-            checked,
-            si,
-            mesh,
-            self.directory / "native",
-            limits,
-            BackendRun(),
-            disk_root=self.directory,
-        )
-        self.record_backend_run(run)
+        run = self.attempt(backend, checked, si, mesh, limits)
+        if run is None:
+            return
         if self.counting:
             if not self.ok_so_far():
                 return
@@ -444,10 +440,134 @@ class _Record:
             if self.ok_so_far():
                 self.status = "succeeded"
 
+    def plan(
+        self, backend: RemoteBackend, checked: Preflight, si: SICase
+    ) -> list[tuple[str, RemoteBackend | Component, Preflight, SolverChoices | None]]:
+        """Return the attempts to make, in order.
+
+        One, or with ``--retry-alternatives`` the alternatives of ADR 0080, then the
+        other backends ``auto`` accepted.
+        """
+
+        def choices_of(manifest: Manifest) -> SolverChoices | None:
+            return choose_solver(si) if manifest.solver_choices and not self.counting else None
+
+        first = choices_of(checked.manifest)
+        name = (self.selection or {}).get("chosen") or checked.manifest.name
+        attempts: list[tuple[str, RemoteBackend | Component, Preflight, SolverChoices | None]]
+        attempts = [(name, backend, checked, first)]
+        if not self.retry:
+            return attempts
+        if first is not None:
+            attempts += [(name, backend, checked, alt) for alt in alternatives(si, first)]
+        for other, component, answer in self.ranked:
+            own = choices_of(answer.manifest)
+            attempts.append((other, component, answer, own))
+            if own is not None:
+                attempts += [(other, component, answer, alt) for alt in alternatives(si, own)]
+        return attempts
+
+    def attempt(
+        self,
+        backend: RemoteBackend,
+        checked: Preflight,
+        si: SICase,
+        mesh: Mesh,
+        limits: Limits | None,
+    ) -> BackendRun | None:
+        """Run the backend; return the last run.
+
+        With ``--retry-alternatives``, the alternatives follow a failed solve, each in a
+        native directory of its own.
+        """
+        planned = self.plan(backend, checked, si)
+        if self.retry:
+            self.attempts = []
+        run: BackendRun | None = None
+        for n, (name, target, answer, choices) in enumerate(planned, start=1):
+            if isinstance(target, Component):  # another backend: auto's next in rank
+                issues = check_mesh(answer.manifest, si, mesh)
+                if any(i.severity == "error" for i in issues):
+                    self.record_attempt(n, name, choices, None, issues)
+                    continue
+                remote = RemoteBackend(
+                    target.factory, self.runner(f"backend-{name}", target.environment)
+                )
+                self.describe_backend(answer.manifest, target)
+            else:
+                remote = target
+            if self.deadline is not None:
+                # The engine gets what is left of the run's wall time (ADR 0053).
+                left = self.deadline - time.monotonic()
+                if left <= 0:
+                    if run is not None:
+                        self.finish_attempts(run)
+                    self.add([_out_of_time(self.limits)])
+                    return None
+                resources = answer.resources.model_copy(update={"wall_time": left})
+                answer = dataclasses.replace(answer, resources=resources)
+            case = si if choices is None else si.model_copy(update={"choices": choices})
+            native = self.directory / ("native" if n == 1 else f"native-{n}")
+            run = execute(
+                remote, answer, case, mesh, native, limits, BackendRun(), disk_root=self.directory
+            )
+            self.choices = None if choices is None else choices.model_dump(mode="json")
+            errors = [i for i in run.issues if i.severity == "error"]
+            last = n == len(planned)
+            self.record_attempt(n, name, choices, native, run.issues)
+            if self.retry and errors and not last and all(i.code in RETRY_ON for i in errors):
+                continue  # the failed attempt is in `attempts`, not the run's issues
+            self.finish_attempts(run)
+            return run
+        if run is not None:  # the attempts after the last that ran were refused
+            self.finish_attempts(run)
+        return run
+
+    def finish_attempts(self, run: BackendRun) -> None:
+        """Make the last attempt that ran the run's, and say whether it retried."""
+        self.record_backend_run(run)
+        if self.attempts is not None and len(self.attempts) > 1:
+            self.add([_retried(self.attempts)])
+
+    def record_attempt(
+        self,
+        n: int,
+        name: str,
+        choices: SolverChoices | None,
+        native: Path | None,
+        issues: list[Issue],
+    ) -> None:
+        if self.attempts is None:
+            return
+        errors = [i for i in issues if i.severity == "error"]
+        self.attempts.append(
+            {
+                "attempt": n,
+                "backend": name,
+                "choices": None if choices is None else choices.model_dump(mode="json"),
+                "native": None if native is None else _inside(native, self.directory),
+                "status": "failed" if errors else "solved",
+                "issues": [
+                    {
+                        "code": i.code,
+                        "severity": i.severity,
+                        "pointer": i.pointer,
+                        "message": i.message,
+                    }
+                    for i in issues
+                ],
+            }
+        )
+
     def check_solution(self, si: SICase) -> None:
         """Check convergence and balance once the results are kept (ADR 0077)."""
         self.checks.append("post_solve")
-        partial = {"mesh": self.mesh, "results": self.results, "diagnostics": self.diagnostics}
+        partial = {
+            "mesh": self.mesh,
+            "results": self.results,
+            "diagnostics": self.diagnostics,
+            "backend": self.backend,
+        }
         try:
             self.post_solve, issues = post_solve(self.directory, si, partial)
         except Exception as err:  # the run and its results stand without the checks
@@ -561,6 +681,15 @@ class _Record:
             return None
         answer = next(a for a in answers if a.name == selection.chosen)
         assert answer.preflight is not None
+        accepted = [c["name"] for c in selection.record["candidates"] if c["status"] == "accepted"]
+        others = [
+            (a.name, candidates[a.name], a.preflight)
+            for a in answers
+            if a.name in accepted and a.preflight is not None
+        ]
+        self.ranked = sorted(  # as the rules rank them: fewest warnings, then name
+            others, key=lambda o: (sum(i.severity == "warning" for i in o[2].issues), o[0])
+        )
         return candidates[selection.chosen], answer.preflight
 
     def runner(self, role: str, environment: Environment) -> SubprocessRunner:
@@ -750,6 +879,8 @@ class _Record:
             "mesh": self.mesh,
             "backend": self.backend,
             "selection": self.selection,
+            "choices": self.choices,
+            "attempts": self.attempts,
             "environments": [e.model_dump(mode="json") for e in self.environments.values()],
             "results": self.results,
             "diagnostics": self.diagnostics,
@@ -883,6 +1014,21 @@ def _out_of_time(limits: Limits | None) -> Issue:
         "",
         f"the run's wall time{wall_time} ended before the engine could start",
         fix="raise `wall_time` under [limits], or make the case smaller",
+    )
+
+
+def _retried(attempts: list[dict[str, Any]]) -> Issue:
+    ran = [a for a in attempts if a["native"] is not None][-1]
+    others = [a for a in attempts if a is not ran]
+    codes = sorted({i["code"] for a in others for i in a["issues"] if i["severity"] == "error"})
+    return Issue(
+        "run.retried",
+        "",
+        f"{len(attempts)} attempts; {len(others)} did not solve ({', '.join(codes)}); the "
+        f"run's results and issues are attempt {ran['attempt']}'s, on {ran['backend']}"
+        + (f", {ran['choices']['reason']}" if ran["choices"] else ""),
+        fix="read `attempts` in run.json; to make the setting that worked the case's own, "
+        "set it in the case",
     )
 
 

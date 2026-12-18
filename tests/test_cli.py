@@ -378,6 +378,7 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
         ],
         "backend": "fake",
         "selection": None,  # the backend was not chosen by omsys: it is the only one
+        "attempts": None,  # no --retry-alternatives
     }
     record = json.loads((fakes / "runs" / "case-1" / "run.json").read_text("utf-8"))
     assert record["status"] == result["status"]
@@ -1074,3 +1075,46 @@ def test_compare_does_not_take_auto(fakes: Path, capsys: pytest.CaptureFixture[s
     code, document = call(capsys, "compare", "single.yaml", "--backend", "auto")
     assert code == 1
     assert codes(document) == ["cli.unknown_backend"]
+
+
+def test_retry_alternatives_records_every_attempt(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {"flaky": Component("fake_backend:FlakyBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    code, document = call(capsys, "run", "case.yaml", "-o", "runs/once")
+    assert code == 1 and codes(document) == ["backend.solver_failed"]
+    assert document["result"]["attempts"] is None
+    code, document = call(capsys, "run", "case.yaml", "--retry-alternatives", "-o", "runs/twice")
+    assert code == 0, document["issues"]
+    assert document["result"]["attempts"] == [
+        {"attempt": 1, "backend": "fake", "linear_method": "direct", "status": "failed"},
+        {"attempt": 2, "backend": "fake", "linear_method": "iterative", "status": "solved"},
+    ]
+    assert "run.retried" in [i["code"] for i in document["issues"]]
+    report = (fakes / "runs" / "twice" / "report.md").read_text("utf-8")
+    assert "### Attempts" in report and "### Solver choices" in report
+    assert main(["run", "case.yaml", "--retry-alternatives", "-o", "runs/text"]) == 0
+    assert "attempt 2: fake, iterative: solved" in capsys.readouterr().out
+
+
+def test_after_a_retry_moves_on_the_result_names_the_backend_that_ran(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {
+        "a_broken": Component("fake_backend:BrokenSolverBackend", FAKES),
+        "b_plain": Component("fake_backend:FakeBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    code, document = call(
+        capsys, "run", "case.yaml", "--backend", "auto", "--retry-alternatives", "-o", "runs/on"
+    )
+    assert code == 0, document["issues"]
+    result = document["result"]
+    assert result["selection"]["chosen"] == "a_broken"  # what auto chose
+    assert result["backend"] == "b_plain"  # what ran
+    assert [(a["backend"], a["status"]) for a in result["attempts"]] == [
+        ("a_broken", "failed"),
+        ("a_broken", "failed"),
+        ("b_plain", "solved"),
+    ]

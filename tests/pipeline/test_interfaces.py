@@ -303,6 +303,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "run.dry_run_unsupported",
         "run.not_counted",
         "run.no_backend_accepts",
+        "run.retried",
         "run.report_failed",
         "run.record_unreadable",
         "runner.timeout",

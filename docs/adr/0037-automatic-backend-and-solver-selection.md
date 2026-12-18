@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0079](0079-backend-auto.md) (the ranking rules), [0080](0080-solver-choices-and-retries.md) (the solver settings and retries)
 
 ## Decision
 

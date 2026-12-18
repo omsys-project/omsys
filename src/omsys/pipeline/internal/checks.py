@@ -55,7 +55,14 @@ ROUNDOFF = 1e-13
 unknowns N. It is allowed up to this times N times the body's own scale: its stiffness
 times the largest value of its field, times its size in 3D, such as k max|T| for heat
 in 2D. The largest measured on fixed temperatures up to 1.2 million unknowns, on both
-engines, is 2.5e-16 N k max|T| (ADR 0077)."""
+engines, is 2.5e-16 N k max|T| (ADR 0077).
+
+An iterative solve stops at a residual far above round-off, which the imbalance holds
+too. Where the solve of the field records a larger true relative residual, the same
+bound with that residual in this one's place is allowed as well, but only while it is
+at most TOLERANCE of the terms: beyond that the check cannot tell a wrong result from
+the residual, and a balance that does not close as a direct solve's would is not
+checked (ADR 0080)."""
 
 PRIMARY = {"heat_transfer": "temperature", "linear_elasticity": "displacement"}
 """The field each balance is computed from."""
@@ -114,14 +121,30 @@ class NotChecked(Exception):
 # --- convergence -------------------------------------------------------------------------
 
 
-def convergence(si: SICase, diagnostics: dict[str, Any] | None) -> Check:
+def applied(record: dict[str, Any], key: str) -> dict[str, Any] | None:
+    """Return a setting the backend applied, as the run records it, or None.
+
+    The checks judge the solve that ran: a setting omsys chose (ADR 0080) is not in the
+    case, and the backend's record is where it is (ADR 0077).
+    """
+    settings = (record.get("backend") or {}).get("settings") or {}
+    found = settings.get(key)
+    return found if isinstance(found, dict) else None
+
+
+def convergence(si: SICase, record: dict[str, Any]) -> Check:
     """Check that every linear solve converged with a small true residual."""
+    diagnostics = record.get("diagnostics")
     if diagnostics is None:
         return Check("convergence", "not_checked", "the backend reported no diagnostics")
     bound = RESIDUAL
-    linear = si.case.solver.linear if si.case.solver else None
-    if linear is not None and linear.method == "iterative" and linear.relative_tolerance:
-        bound = max(RESIDUAL, LOOSER * float(linear.relative_tolerance))
+    linear = applied(record, "linear_solver")
+    if linear is None and si.case.solver and si.case.solver.linear:  # not recorded: the case
+        linear = si.case.solver.linear.model_dump(mode="json")
+    if linear is not None and linear.get("method") == "iterative":
+        tolerance = linear.get("relative_tolerance")
+        if isinstance(tolerance, int | float) and tolerance > 0:
+            bound = max(RESIDUAL, LOOSER * float(tolerance))
     records = diagnostics.get("convergence") or []
     details: dict[str, Any] = {"bound": bound, "solves": len(records), "worst": None}
     if diagnostics.get("converged") is False:
@@ -423,7 +446,7 @@ def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> lis
     if time is None:
         return [*supplies(b.last.values, 0.0), *fixed()]
 
-    scheme = time.get("scheme", "implicit_euler")
+    scheme = (applied(b.record, "time") or {}).get("scheme") or time.get("scheme", "implicit_euler")
     times = _times(field_of.file)
     if len(times) < 2:
         raise NotChecked("the result has fewer than two steps")
@@ -569,8 +592,11 @@ def balance(
     scale = math.fsum(_norm(t.values) for t in terms)
     size = _norm(imbalance)
     relative = size / scale if scale > 0 else 0.0  # the imbalance is at most the scale
-    roundoff = _roundoff(last, block, case, kind, record)
+    roundoff, residual, left = _roundoff(last, block, case, kind, record)
     allowed = TOLERANCE * scale + math.fsum(t.quadrature for t in terms) + roundoff
+    judged = residual <= TOLERANCE * scale  # else the residual would hide a wrong result
+    if judged:
+        allowed += residual
     details |= {
         "time": last.time if (case.get("solver") or {}).get("time") else None,
         "terms": [t.to_dict() for t in terms],
@@ -578,8 +604,21 @@ def balance(
         "scale": scale,
         "relative": relative,
         "roundoff": roundoff,
+        "residual": residual,
         "allowed": allowed,
     }
+    if size > allowed and not judged:
+        return Check(
+            "balance",
+            "not_checked",
+            f"the {law['name']} balance is off by {size:.3g} {details['unit']}, more than "
+            f"{allowed:.3g} for a direct solve, and the linear solve left a true relative "
+            f"residual of {left:.3g}, which may account for up to {residual:.3g}: more than "
+            f"{TOLERANCE:g} of its terms, so the check cannot tell a wrong result from the "
+            "residual; solve directly, or ask for a smaller relative_tolerance",
+            name,
+            details,
+        )
     if size > allowed:
         return Check(
             "balance",
@@ -601,17 +640,29 @@ def balance(
 
 def _roundoff(
     last: Read, block: dict[str, Any], case: dict[str, Any], kind: str, record: dict[str, Any]
-) -> float:
-    """Return the round-off of the solve the imbalance may hold (ROUNDOFF)."""
+) -> tuple[float, float, float]:
+    """Return the round-off and the residual the imbalance may hold, and that residual.
+
+    Both are bounds of ROUNDOFF's form; the second is zero for a solve whose true
+    relative residual is at most ROUNDOFF.
+    """
     np, _ = modules()
     stiffness = case["materials"][block["material"]].get(STIFFNESS[kind])
     if not isinstance(stiffness, int | float):
-        return 0.0
-    dofs = ((record.get("diagnostics") or {}).get("dofs") or {}).get(PRIMARY[kind])
+        return 0.0, 0.0, 0.0
+    diagnostics = record.get("diagnostics") or {}
+    dofs = (diagnostics.get("dofs") or {}).get(PRIMARY[kind])
     unknowns = dofs if isinstance(dofs, int) and dofs > 0 else last.values.size
     size = float(np.linalg.norm(np.ptp(last.points, axis=0)))
     largest = float(np.max(np.linalg.norm(last.values, axis=1))) if last.values.size else 0.0
-    return ROUNDOFF * unknowns * float(stiffness) * largest * size ** (last.dimension - 2)
+    residuals = [
+        r["residual"]
+        for r in diagnostics.get("convergence") or []
+        if r.get("system") == PRIMARY[kind] and isinstance(r.get("residual"), int | float)
+    ]
+    body = unknowns * float(stiffness) * largest * size ** (last.dimension - 2)
+    left = float(max([ROUNDOFF, *residuals]))  # the convergence check bounds it
+    return ROUNDOFF * body, (left * body if left > ROUNDOFF else 0.0), left
 
 
 # --- all of them ---------------------------------------------------------------------------
@@ -622,10 +673,11 @@ def post_solve(
 ) -> tuple[list[dict[str, Any]], list[Issue]]:
     """Run every check on a solved run; return what run.json records, and the issues.
 
-    ``record`` holds at least the run's ``mesh``, ``results`` and ``diagnostics``.
+    ``record`` holds at least the run's ``mesh``, ``results``, ``diagnostics`` and
+    ``backend``, whose settings say how the solve ran.
     """
     case = si.model_dump(mode="json")["case"]
-    checks = [convergence(si, record.get("diagnostics"))]
+    checks = [convergence(si, record)]
     for name, block in sorted((case.get("physics") or {}).items()):
         checks.append(balance(directory, si, record, name, block, case))
     issues = []

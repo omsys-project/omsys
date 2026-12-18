@@ -698,7 +698,8 @@
         "report",
         "checks",
         "backend",
-        "selection"
+        "selection",
+        "attempts"
       ],
       "properties": {
         "status": {
@@ -783,7 +784,7 @@
           ]
         },
         "backend": {
-          "description": "The backend, by the name `--backend` takes: the one named, or the one `auto` chose; null when `auto` chose none.",
+          "description": "The backend whose results the run holds, by the name `--backend` takes: the one named, or the one `auto` chose, or after `--retry-alternatives` moved on, the backend of the last attempt that ran (ADR 0080); null when `auto` chose none.",
           "type": [
             "string",
             "null"
@@ -791,6 +792,49 @@
         },
         "selection": {
           "$ref": "#/$defs/selection_summary"
+        },
+        "attempts": {
+          "description": "With `--retry-alternatives`, each attempt: its backend, the linear method omsys gave it and whether it solved; run.json's `attempts` has the rest (ADR 0080). Null without the flag.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "attempt",
+                  "backend",
+                  "linear_method",
+                  "status"
+                ],
+                "properties": {
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "backend": {
+                    "type": "string"
+                  },
+                  "linear_method": {
+                    "enum": [
+                      "direct",
+                      "iterative",
+                      null
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "solved",
+                      "failed"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },

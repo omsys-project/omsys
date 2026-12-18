@@ -459,6 +459,27 @@ class RoundOffBackend(ReactingBackend):
     REACTION = 1e-13
 
 
+class IterativeRoundOffBackend(ReactingBackend):
+    """Its solve leaves a true residual of 1e-10; its fixed temperature supplies 1e-13 W/m."""
+
+    REACTION = 1e-13
+    RESIDUAL = 1e-10
+
+
+class IterativeDriftBackend(ReactingBackend):
+    """Its solve leaves a true residual of 1e-10; its fixed temperature supplies 1e-11 W/m,
+    more than round-off and less than what that residual may leave."""
+
+    REACTION = 1e-11
+    RESIDUAL = 1e-10
+
+
+class IterativeBalancedBackend(ReactingBackend):
+    """Balances the heat flux, to round-off; its solve leaves a true residual of 1e-10."""
+
+    RESIDUAL = 1e-10
+
+
 class UnconvergedBackend(ReactingBackend):
     """Its one solve leaves a true relative residual of 1e-4."""
 
@@ -524,3 +545,42 @@ class WarningBackend(FakeBackend):
         return CheckReport(
             issues=[Issue("backend.setting_not_used", "/solver", "not used", severity="warning")]
         )
+
+
+class FlakyBackend(FakeBackend):
+    """Takes omsys's solver choices; its direct solve fails, its iterative one solves.
+
+    It solves nothing either way: the failure is a fixture, for the retry to recover.
+    """
+
+    FAILS_WITH: ClassVar[tuple[str | None, ...]] = ("direct", None)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.manifest = self.manifest.model_copy(update={"solver_choices": True})
+
+    def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
+        from omsys.model.errors import Issue
+
+        case = json.loads((native.directory / "case.json").read_text("utf-8"))
+        linear = (case["case"].get("solver") or {}).get("linear") or {}
+        method = linear.get("method") or (case.get("choices") or {}).get("linear_method")
+        diagnostics = super().diagnostics(native, outcome)
+        if method in self.FAILS_WITH:
+            failed = Issue("backend.solver_failed", "", f"the {method} solve failed")
+            return diagnostics.model_copy(update={"converged": False, "issues": [failed]})
+        return diagnostics
+
+
+class BrokenSolverBackend(FlakyBackend):
+    """Takes omsys's solver choices; every solve fails."""
+
+    FAILS_WITH: ClassVar[tuple[str | None, ...]] = ("direct", "iterative", None)
+
+
+class UnreadableMeshBackend(FakeBackend):
+    """Accepts the case, but reads no mesh format the fake mesher writes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.manifest = self.manifest.model_copy(update={"mesh_formats": ["xdmf"]})

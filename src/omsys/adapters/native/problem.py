@@ -73,6 +73,8 @@ class TimeSettings(Message):
     end: float
     step: float
     scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"]
+    chosen_by: Literal["case", "default", "character", "retry"] = "case"
+    """Who chose the scheme: the case, the backend's default, or omsys (ADR 0080)."""
 
 
 class LinearSolverSettings(Message):
@@ -82,8 +84,9 @@ class LinearSolverSettings(Message):
     preconditioner: Literal["none", "jacobi", "ilu", "amg"] | None
     relative_tolerance: float
     max_iterations: int
-    chosen_by: Literal["case", "default"]
-    """Whether the case set the method or omsys chose it."""
+    chosen_by: Literal["case", "default", "character", "retry"]
+    """Who chose the method: the case, the backend's default, or omsys from the
+    mathematical character or as an alternative after a failure (ADR 0080)."""
 
 
 class PhysicsProblem(Message):

@@ -134,6 +134,20 @@ class ExpressionConversion(Message):
     tree: ExpressionNode
 
 
+class SolverChoices(Message):
+    """Solver settings omsys chose where the case says nothing (ADR 0080).
+
+    A backend whose manifest has ``solver_choices`` applies each one the case leaves
+    out, and records it with ``chosen_by``; a setting the case gives always wins.
+    """
+
+    linear_method: Literal["direct", "iterative"] | None = None
+    time_scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] | None = None
+    chosen_by: Literal["character", "retry"] = "character"
+    """From the mathematical character, or an alternative after a failed attempt."""
+    reason: str = ""
+
+
 class SICase(Message):
     """The case as backends receive it: every number in SI (ADR 0013, ADR 0051).
 
@@ -149,6 +163,9 @@ class SICase(Message):
     """SHA-256 of the canonical JSON of the SI case and conversions, for the run record."""
     source_directory: Path | None = None
     """Directory of the case file; file paths in the case are relative to it."""
+    choices: SolverChoices | None = None
+    """Solver settings omsys chose for what the case leaves out (ADR 0080); not part of
+    ``case_hash``, which is the case's own."""
 
     @property
     def analysis(self) -> Analysis:
@@ -242,6 +259,9 @@ class Manifest(Message):
     parallel: bool
     """Whether the backend runs on more than one MPI rank (ADR 0009)."""
     gpu: bool = False
+    solver_choices: bool = False
+    """Whether ``translate`` applies ``SICase.choices`` where the case says nothing, and
+    records who chose each setting (ADR 0080)."""
     dry_run: bool = False
     """Whether ``run`` can count the unknowns of each system without solving, when asked
     with ``Resources.count_only`` (ADR 0078)."""

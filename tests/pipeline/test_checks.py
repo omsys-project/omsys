@@ -103,6 +103,35 @@ def test_where_nothing_flows_round_off_passes_and_more_does_not(tmp_path: Path) 
     assert large["status"] == "failed" and large["post_solve"][1]["status"] == "failed"
 
 
+def test_where_nothing_flows_the_residual_of_an_iterative_solve_is_not_judged(
+    tmp_path: Path,
+) -> None:
+    """A balance that closes as a direct solve's would passes; one the residual may explain
+    is not checked, since the check cannot tell it from a wrong result (ADR 0080)."""
+    fixed = CASE.replace("      - {boundary: xmax, type: heat_flux, value: 1 W/m^2}\n", "")
+    (tmp_path / "closes").mkdir()
+    (tmp_path / "drifts").mkdir()
+    _, closes = run(tmp_path / "closes", "IterativeRoundOffBackend", fixed)
+    result, drifts = run(tmp_path / "drifts", "IterativeDriftBackend", fixed)
+    balance = closes["post_solve"][1]
+    # 1e-10 N k max|T|, with N = 4, k = 1 and max|T| = 2, far above 1e-4 of the terms.
+    assert balance["residual"] == pytest.approx(8e-10)
+    assert balance["status"] == "passed"
+    assert balance["allowed"] == pytest.approx(8e-13 + 1e-4 * 1e-13)  # the residual is not in it
+    assert drifts["status"] == "succeeded"
+    assert drifts["post_solve"][1]["status"] == "not_checked"
+    assert "cannot tell a wrong result from the residual" in drifts["post_solve"][1]["reason"]
+    assert [i.code for i in result.issues] == ["check.not_checked"]
+
+
+def test_where_heat_flows_the_residual_is_allowed_while_it_is_small(tmp_path: Path) -> None:
+    _, record = run(tmp_path, "IterativeBalancedBackend")
+    balance = record["post_solve"][1]
+    assert balance["status"] == "passed"
+    assert balance["residual"] == pytest.approx(8e-10)
+    assert balance["allowed"] == pytest.approx(1e-4 * balance["scale"] + 8e-13 + 8e-10)
+
+
 def test_a_large_true_residual_fails_the_convergence_check(tmp_path: Path) -> None:
     result, record = run(tmp_path, "UnconvergedBackend")
     assert record["status"] == "failed"
