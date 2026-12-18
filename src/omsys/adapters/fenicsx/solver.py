@@ -40,7 +40,14 @@ from omsys.adapters.native.outputs import (
     write_diagnostics,
     write_results,
 )
-from omsys.adapters.native.problem import ELASTICITY_FIELDS, HEAT_FIELDS, Axis, Value
+from omsys.adapters.native.problem import (
+    ELASTICITY_FIELDS,
+    HEAT_FIELDS,
+    Axis,
+    Value,
+    boundary_not_in_mesh,
+    not_finite,
+)
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
 from omsys.model.expressions import (
@@ -123,6 +130,10 @@ class Solver:
         assert data.cell_tags is not None and data.facet_tags is not None
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
+        for condition in self.problem.boundary_conditions:
+            facets = self.facet_tags.find(condition.tag).size
+            if comm.allreduce(int(facets), op=MPI.SUM) == 0:
+                raise CaseIssue(boundary_not_in_mesh(condition))
         # The degree of the mesh's geometry, so the nodes of the result file are the
         # degrees of freedom (see ``write``).
         self.degree = self.mesh.geometry.cmap.degree
@@ -158,7 +169,7 @@ class Solver:
         into: fem.Function,
         where: np.ndarray | None = None,
     ) -> None:
-        """Interpolate a temperature into ``into``; reject one below absolute zero.
+        """Interpolate a temperature into ``into``; reject a non-finite one or one below 0 K.
 
         Only the degrees of freedom in ``where`` are checked (all when None): a
         boundary value is checked on its boundary, not where it is merely extended.
@@ -171,6 +182,7 @@ class Solver:
                 fem.Expression(expression, self.V.element.interpolation_points, comm=self.mesh.comm)
             )
         checked = into.x.array if where is None else into.x.array[where]
+        self.require_finite(checked, pointer, "the temperature at a mesh node")
         local = checked.min() if checked.size else math.inf
         lowest = self.comm.allreduce(float(local), op=MPI.MIN)
         if lowest < 0:
@@ -182,6 +194,12 @@ class Solver:
                     found=f"{lowest:g} K",
                 )
             )
+
+    def require_finite(self, values: np.ndarray, pointer: str, what: str) -> None:
+        """Stop, on every rank, when ``values`` holds a NaN or infinite number on any."""
+        finite = bool(np.all(np.isfinite(values)))
+        if not self.comm.allreduce(finite, op=MPI.LAND):
+            raise CaseIssue(not_finite(pointer, what))
 
     # --- forms ---------------------------------------------------------------------------
 
@@ -275,7 +293,10 @@ class Solver:
         )
 
     def check(self, problem: LinearProblem, t: float | None) -> None:
-        """Record the linear solver's outcome; stop when it did not converge."""
+        """Record the linear solver's outcome; stop when it did not converge to finite values.
+
+        PETSc calls a direct solve converged whatever it gives, NaN included.
+        """
         ksp = problem.solver
         reason = ksp.getConvergedReason()
         residual = float(ksp.getResidualNorm())
@@ -296,6 +317,8 @@ class Solver:
                     found=str(reason),
                 )
             )
+        at = f" at t = {t:g} s" if t is not None else ""
+        self.require_finite(problem.u.x.array, self.problem.physics, f"the solution{at}")
 
     def solve(self) -> list[str]:
         """Solve, writing the result files; return the fields written."""
@@ -533,6 +556,7 @@ class Solver:
                     found=str(reason),
                 )
             )
+        self.require_finite(projected.x.array, self.problem.physics, "the projected stress")
         return projected
 
     # --- output ------------------------------------------------------------------------------

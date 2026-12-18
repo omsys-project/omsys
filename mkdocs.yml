@@ -58,6 +58,8 @@ nav:
           - reference/benchmarks/heat_transfer/manufactured_square.md
           - reference/benchmarks/heat_transfer/manufactured_two_ranks.md
           - reference/benchmarks/heat_transfer/moving_boundary.md
+          - reference/benchmarks/heat_transfer/selected_regions.md
+          - reference/benchmarks/heat_transfer/submicron_square.md
           - reference/benchmarks/heat_transfer/time_order_bdf2.md
           - reference/benchmarks/heat_transfer/time_order_crank_nicolson.md
           - reference/benchmarks/heat_transfer/time_order_implicit_euler.md

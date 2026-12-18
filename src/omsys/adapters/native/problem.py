@@ -7,6 +7,7 @@ solver reads it; no source code is generated. Each backend adds its own fields.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import Field
@@ -109,6 +110,11 @@ class PhysicsProblem(Message):
     time: TimeSettings | None = None
     linear: LinearSolverSettings
 
+    @property
+    def boundary_conditions(self) -> Sequence[Condition | ElasticCondition]:
+        """The boundary conditions, of either physics."""
+        return self.conditions if self.elasticity is None else self.elasticity.conditions
+
 
 def sliding(pointer: str, free: list[str]) -> Issue:
     """Return the issue of an elastic body whose displacement no boundary holds along ``free``.
@@ -123,4 +129,20 @@ def sliding(pointer: str, free: list[str]) -> Issue:
         + ", so the body is free to move that way and the displacement is not determined",
         found=", ".join(free),
         fix="add a displacement condition with " + ", ".join(f"`{a}`" for a in free),
+    )
+
+
+def not_finite(pointer: str, what: str) -> Issue:
+    """Return the issue of a value that is NaN or infinite: ``what`` names it."""
+    return Issue("backend.non_finite_value", pointer, f"{what} is not a finite number")
+
+
+def boundary_not_in_mesh(condition: Condition | ElasticCondition) -> Issue:
+    """Return the issue of a condition that would be dropped: its region has no facets."""
+    return Issue(
+        "backend.boundary_not_in_mesh",
+        f"{condition.pointer}/boundary",
+        f"the boundary {condition.region!r} has no facets in the mesh, so its condition "
+        "would have no effect",
+        found=condition.region,
     )

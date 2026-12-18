@@ -31,7 +31,7 @@ from engines import (
 )
 from jsonschema import Draft202012Validator
 
-from omsys.pipeline.interfaces import Resources
+from omsys.pipeline.interfaces import MeshRegion, Resources
 
 SQUARE = ROOT / "benchmarks" / "heat_transfer" / "manufactured_square.yaml"
 
@@ -72,6 +72,63 @@ def test_temperature_below_absolute_zero_is_reported(
     run = solve(case_from(square(physics)), tmp_path, engine)
     assert [(i.code, i.pointer) for i in run.issues] == [
         ("units.below_absolute_zero", f"/physics/body/boundary_conditions/{pointer}")
+    ]
+    assert run.results is None
+
+
+@pytest.mark.parametrize("formula", ["300 + sqrt(y - 0.5)", "300 + 1/y"], ids=["sqrt", "division"])
+def test_a_boundary_value_that_is_not_finite_is_reported(
+    engine: str, formula: str, tmp_path: Path
+) -> None:
+    # PETSc calls the solve of a NaN system converged; the run used to succeed.
+    physics = f"""    boundary_conditions:
+      - {{boundary: xmin, type: temperature, value: {{expression: "{formula}"}}}}"""
+    run = solve(case_from(square(physics)), tmp_path, engine)
+    assert [(i.code, i.pointer) for i in run.issues] == [
+        ("backend.non_finite_value", "/physics/body/boundary_conditions/0/value")
+    ]
+    assert run.results is None
+
+
+def test_a_source_that_is_not_finite_gives_no_result(engine: str, tmp_path: Path) -> None:
+    physics = (
+        FLUX
+        + """
+    source: {expression: "sqrt(x - 0.5)"}"""
+    )
+    run = solve(case_from(square(physics)), tmp_path, engine)
+    assert not run.ok_so_far
+    assert run.results is None
+    if engine == "fenicsx":  # MFEM evaluates it itself, and stops there
+        assert [i.code for i in run.issues] == ["backend.non_finite_value"]
+
+
+def test_a_condition_whose_boundary_is_not_in_the_mesh_is_refused(
+    engine: str, tmp_path: Path
+) -> None:
+    case = case_from(square(FLUX))
+    mesh = mesh_of(case, tmp_path)
+    regions = dict(mesh.regions) | {"xmax": MeshRegion(kind="boundary", tag=99)}
+    remote = backend(engine, tmp_path)
+    native = remote.translate(
+        case, mesh.model_copy(update={"regions": regions}), tmp_path / "native"
+    )
+    outcome = remote.run(native, Resources())
+    assert not outcome.succeeded
+    assert [(i.code, i.pointer) for i in remote.diagnostics(native, outcome).issues] == [
+        ("backend.boundary_not_in_mesh", "/physics/body/boundary_conditions/1/boundary")
+    ]
+
+
+def test_two_names_of_one_boundary_do_not_hide_a_conflict(engine: str, tmp_path: Path) -> None:
+    # Only the mesh shows that `left` and `xmin` are one edge (ADR 0074).
+    physics = """    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 300 K}
+      - {boundary: left, type: temperature, value: 400 K}"""
+    regions = "regions: {left: {dim: boundary, select: {plane: {point: [0, 0], normal: [1, 0]}}}}"
+    run = solve(case_from(square(physics, extra=regions)), tmp_path, engine)
+    assert [(i.code, i.pointer) for i in run.issues] == [
+        ("model.conflicting_conditions", "/physics/body/boundary_conditions/1")
     ]
     assert run.results is None
 

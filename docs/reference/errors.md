@@ -9,8 +9,10 @@ returns this list.
 
 | Code | Severity | Meaning | Fix |
 |---|---|---|---|
+| `backend.boundary_not_in_mesh` | error | A boundary condition's region has no facets in the mesh the engine read. | Check the region's selector and the mesh; the condition would have no effect. |
 | `backend.cannot_run` | error | The backend cannot run the case, for the reasons the other issues give; `alternatives` lists the installed backends that can. | Choose a backend from `alternatives`, or change the case. |
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
+| `backend.non_finite_value` | error | A value the solver used or computed is not a finite number, so there is no result. | Check the expressions the case gives, such as a square root or a logarithm of a negative number, where they are evaluated. |
 | `backend.not_well_posed` | error | The problem as written has no unique solution, so it cannot be solved. | Add the condition the issue names. |
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
@@ -64,11 +66,13 @@ returns this list.
 | `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction. | Swap or correct the coordinates. |
 | `mesh.file_not_found` | error | A geometry or mesh file named in the case does not exist. | Give the path relative to the case file. |
 | `mesh.no_domain` | error | The geometry has no surface or volume to mesh. | Check that the geometry file holds a 2D or 3D body. |
+| `mesh.overlapping_regions` | error | Two regions share part of the geometry but not all of it, so the mesh cannot say which of them a facet or cell belongs to. | Use regions that are the same or share nothing. |
 | `mesh.unknown_tag` | error | A region names entity tags the geometry does not have. | Use tags from `alternatives`; the Gmsh GUI shows them. |
 | `mfem.preconditioner_not_available` | error | The case asks for a preconditioner PyMFEM's serial build does not have. | Use `jacobi`, `ilu` or `none`, or another backend. |
 | `mfem.unknown_option` | error | `solver.backend_options.mfem` is given, but the MFEM backend has no options. | Remove it. |
 | `mfem.unsupported_element` | error | The mesh has elements other than triangles and tetrahedra, or of order 3 or more, which the MFEM backend does not solve on. | Mesh with triangles or tetrahedra of order 1 or 2. |
 | `model.component_out_of_plane` | error | A vector has a z component, but the mesh is two-dimensional. | Remove the `z` component. |
+| `model.conflicting_conditions` | error | Two boundary conditions fix the same quantity on the same boundary, so one of them would have no effect. | Keep one of them, or put them on boundaries that share nothing. |
 | `model.conflicting_solver_settings` | error | Solver settings contradict each other, e.g. a preconditioner for a direct solver. | Remove one of the two settings. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
 | `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |

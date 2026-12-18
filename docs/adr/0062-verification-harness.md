@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Refines: [0010](0010-verification-suite-gates-adapters.md), [0032](0032-benchmark-tolerances.md)
-- Refined by: [0071](0071-benchmarks-for-every-end-to-end-check.md)
+- Refined by: [0071](0071-benchmarks-for-every-end-to-end-check.md), [0074](0074-no-condition-is-dropped.md)
 
 ## Context
 

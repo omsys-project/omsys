@@ -1,0 +1,14 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 um, 0 um], max: [0.5 um, 0.5 um]}
+mesh: {generator: gmsh, size: 0.1 um}
+materials:
+  steel: {conductivity: 45 W/(m*K)}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 300 K}
+      - {boundary: xmax, type: temperature, value: 400 K}

@@ -511,10 +511,9 @@ def _max_error(
 ) -> dict[str, Any]:
     measured = _measure(index, rule, benchmark, runs, issues)
     errors = [m.error if m else None for m in measured]
-    over = [n for n, e in enumerate(errors, start=1) if e is not None and e > rule["tolerance"]]
     if None in errors:
         why = "the error could not be measured at every level"
-    elif over:
+    elif not all(e is not None and e <= rule["tolerance"] for e in errors):  # NaN fails
         why = "measured " + ", ".join(f"{e:.3g}" for e in errors if e is not None)
     else:
         why = ""

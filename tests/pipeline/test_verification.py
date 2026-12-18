@@ -173,6 +173,17 @@ def test_unmeasurable_results_are_refused(tmp_path: Path) -> None:
         assert why in err.value.issue.message
 
 
+def test_an_exact_solution_that_is_not_finite_is_refused(tmp_path: Path) -> None:
+    # A NaN error is not above any tolerance, so the rule used to pass.
+    path = write_result(tmp_path / "square.h5", SQUARE, [0.0] * 4)
+    for text in ("sqrt(x - 0.5)", "log(x - 2)", "1/(x - x)"):
+        exact = parse_expression(text)
+        with pytest.raises(UnsupportedResult, match="exact solution is not a finite number"):
+            l2_error(path, "temperature", exact)
+        with pytest.raises(UnsupportedResult, match="exact solution is not a finite number"):
+            nodal_error(path, "temperature", [exact])
+
+
 def test_the_nodal_error_reads_every_component(tmp_path: Path) -> None:
     x = [p[0] for p in SQUARE[0]]
     values = [[1 + xi, 0.0, 2.0] for xi in x]

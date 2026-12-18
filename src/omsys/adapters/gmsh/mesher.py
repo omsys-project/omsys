@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import importlib.metadata
+import itertools
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -28,6 +30,9 @@ GMSH_MESHER = "omsys.adapters.gmsh:GmshMesher"
 """The factory the runner uses to make the mesher in Gmsh's environment."""
 
 Kind = Literal["domain", "boundary"]
+
+SAMPLES = 16
+"""Steps along each parameter of a curve or curved surface when looking where it goes."""
 
 
 def gmsh_environment_python() -> list[str]:
@@ -89,6 +94,8 @@ class _Builder:
         self.issues: list[Issue] = []
         self.dim = 0
         self.file_groups: dict[str, tuple[int, list[int]]] = {}
+        self.points: dict[tuple[int, int], list[list[float]]] = {}
+        """Points of each entity looked at, by dimension and tag."""
         self.sized_points = False
         """Whether the geometry's points get ``mesh.size``: shapes and STEP files, whose
         points carry Gmsh's own default sizes; a ``.geo`` file keeps the sizes it sets."""
@@ -119,7 +126,10 @@ class _Builder:
         self._check_references(regions)
         if any(issue.severity == "error" for issue in self.issues):
             return MeshOutcome(mesh=None, issues=self.issues)
-        tags = self._physical_groups(regions)
+        groups = self._groups(regions)
+        if groups is None:
+            return MeshOutcome(mesh=None, issues=self.issues)
+        tags = self._physical_groups(regions, groups)
         if generate:
             size = float(plain(mesh_section.size))  # type: ignore[union-attr]
             gmsh.option.setNumber("Mesh.MeshSizeMax", size)
@@ -248,26 +258,68 @@ class _Builder:
     def _builtin_regions(self) -> dict[str, _Region]:
         gmsh = self.gmsh
         regions = {"domain": _Region("domain", [t for _, t in gmsh.model.getEntities(self.dim)])}
-        low = gmsh.model.getBoundingBox(-1, -1)
-        tol = self._tolerance()
+        corners = [gmsh.model.getValue(0, t, []) for _, t in gmsh.model.getEntities(0)]
         for axis, letter in enumerate("xyz"[: self.dim]):
-            for side, value in (("min", low[axis]), ("max", low[axis + 3])):
-                box = [-math.inf] * 3 + [math.inf] * 3
-                box[axis], box[axis + 3] = value - tol, value + tol
+            values = [float(c[axis]) for c in corners]
+            for side, value in (("min", min(values)), ("max", max(values))):
                 entities = [
-                    t
-                    for _, t in gmsh.model.getEntitiesInBoundingBox(
-                        *_finite(box, low, tol), self.dim - 1
+                    tag
+                    for _, tag in gmsh.model.getEntities(self.dim - 1)
+                    if all(
+                        abs(p[axis] - value) <= self._tolerance
+                        for p in self._points(self.dim - 1, tag)
                     )
                 ]
                 regions[f"{letter}{side}"] = _Region("boundary", entities)
         return regions
 
+    @cached_property
     def _tolerance(self) -> float:
+        """How far a point may lie from a box or a plane and still be in it.
+
+        A millionth of the model's size plus 1e-6 m, but never more than a hundredth of the
+        smallest edge: in a thin or very small model a fixed tolerance would reach from one
+        side to the other (ADR 0074).
+        """
         box = self.gmsh.model.getBoundingBox(-1, -1)
         size = max(box[3] - box[0], box[4] - box[1], box[5] - box[2])
-        # OpenCASCADE pads every bounding box by 1e-7, so the tolerance must exceed it.
-        return 1e-6 * (1.0 + size)
+        edges = [_extent(self._points(1, tag)) for _, tag in self.gmsh.model.getEntities(1)]
+        return float(min([1e-6 * (1.0 + size), *(e / 100 for e in edges if e > 0)]))
+
+    def _points(self, dim: int, tag: int) -> list[list[float]]:
+        """Return points of an entity: its corners, and samples along it and inside it.
+
+        The corners alone do not show where a curved entity goes between them.
+        """
+        key = (dim, tag)
+        if key not in self.points:
+            self.points[key] = self._sample(dim, tag)
+        return self.points[key]
+
+    def _sample(self, dim: int, tag: int) -> list[list[float]]:
+        model = self.gmsh.model
+        if dim == 0:
+            return [[float(c) for c in model.getValue(0, tag, [])]]
+        boundary = model.getBoundary([(dim, tag)], combined=False, oriented=False)
+        points = [p for d, t in boundary for p in self._points(d, abs(t))]
+        kind = model.getType(dim, tag)
+        if "Discrete" in kind:  # read from a mesh file: its nodes are its geometry
+            _, coordinates, _ = model.mesh.getNodes(dim, tag, includeBoundary=True)
+            return points + _triples(coordinates)
+        if dim == 3 or kind == "Plane":  # its boundary says where it goes
+            return points
+        low, high = model.getParametrizationBounds(dim, tag)
+        steps = [
+            [lo + (hi - lo) * k / SAMPLES for k in range(SAMPLES + 1)]
+            for lo, hi in zip(low, high, strict=True)
+        ]
+        inside = [
+            list(at)
+            for at in itertools.product(*steps)
+            if dim == 1 or model.isInside(dim, tag, list(at), parametric=True)
+        ]
+        flat = [float(v) for at in inside for v in at]
+        return points + (_triples(model.getValue(dim, tag, flat)) if flat else [])
 
     def _select(self, name: str, kind: Kind, selector: Any) -> list[int] | None:
         gmsh = self.gmsh
@@ -318,19 +370,7 @@ class _Builder:
         if hasattr(selector, "box"):
             low = _point(selector.box.min)
             high = _point(selector.box.max)
-            tol = self._tolerance()
-            entities = [
-                t
-                for _, t in gmsh.model.getEntitiesInBoundingBox(
-                    low[0] - tol,
-                    low[1] - tol,
-                    low[2] - tol,
-                    high[0] + tol,
-                    high[1] + tol,
-                    high[2] + tol,
-                    dim,
-                )
-            ]
+            entities = self._in_box(dim, low, high)
         else:
             entities = self._in_plane(dim, _point(selector.plane.point), selector.plane.normal)
         if not entities:
@@ -353,65 +393,123 @@ class _Builder:
         if length == 0:
             return []
         n = [v / length for v in n]
-        tol = self._tolerance() * 10
+        tol = self._tolerance * 10  # a normal is often written with few digits
         selected = []
         for _, tag in gmsh.model.getEntities(dim):
-            vertices = gmsh.model.getBoundary([(dim, tag)], combined=False, recursive=True)
-            coords = [gmsh.model.getValue(0, abs(v), []) for _, v in vertices] or []
-            if coords and all(
-                abs(sum(n[i] * (c[i] - point[i]) for i in range(3))) <= tol for c in coords
+            points = self._points(dim, tag)
+            if points and all(
+                abs(sum(n[i] * (p[i] - point[i]) for i in range(3))) <= tol for p in points
             ):
                 selected.append(tag)
         return selected
 
-    def _check_references(self, regions: dict[str, _Region]) -> None:
-        for key, block in self.case.case.physics.items():
-            name = plain(key)
-            physics = block.root
-            uses = [(f"/physics/{name}/region", plain(physics.region), "domain")]
-            uses += [
-                (
-                    f"/physics/{name}/boundary_conditions/{i}/boundary",
-                    plain(plain(c).boundary),
-                    "boundary",
-                )
-                for i, c in enumerate(physics.boundary_conditions or [])
-            ]
-            for pointer, region_name, kind in uses:
-                region = regions.get(region_name)
-                if region is None:
-                    self.issues.append(
-                        Issue(
-                            "reference.unknown_region",
-                            pointer,
-                            f"no region {region_name!r} in the geometry or `regions`",
-                            found=region_name,
-                            alternatives=tuple(
-                                sorted(n for n, r in regions.items() if r.kind == kind)
-                            ),
-                        )
-                    )
-                elif region.kind != kind:
-                    self.issues.append(
-                        Issue(
-                            "reference.wrong_region_kind",
-                            pointer,
-                            f"region {region_name!r} is a {region.kind}, not a {kind}",
-                            expected=kind,
-                            found=region.kind,
-                        )
-                    )
+    def _in_box(self, dim: int, low: list[float], high: list[float]) -> list[int]:
+        """Return the entities lying entirely inside a box.
 
-    def _physical_groups(self, regions: dict[str, _Region]) -> dict[str, int]:
-        gmsh = self.gmsh
-        tags: dict[str, int] = {}
-        for number, name in enumerate(sorted(regions), start=1):
+        Gmsh's own search compares bounding boxes, which OpenCASCADE pads by 1e-7, so it
+        needs a wide tolerance: it finds the candidates, and their points decide.
+        """
+        wide = 1e-6 + self._tolerance
+        found = self.gmsh.model.getEntitiesInBoundingBox(
+            *(v - wide for v in low), *(v + wide for v in high), dim
+        )
+        tol = self._tolerance
+        return [
+            tag
+            for _, tag in found
+            if all(
+                low[i] - tol <= p[i] <= high[i] + tol
+                for p in self._points(dim, tag)
+                for i in range(3)
+            )
+        ]
+
+    def _uses(self) -> list[tuple[str, str, Kind]]:
+        """Return each use of a region by the physics: its pointer, the name and the kind."""
+        uses: list[tuple[str, str, Kind]] = []
+        for key, block in self.case.case.physics.items():
+            base, physics = f"/physics/{plain(key)}", block.root
+            uses.append((f"{base}/region", plain(physics.region), "domain"))
+            for i, c in enumerate(physics.boundary_conditions or []):
+                pointer = f"{base}/boundary_conditions/{i}/boundary"
+                uses.append((pointer, plain(plain(c).boundary), "boundary"))
+        return uses
+
+    def _check_references(self, regions: dict[str, _Region]) -> None:
+        for pointer, region_name, kind in self._uses():
+            region = regions.get(region_name)
+            if region is None:
+                self.issues.append(
+                    Issue(
+                        "reference.unknown_region",
+                        pointer,
+                        f"no region {region_name!r} in the geometry or `regions`",
+                        found=region_name,
+                        alternatives=tuple(sorted(n for n, r in regions.items() if r.kind == kind)),
+                    )
+                )
+            elif region.kind != kind:
+                self.issues.append(
+                    Issue(
+                        "reference.wrong_region_kind",
+                        pointer,
+                        f"region {region_name!r} is a {region.kind}, not a {kind}",
+                        expected=kind,
+                        found=region.kind,
+                    )
+                )
+
+    def _groups(self, regions: dict[str, _Region]) -> dict[str, str] | None:
+        """Return, for each region the mesh can name, the region whose group it uses.
+
+        An engine reads one tag per facet or cell, so groups never overlap (ADR 0074):
+        regions of the same entities share one group, a region the physics uses comes
+        before one it does not, and an unused region that overlaps another is left out.
+        None, with the issues, when two used regions overlap in part, or when leaving a
+        domain out would leave its cells out of the mesh.
+        """
+        used: dict[str, str] = {}
+        for pointer, name, _ in self._uses():
+            used.setdefault(name, pointer)
+        owners: dict[tuple[str, int], str] = {}
+        groups: dict[str, str] = {}
+        failed = False
+        for name in [*used, *sorted(set(regions) - set(used))]:
             region = regions[name]
             if not region.entities:
                 continue
-            gmsh.model.addPhysicalGroup(self._dim(region.kind), region.entities, number, name)
-            tags[name] = number
-        return tags
+            holders = {owners.get((region.kind, e)) for e in region.entities}
+            if holders == {None}:
+                groups[name] = name
+                owners.update({(region.kind, e): name for e in region.entities})
+                continue
+            first = sorted(h for h in holders if h is not None)[0]
+            if holders == {first} and set(regions[first].entities) == set(region.entities):
+                groups[name] = first
+            elif name in used or (region.kind == "domain" and None in holders):
+                failed = True
+                self.issues.append(
+                    Issue(
+                        "mesh.overlapping_regions",
+                        used.get(name, ""),
+                        f"the {region.kind} regions {name!r} and {first!r} share part of the "
+                        "geometry, so the mesh cannot tell them apart",
+                        found=name,
+                        fix="give regions that are the same or share nothing, for example by "
+                        "splitting the larger one",
+                    )
+                )
+        return None if failed else groups
+
+    def _physical_groups(
+        self, regions: dict[str, _Region], groups: dict[str, str]
+    ) -> dict[str, int]:
+        numbers: dict[str, int] = {}
+        for number, name in enumerate(sorted(set(groups.values())), start=1):
+            region = regions[name]
+            self.gmsh.model.addPhysicalGroup(self._dim(region.kind), region.entities, number, name)
+            numbers[name] = number
+        return {name: numbers[group] for name, group in groups.items()}
 
 
 def _point(values: Any) -> list[float]:
@@ -420,15 +518,17 @@ def _point(values: Any) -> list[float]:
     return coords + [0.0] * (3 - len(coords))
 
 
-def _finite(box: list[float], bounds: tuple[float, ...], tol: float) -> list[float]:
-    """Replace infinite bounds of a selection box by the model's bounds."""
-    out = list(box)
-    for i in range(3):
-        if math.isinf(out[i]):
-            out[i] = bounds[i] - tol
-        if math.isinf(out[i + 3]):
-            out[i + 3] = bounds[i + 3] + tol
-    return out
+def _triples(flat: Iterable[float]) -> list[list[float]]:
+    """Return Gmsh's flat list of coordinates as points."""
+    values = [float(v) for v in flat]
+    return [values[i : i + 3] for i in range(0, len(values), 3)]
+
+
+def _extent(points: list[list[float]]) -> float:
+    """Return the diagonal of the box around ``points``; 0 for none."""
+    return (
+        math.dist(*([f(c) for c in zip(*points, strict=True)] for f in (min, max))) if points else 0
+    )
 
 
 register(
@@ -461,5 +561,12 @@ register(
         "error",
         "A region names entity tags the geometry does not have.",
         "Use tags from `alternatives`; the Gmsh GUI shows them.",
+    ),
+    ErrorCode(
+        "mesh.overlapping_regions",
+        "error",
+        "Two regions share part of the geometry but not all of it, so the mesh cannot say "
+        "which of them a facet or cell belongs to.",
+        "Use regions that are the same or share nothing.",
     ),
 )

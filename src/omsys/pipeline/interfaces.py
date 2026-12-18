@@ -568,6 +568,19 @@ register(
         "Use the direct linear solver, or raise the solver's iteration limit.",
     ),
     ErrorCode(
+        "backend.non_finite_value",
+        "error",
+        "A value the solver used or computed is not a finite number, so there is no result.",
+        "Check the expressions the case gives, such as a square root or a logarithm of a "
+        "negative number, where they are evaluated.",
+    ),
+    ErrorCode(
+        "backend.boundary_not_in_mesh",
+        "error",
+        "A boundary condition's region has no facets in the mesh the engine read.",
+        "Check the region's selector and the mesh; the condition would have no effect.",
+    ),
+    ErrorCode(
         "backend.timed_out",
         "error",
         "The run passed its wall-time limit and was stopped.",

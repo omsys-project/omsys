@@ -272,6 +272,173 @@ def test_geometry_without_a_domain(tmp_path: Path) -> None:
     assert [(i.code, i.pointer) for i in outcome.issues] == [("mesh.no_domain", "")]
 
 
+def groups_of(outcome: MeshOutcome) -> dict[str, list[int]]:
+    """Return the geometry entities of each physical group, read from the mesh file."""
+    assert outcome.mesh is not None, outcome.issues
+    text = outcome.mesh.path.read_text("utf-8")
+    lines = text.split("$PhysicalNames\n", 1)[1].split("$EndPhysicalNames", 1)[0].splitlines()[1:]
+    names = {tuple(line.split()[:2]): line.split()[2].strip('"') for line in lines}
+    entities = text.split("$Entities\n", 1)[1].split("$EndEntities", 1)[0].splitlines()
+    counts = [int(n) for n in entities[0].split()]
+    found: dict[str, list[int]] = {name: [] for name in names.values()}
+    at = 1 + counts[0]
+    for dim in (1, 2, 3):
+        for line in entities[at : at + counts[dim]]:
+            fields = line.split()
+            for k in range(int(fields[7])):
+                found[names[(str(dim), fields[8 + k])]].append(int(fields[0]))
+        at += counts[dim]
+    return found
+
+
+def shape_case(low: str, high: str, size: str, conditions: str, regions: str = "") -> SICase:
+    text = MINIMAL.replace(
+        "mesh: {generator: gmsh, size: 0.25}",
+        f"geometry: {{shape: rectangle, min: {low}, max: {high}}}\n"
+        f"mesh: {{generator: gmsh, size: {size}}}\n{regions}",
+    )
+    return case_from(text + f"    boundary_conditions:\n{conditions}")
+
+
+def geo_case(
+    file: str, base: Path, *, regions: str = "", rest: str = "", domain: str = "domain"
+) -> SICase:
+    text = MINIMAL.replace("region: domain", f"region: {domain}").replace(
+        "mesh: {generator: gmsh, size: 0.25}",
+        f"geometry: {{file: {file}}}\nmesh: {{generator: gmsh, size: 0.3}}\n{regions}",
+    )
+    return case_from(text + rest, base=base)
+
+
+def test_regions_of_the_same_entities_share_a_group(tmp_path: Path) -> None:
+    # An engine reads one tag per facet: in two groups, one condition was dropped (ADR 0074).
+    case = shape_case(
+        "[0, 0]",
+        "[1, 1]",
+        "0.25",
+        "      - {boundary: left, type: temperature, value: 300}\n"
+        "      - {boundary: right, type: temperature, value: 400}\n",
+        "regions:\n"
+        "  left: {dim: boundary, select: {plane: {point: [0, 0], normal: [1, 0]}}}\n"
+        "  right: {dim: boundary, select: {box: {min: [1, 0], max: [1, 1]}}}\n"
+        "  sides: {dim: boundary, select: {tags: [2, 4]}}\n",
+    )
+    outcome = mesh(case, tmp_path)
+    groups = groups_of(outcome)
+    assert outcome.mesh is not None
+    regions = outcome.mesh.regions
+    assert regions["left"].tag == regions["xmin"].tag
+    assert regions["right"].tag == regions["xmax"].tag
+    assert "sides" not in regions  # unused, and it overlaps both
+    assert (groups["left"], groups["right"]) == ([4], [2])
+    owned = [e for name in ("left", "right", "ymin", "ymax") for e in groups[name]]
+    assert sorted(owned) == [1, 2, 3, 4]
+
+
+def test_used_regions_that_overlap_in_part_are_refused(tmp_path: Path) -> None:
+    case = shape_case(
+        "[0, 0]",
+        "[1, 1]",
+        "0.25",
+        "      - {boundary: xmin, type: temperature, value: 300}\n"
+        "      - {boundary: sides, type: temperature, value: 400}\n",
+        "regions:\n  sides: {dim: boundary, select: {tags: [2, 4]}}\n",
+    )
+    outcome = mesh(case, tmp_path)
+    assert outcome.mesh is None
+    assert [(i.code, i.pointer, i.found) for i in outcome.issues] == [
+        ("mesh.overlapping_regions", "/physics/body/boundary_conditions/1/boundary", "sides")
+    ]
+
+
+TWO_SQUARES = """SetFactory("OpenCASCADE");
+Rectangle(1) = {0, 0, 0, 1, 1};
+Rectangle(2) = {1, 0, 0, 1, 1};
+Coherence;
+Physical Surface("all") = {1, 2};
+Physical Surface("part") = {1};
+"""
+
+
+def test_an_unused_part_of_the_domain_is_left_out(tmp_path: Path) -> None:
+    (tmp_path / "two.geo").write_text(TWO_SQUARES, "utf-8")
+    whole = geo_case("two.geo", tmp_path, domain="all")
+    assert groups_of(mesh(whole, tmp_path / "a")) == {"all": [1, 2]}
+    # Solving on the part would drop the other cells from the mesh: refused.
+    outcome = mesh(geo_case("two.geo", tmp_path, domain="part"), tmp_path / "b")
+    assert [i.code for i in outcome.issues] == ["mesh.overlapping_regions"]
+
+
+@pytest.mark.parametrize(
+    ("high", "size"), [("[5e-7, 5e-7]", "1e-7"), ("[1, 1e-6]", "0.01")], ids=["tiny", "thin"]
+)
+def test_sides_of_small_and_thin_shapes_stay_apart(high: str, size: str, tmp_path: Path) -> None:
+    # A tolerance of a micrometre gave each side all four edges (ADR 0074).
+    width = high[1:].split(",")[0]
+    case = shape_case(
+        "[0, 0]",
+        high,
+        size,
+        "      - {boundary: low, type: temperature, value: 300}\n",
+        "regions:\n"
+        "  low: {dim: boundary, select: {plane: {point: [0, 0], normal: [0, 1]}}}\n"
+        f"  boxed: {{dim: boundary, select: {{box: {{min: [0, 0], max: [{width}, 0]}}}}}}\n",
+    )
+    outcome = mesh(case, tmp_path)
+    groups = groups_of(outcome)
+    assert {n: groups[n] for n in ("xmin", "xmax", "ymax", "low")} == {
+        "xmin": [4],
+        "xmax": [2],
+        "ymax": [3],
+        "low": [1],
+    }
+    assert outcome.mesh is not None
+    tags = {outcome.mesh.regions[name].tag for name in ("low", "ymin", "boxed")}
+    assert len(tags) == 1
+
+
+HALF_DISC = """SetFactory("OpenCASCADE");
+Point(1) = {0, -1, 0}; Point(2) = {0, 1, 0}; Point(3) = {0, 0, 0};
+Line(1) = {1, 2}; Circle(2) = {1, 3, 2};
+Curve Loop(1) = {2, -1}; Plane Surface(1) = {1};
+Physical Surface("domain") = {1};
+"""
+HALF_BALL = """SetFactory("OpenCASCADE");
+Sphere(1) = {0, 0, 0, 1, 0, Pi/2, 2*Pi};
+Physical Volume("domain") = {1};
+"""
+
+
+@pytest.mark.parametrize(
+    ("script", "point", "normal"),
+    [(HALF_DISC, "[0, 0]", "[1, 0]"), (HALF_BALL, "[0, 0, 0]", "[0, 0, 1]")],
+    ids=["arc", "dome"],
+)
+def test_a_plane_does_not_select_what_curves_out_of_it(
+    script: str, point: str, normal: str, tmp_path: Path
+) -> None:
+    (tmp_path / "half.geo").write_text(script, "utf-8")
+    case = geo_case(
+        "half.geo",
+        tmp_path,
+        regions=f"regions: {{flat: {{dim: boundary, select: {{plane: {{point: {point}, "
+        f"normal: {normal}}}}}}}}}",
+        rest="    boundary_conditions:\n      - {boundary: flat, type: temperature, value: 300}\n",
+    )
+    made = mesh(case, tmp_path / "first")
+    assert len(groups_of(made)["flat"]) == 1
+    # A mesh file has no curves to sample: its nodes are looked at instead.
+    assert made.mesh is not None
+    text = MINIMAL.replace(
+        "mesh: {generator: gmsh, size: 0.25}",
+        f"mesh: {{file: {made.mesh.path}}}\nregions: {{again: {{dim: boundary, "
+        f"select: {{plane: {{point: {point}, normal: {normal}}}}}}}}}",
+    )
+    again = mesh(case_from(text), tmp_path / "again")
+    assert again.mesh is not None, again.issues
+    assert again.mesh.regions["again"].tag == again.mesh.regions["flat"].tag
+
+
 def test_every_mesh_code_is_produced_by_a_test() -> None:
     from omsys.model.errors import registered_codes
 
@@ -281,6 +448,7 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
         "mesh.empty_shape",
         "mesh.empty_selection",
         "mesh.unknown_tag",
+        "mesh.overlapping_regions",
     }
     assert {c.code for c in registered_codes() if c.code.startswith("mesh.")} == tested
 

@@ -37,7 +37,14 @@ from omsys.adapters.native.outputs import (
     write_diagnostics,
     write_results,
 )
-from omsys.adapters.native.problem import ELASTICITY_FIELDS, HEAT_FIELDS, Axis, Value
+from omsys.adapters.native.problem import (
+    ELASTICITY_FIELDS,
+    HEAT_FIELDS,
+    Axis,
+    Value,
+    boundary_not_in_mesh,
+    not_finite,
+)
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
 from omsys.model.expressions import evaluate
@@ -178,6 +185,10 @@ class Solver:
                     found=f"order {self.degree}",
                 )
             )
+        present = set(self.mesh.bdr_attributes.ToList())
+        for condition in self.problem.boundary_conditions:
+            if condition.tag not in present:
+                raise CaseIssue(boundary_not_in_mesh(condition))
         self.collection = mfem.H1_FECollection(self.degree, self.dimension)
         self.scalar = mfem.FiniteElementSpace(self.mesh, self.collection)
         self.points = self.dof_coordinates()
@@ -271,6 +282,12 @@ class Solver:
                 )
             )
         a.RecoverFEMSolution(X, b, x)
+        self.require_finite(x.GetDataArray(), self.problem.physics, "the solution")
+
+    def require_finite(self, values: np.ndarray, pointer: str, what: str) -> None:
+        """Stop when ``values`` holds a NaN or infinite number."""
+        if not np.all(np.isfinite(values)):
+            raise CaseIssue(not_finite(pointer, what))
 
     # --- heat conduction --------------------------------------------------------------------
 
@@ -379,7 +396,9 @@ class Solver:
                 for axis, value in condition.components.items():
                     component = "xyz".index(axis)
                     dofs = self.essential(space, condition.tag, component)
-                    values[dofs] = self.at_nodes(value, dofs - component * nodes)
+                    values[dofs] = self.at_nodes(
+                        value, dofs - component * nodes, f"{condition.pointer}/{axis}"
+                    )
                     essential.append(dofs)
             elif condition.type == "traction":
                 b.AddBoundaryIntegrator(
@@ -431,6 +450,7 @@ class Solver:
             b.Assemble()
             columns.append(factor(b.GetDataArray().copy()))
         projected = np.column_stack(columns)
+        self.require_finite(projected, self.problem.physics, "the projected stress")
         return projected[:, :-1], projected[:, -1:]
 
     # --- coefficients -----------------------------------------------------------------------
@@ -460,7 +480,7 @@ class Solver:
 
     def temperature(self, value: Value, nodes: np.ndarray, pointer: str) -> np.ndarray:
         """Return a temperature at ``nodes``; refuse one below absolute zero (ADR 0057)."""
-        found = self.at_nodes(value, nodes)
+        found = self.at_nodes(value, nodes, pointer)
         lowest = float(found.min()) if found.size else math.inf
         if lowest < 0:
             raise CaseIssue(
@@ -473,10 +493,15 @@ class Solver:
             )
         return found
 
-    def at_nodes(self, value: Value, nodes: np.ndarray) -> np.ndarray:
+    def at_nodes(self, value: Value, nodes: np.ndarray, pointer: str) -> np.ndarray:
         """Return a value at scalar-space nodes, as Lagrange interpolation needs it."""
         function = point_function(value)
-        return np.array([function(*self.points[n]) for n in nodes], dtype=float)
+        try:
+            found = np.array([function(*self.points[n]) for n in nodes], dtype=float)
+        except (ArithmeticError, ValueError, TypeError):  # sqrt(-1), 1/0, (-1)^0.5
+            raise CaseIssue(not_finite(pointer, "the value at a mesh node")) from None
+        self.require_finite(found, pointer, "the value at a mesh node")
+        return found
 
     # --- output -----------------------------------------------------------------------------
 

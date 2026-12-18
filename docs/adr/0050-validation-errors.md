@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Refined by: [0074](0074-no-condition-is-dropped.md)
 
 ## Context
 
