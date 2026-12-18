@@ -513,3 +513,14 @@ class FailingCounterBackend(CountingBackend):
     def __init__(self) -> None:
         super().__init__()
         self.fail = True
+
+
+class WarningBackend(FakeBackend):
+    """Accepts the case with one warning, as a backend that would not use a setting does."""
+
+    def validate(self, case: SICase) -> CheckReport:
+        from omsys.model.errors import Issue
+
+        return CheckReport(
+            issues=[Issue("backend.setting_not_used", "/solver", "not used", severity="warning")]
+        )

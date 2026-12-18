@@ -43,6 +43,12 @@ omsys run case.yaml --backend fenicsx --wall-time "10 min"
 omsys dry-run benchmarks/linear_elasticity/nafems_le1.case.yaml --backend mfem
 ```
 
+`--backend auto` has omsys choose the backend ([ADR 0079](../adr/0079-backend-auto.md)). It asks every installed backend about the case, as a run would, and ranks the answers by rules, in order: the backend's environment starts, the manifest accepts the case, the backend's own checks accept it, the fewest warnings, then the name. The name order only makes the choice stable. The limits are checked first, once: a case over a limit is refused with the limit's own code, as when a backend is named. `run`, `dry-run`, `check` and `verify` take it. The result names the backend and gives the choice in a sentence with each backend's status. The run's `run.json` has the rules and every backend's answer, under `selection`. When no backend accepts the case, the run is refused with `run.no_backend_accepts`.
+
+```bash
+omsys run case.yaml --backend auto
+```
+
 `--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify` and `compare`, it bounds the run of each refinement level.
 
 `omsys verify` runs a [verification benchmark](verification.md) once, or once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.

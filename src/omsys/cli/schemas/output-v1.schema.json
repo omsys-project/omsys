@@ -583,7 +583,8 @@
         "case_hash",
         "physics",
         "values",
-        "backend"
+        "backend",
+        "selection"
       ],
       "properties": {
         "case": {
@@ -681,6 +682,9 @@
               }
             }
           ]
+        },
+        "selection": {
+          "$ref": "#/$defs/selection_summary"
         }
       }
     },
@@ -692,7 +696,9 @@
         "directory",
         "record",
         "report",
-        "checks"
+        "checks",
+        "backend",
+        "selection"
       ],
       "properties": {
         "status": {
@@ -775,6 +781,16 @@
               }
             }
           ]
+        },
+        "backend": {
+          "description": "The backend, by the name `--backend` takes: the one named, or the one `auto` chose; null when `auto` chose none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selection": {
+          "$ref": "#/$defs/selection_summary"
         }
       }
     },
@@ -1870,7 +1886,8 @@
         "status",
         "backend",
         "mesh",
-        "dofs"
+        "dofs",
+        "selection"
       ],
       "properties": {
         "status": {
@@ -1935,8 +1952,105 @@
               }
             }
           ]
+        },
+        "selection": {
+          "$ref": "#/$defs/selection_summary"
         }
       }
+    },
+    "selection_summary": {
+      "description": "How `--backend auto` chose (ADR 0079): run.json's `selection` without each candidate's issues. Null when the backend was named.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "chosen",
+            "decided_by",
+            "reason",
+            "candidates"
+          ],
+          "properties": {
+            "chosen": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "decided_by": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "enum": [
+                    "starts",
+                    "manifest",
+                    "validate",
+                    "fewest_warnings",
+                    "name"
+                  ]
+                }
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "status",
+                  "rule",
+                  "warnings"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "chosen",
+                      "accepted",
+                      "refused",
+                      "unavailable"
+                    ]
+                  },
+                  "rule": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "enum": [
+                          "starts",
+                          "manifest",
+                          "validate",
+                          "fewest_warnings",
+                          "name"
+                        ]
+                      }
+                    ]
+                  },
+                  "warnings": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

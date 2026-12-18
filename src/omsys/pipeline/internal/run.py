@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
@@ -59,6 +60,7 @@ from omsys.pipeline.internal.runner import (
     StepFailed,
     SubprocessRunner,
 )
+from omsys.pipeline.internal.selection import Answer, choose, over_limits
 from omsys.pipeline.internal.steps import (
     Alternatives,
     BackendRun,
@@ -107,6 +109,8 @@ class DryRunResult:
     mesh: dict[str, Any] | None
     dofs: dict[str, int] | None
     issues: list[Issue] = field(default_factory=list)
+    selection: dict[str, Any] | None = None
+    """How ``--backend auto`` chose, as a run records it (ADR 0079)."""
 
     @property
     def ok(self) -> bool:
@@ -118,7 +122,7 @@ def dry_run_case(
     case_file: Path,
     *,
     mesher: Component,
-    backend: Component,
+    backend: Component | Mapping[str, Component],
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
     jobs_directory: Path | None = None,
@@ -158,6 +162,7 @@ def dry_run_case(
             mesh=mesh,
             dofs=dofs,
             issues=[_detached(i, directory) for i in builder.issues],
+            selection=builder.selection,
         )
 
 
@@ -189,7 +194,7 @@ def run_case(
     directory: Path,
     *,
     mesher: Component,
-    backend: Component,
+    backend: Component | Mapping[str, Component],
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
     jobs_directory: Path | None = None,
@@ -201,6 +206,7 @@ def run_case(
     Relative paths in the case resolve against ``source_directory``, by default the case
     file's own directory: a case written elsewhere from another keeps that one's files.
     ``alternatives`` are the other backends, named when the chosen one refuses (ADR 0068).
+    ``backend`` given as candidates by name has omsys choose among them (ADR 0079).
     """
     case_file, directory = case_file.absolute(), directory.absolute()  # steps run elsewhere
     claim(directory, "run")
@@ -299,6 +305,8 @@ class _Record:
         self.timings: dict[str, float] = {}
         self.checks: list[str] = []
         self.post_solve: list[dict[str, Any]] | None = None
+        self.selection: dict[str, Any] | None = None
+        """How ``--backend auto`` chose, when it did (ADR 0079)."""
         self.deadline: float | None = None
         """When the run's wall time ends, as a ``time.monotonic()`` value (ADR 0053)."""
         self.limits: Limits | None = None
@@ -308,7 +316,7 @@ class _Record:
     def run(
         self,
         mesher: Component,
-        backend: Component,
+        backend: Component | Mapping[str, Component],
         limits: Limits | None,
         requested_wall_time: float | None,
         jobs_directory: Path | None,
@@ -323,22 +331,32 @@ class _Record:
         if not self.validate():
             return
         self.environment(Environment("omsys", python=(sys.executable,)))
-        for component in (mesher, backend):
+        named = [mesher] if not isinstance(backend, Component) else [mesher, backend]
+        for component in named:
             if not self.environment(component.environment):
                 self.status = "failed"
                 return
         assert self.si is not None
         try:
-            remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
-            self.checks.append("before_run")
-            checked = preflight(
-                remote,
-                self.si,
-                limits=limits,
-                requested_wall_time=requested_wall_time,
-                alternatives=alternatives,
-                deadline=self.deadline,
-            )
+            if isinstance(backend, Component):
+                remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
+                self.checks.append("before_run")
+                checked = preflight(
+                    remote,
+                    self.si,
+                    limits=limits,
+                    requested_wall_time=requested_wall_time,
+                    alternatives=alternatives,
+                    deadline=self.deadline,
+                )
+            else:
+                self.checks.append("before_run")
+                picked = self.select(backend, limits, requested_wall_time)
+                if picked is None:
+                    self.status = "refused"
+                    return
+                backend, checked = picked
+                remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
             self.describe_backend(checked.manifest, backend)
             self.add(checked.issues)
             if not checked.ok:
@@ -478,21 +496,72 @@ class _Record:
         return True
 
     def environment(self, environment: Environment) -> bool:
-        if environment.name in self.environments:
-            return True
-        try:
-            self.environments[environment.name] = describe_environment(environment, self.directory)
-        except (EnvironmentNotDescribed, OSError, ValueError, subprocess.SubprocessError) as err:
+        reason = self.describe(environment)
+        if reason is not None:
             self.issues.append(
                 Issue(
                     "run.environment_unavailable",
                     "",
-                    f"the environment {environment.name!r} could not be started: {err}",
+                    f"the environment {environment.name!r} could not be started: {reason}",
                     fix=f"install it, for example with `pixi install -e {environment.name}`",
                 )
             )
             return False
         return True
+
+    def describe(self, environment: Environment) -> str | None:
+        """Record ``environment``; return why it could not be started, if it could not."""
+        if environment.name in self.environments:
+            return None
+        try:
+            self.environments[environment.name] = describe_environment(environment, self.directory)
+        except (EnvironmentNotDescribed, OSError, ValueError, subprocess.SubprocessError) as err:
+            return str(err) or type(err).__name__
+        return None
+
+    def select(
+        self,
+        candidates: Mapping[str, Component],
+        limits: Limits | None,
+        requested_wall_time: float | None,
+    ) -> tuple[Component, Preflight] | None:
+        """Ask every candidate about the case and rank their answers (ADR 0079)."""
+        assert self.si is not None
+        refused = over_limits(self.si, limits, requested_wall_time)
+        if refused:  # as for a named backend: no choice is made (ADR 0079)
+            self.add(refused)
+            return None
+        answers: list[Answer] = []
+        for name, component in sorted(candidates.items()):
+            reason = self.describe(component.environment)
+            if reason is not None:
+                answers.append(Answer(name, unavailable=f"its environment did not start: {reason}"))
+                continue
+            remote = RemoteBackend(
+                component.factory, self.runner(f"choose-{name}", component.environment)
+            )
+            try:
+                checked = preflight(
+                    remote,
+                    self.si,
+                    limits=limits,
+                    requested_wall_time=requested_wall_time,
+                    deadline=self.deadline,
+                )
+            except StepFailed as failed:
+                answers.append(Answer(name, unavailable=failed.issue.message))
+                continue
+            answers.append(Answer(name, preflight=checked))
+        selection = choose(answers, self.si)
+        self.selection = selection.record
+        if selection.chosen is None:
+            issue = selection.issue
+            assert issue is not None
+            self.add([issue])
+            return None
+        answer = next(a for a in answers if a.name == selection.chosen)
+        assert answer.preflight is not None
+        return candidates[selection.chosen], answer.preflight
 
     def runner(self, role: str, environment: Environment) -> SubprocessRunner:
         # No step runs past the run's wall time; the engine run, which stops itself at
@@ -680,6 +749,7 @@ class _Record:
             "character": self.character(analysis),
             "mesh": self.mesh,
             "backend": self.backend,
+            "selection": self.selection,
             "environments": [e.model_dump(mode="json") for e in self.environments.values()],
             "results": self.results,
             "diagnostics": self.diagnostics,

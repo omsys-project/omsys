@@ -444,11 +444,46 @@ def _mesh(record: dict[str, Any]) -> list[Block]:
     return blocks
 
 
+def _selection(record: dict[str, Any]) -> list[Block]:
+    """How ``--backend auto`` chose: the rules, each backend's answer (ADR 0079)."""
+    selection = record.get("selection")
+    if selection is None:
+        return []
+    blocks: list[Block] = [
+        Heading(3, "Backend choice"),
+        Paragraph(
+            (
+                "omsys chose the backend (",
+                Code("--backend auto"),
+                "): ",
+                selection["reason"],
+                ". Each rule, in order, rules out the backends that fail it:",
+            )
+        ),
+        Bullets(tuple((Code(r["rule"]), f": {r['statement']}") for r in selection["rules"])),
+    ]
+    rows = []
+    for c in selection["candidates"]:
+        codes = sorted({i["code"] for i in c["issues"] if i["severity"] == "error"})
+        said: Text = (c["reason"],) if c["reason"] else (_text(*_codes(codes)) or ("—",))
+        rule: Text = (Code(c["rule"]),) if c["rule"] else ("—",)
+        rows.append(((Code(c["name"]),), (c["status"],), rule, said))
+    blocks.append(Table(("Backend", "Status", "Ruled out by", "Answer"), tuple(rows)))
+    return blocks
+
+
+def _codes(codes: list[str]) -> list[Span]:
+    spans: list[Span] = []
+    for n, code in enumerate(codes):
+        spans += [", " if n else "", Code(code)]
+    return spans
+
+
 def _backend(record: dict[str, Any]) -> list[Block]:
     backend = record["backend"]
     blocks: list[Block] = [Heading(2, "Backend and settings")]
     if backend is None:
-        return [*blocks, Paragraph(("No backend was reached.",))]
+        return [*blocks, Paragraph(("No backend was reached.",)), *_selection(record)]
     methods: list[Span] = []
     for n, method in enumerate(backend["methods"]):
         methods += [", " if n else "", Code(method)]
@@ -484,7 +519,7 @@ def _backend(record: dict[str, Any]) -> list[Block]:
             Paragraph(("Native case files:",)),
             Bullets(tuple((Code(path),) for path in backend["native"])),
         ]
-    return blocks
+    return blocks + _selection(record)
 
 
 def _convergence(record: dict[str, Any]) -> list[Block]:

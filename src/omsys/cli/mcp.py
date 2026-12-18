@@ -77,8 +77,9 @@ def build_server() -> MCPServer:
         description=(
             "Validate a case file without meshing or solving. With `backend`, also check "
             "it against that backend's capabilities and the user's limits, with `wall_time` "
-            'the wall time a run would ask for (e.g. "10 min"). `strict` warns about '
-            "numbers written without units."
+            'the wall time a run would ask for (e.g. "10 min"); `backend` "auto" asks '
+            "every installed backend and returns the one omsys would choose, and why. "
+            "`strict` warns about numbers written without units."
         ),
         annotations=_READ_ONLY,
     )
@@ -101,7 +102,8 @@ def build_server() -> MCPServer:
             "and cells and the unknowns of each system, the same numbers a run records "
             "in diagnostics.dofs. Refused as `run` would be before solving; what only "
             "assembling or solving finds, such as a value that is not finite, is not "
-            "caught. Leaves no run directory. `backend` is needed when several are installed."
+            "caught. Leaves no run directory. `backend` is needed when several are "
+            'installed; "auto" chooses as `run` would.'
         ),
         annotations=ToolAnnotations(
             read_only_hint=True,
@@ -126,9 +128,11 @@ def build_server() -> MCPServer:
             "Run a case file: validate, mesh, solve, and write run.json and the report "
             "into a new run directory. `output` names the directory, which must be new or "
             "empty; by default runs/<case name>-<n> under the server's working folder. "
-            "`backend` is needed when several are installed. `wall_time` asks for less "
-            'than the user\'s limit, e.g. "10 min". Returns the status and the '
-            "run directory; read run.json there for the full record."
+            '`backend` is needed when several are installed; "auto" has omsys choose '
+            "by explicit rules, recorded with every backend's answer in run.json's "
+            '`selection`. `wall_time` asks for less than the user\'s limit, e.g. "10 min". '
+            "Returns the status, the backend, how it was chosen, and the run directory; "
+            "read run.json there for the full record."
         ),
         annotations=ToolAnnotations(
             read_only_hint=False,
@@ -172,7 +176,8 @@ def build_server() -> MCPServer:
             "the published values and report every rule as passed or failed, with the "
             "measured errors and values and, for the rate rules, the convergence rates. "
             "`output` names the new or empty directory for the runs; by default "
-            "runs/<benchmark name>-<n>. `backend` is needed when several are installed. "
+            "runs/<benchmark name>-<n>. `backend` is needed when several are installed; "
+            '"auto" chooses for each level\'s run. '
             "`wall_time` bounds each level's run, at most the user's limit."
         ),
         annotations=ToolAnnotations(

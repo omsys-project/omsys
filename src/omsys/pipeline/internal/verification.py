@@ -14,7 +14,7 @@ import copy
 import itertools
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache
 from importlib.resources import files
@@ -270,13 +270,14 @@ def verify_benchmark(
     directory: Path,
     *,
     mesher: Component,
-    backend: Component,
+    backend: Component | Mapping[str, Component],
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
 ) -> VerificationResult:
     """Run the benchmark in ``benchmark_file`` into the new or empty ``directory``.
 
-    ``requested_wall_time`` bounds each level's run, as in ``run_case``.
+    ``requested_wall_time`` bounds each level's run, as in ``run_case``. Candidates by
+    name, for ``--backend auto``, are chosen among by each level's run (ADR 0079).
     """
     benchmark, issues = load_benchmark(benchmark_file)
     if benchmark is None:

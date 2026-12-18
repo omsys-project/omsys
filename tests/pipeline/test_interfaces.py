@@ -302,6 +302,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "run.unknown_field",
         "run.dry_run_unsupported",
         "run.not_counted",
+        "run.no_backend_accepts",
         "run.report_failed",
         "run.record_unreadable",
         "runner.timeout",
@@ -316,7 +317,8 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "config.unknown_key",
     }
     import omsys.pipeline.internal.limits
-    import omsys.pipeline.internal.run  # noqa: F401  (register their codes)
+    import omsys.pipeline.internal.run
+    import omsys.pipeline.internal.selection  # noqa: F401  (register their codes)
 
     pipeline_areas = ("backend.", "run.", "runner.", "limits.", "config.")
     assert {c.code for c in registered_codes() if c.code.startswith(pipeline_areas)} == tested

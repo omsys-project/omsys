@@ -5,7 +5,7 @@
   "description": "The record omsys writes as run.json in every run directory (ADR 0014, ADR 0058). Paths are relative to the run directory. Everything outside `volatile` is the same for the same case file and environments (ADR 0044).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "environments", "results", "diagnostics", "checks", "post_solve", "issues", "steps", "volatile"],
+  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "selection", "environments", "results", "diagnostics", "checks", "post_solve", "issues", "steps", "volatile"],
   "properties": {
     "record": { "const": "omsys-run/v1" },
     "omsys": { "description": "omsys version.", "type": "string" },
@@ -27,6 +27,10 @@
     },
     "mesh": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/mesh" }] },
     "backend": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/backend" }] },
+    "selection": {
+      "description": "How `--backend auto` chose the backend: its rules in order, every installed backend's answer and the rule that decided (ADR 0079). Null when the backend was named.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/selection" }]
+    },
     "environments": { "type": "array", "items": { "$ref": "#/$defs/environment" } },
     "results": { "type": "array", "items": { "$ref": "#/$defs/result_file" } },
     "diagnostics": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/diagnostics" }] },
@@ -148,6 +152,61 @@
         "environment": { "description": "Name of the environment it ran in; see `environments`.", "type": "string" }
       }
     },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested", "rules", "chosen", "decided_by", "reason", "candidates"],
+      "properties": {
+        "requested": { "const": "auto" },
+        "rules": {
+          "description": "The rules, in the order they rank the candidates; a candidate that fails one is out.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "statement"],
+            "properties": {
+              "rule": { "$ref": "#/$defs/selection_rule" },
+              "statement": { "type": "string" }
+            }
+          }
+        },
+        "chosen": { "description": "The backend chosen, or null when none accepts the case.", "type": ["string", "null"] },
+        "decided_by": { "description": "The rule that set the chosen backend apart from the others; null when it was the only one installed or none was chosen.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/selection_rule" }] },
+        "reason": { "description": "The choice in a sentence.", "type": "string" },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "status", "rule", "reason", "warnings", "issues"],
+            "properties": {
+              "name": { "type": "string" },
+              "status": { "enum": ["chosen", "accepted", "refused", "unavailable"] },
+              "rule": { "description": "The rule that ruled it out; null for the chosen one.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/selection_rule" }] },
+              "reason": { "description": "Why it could not be asked, when it could not.", "type": ["string", "null"] },
+              "warnings": { "description": "The warnings it gave about the case; null when it could not be asked.", "type": ["integer", "null"], "minimum": 0 },
+              "issues": {
+                "description": "What it answered; the chosen backend's issues are also the run's.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "severity", "pointer", "message"],
+                  "properties": {
+                    "code": { "type": "string" },
+                    "severity": { "enum": ["error", "warning"] },
+                    "pointer": { "type": "string" },
+                    "message": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "selection_rule": { "enum": ["starts", "manifest", "validate", "fewest_warnings", "name"] },
     "backend": {
       "type": "object",
       "additionalProperties": false,

@@ -35,6 +35,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `analysis`, `formulation`, `character` | steady or transient; each physics block's summary, equation and assumptions as the catalog stated them at the run; and its mathematical character |
 | `mesh` | mesher and version, the mesh file, its size and named regions |
 | `backend` | backend, adapter and engine versions, methods, the settings it applied (defaults it chose included) and the native case files |
+| `selection` | how `--backend auto` chose: the rules in order, the backend chosen, the rule that decided, the choice in a sentence, and every installed backend with its status, the rule that ruled it out and what it answered ([ADR 0079](../adr/0079-backend-auto.md)); null when the backend was named |
 | `environments` | for each environment: Python version, platform, number of packages and the SHA-256 of its package list in `environments/` |
 | `results` | result files, each field with its physics, location, dimension and unit |
 | `diagnostics` | whether the solver converged; the unknowns of each system solved (`dofs`); one record per linear solve with its system, iterations and true relative residual ‖b − A x‖ / ‖b‖ ([ADR 0076](../adr/0076-diagnostics-measured-alike.md)); what each fixed boundary condition supplies to the body (`reactions`); and engine messages |

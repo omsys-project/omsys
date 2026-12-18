@@ -44,6 +44,7 @@ from omsys.pipeline.internal.runner import (
     StepFailed,
     SubprocessRunner,
 )
+from omsys.pipeline.internal.selection import AUTO, Answer, Selection, choose, over_limits
 from omsys.pipeline.internal.steps import Alternatives, preflight
 from omsys.pipeline.internal.verification import (
     VerificationResult,
@@ -222,9 +223,16 @@ def _unavailable(name: str, err: Exception, severity: Severity) -> Issue:
     )
 
 
-def _backend(name: str | None) -> tuple[str, Component] | Issue:
-    """Return the backend named, or the only one installed when none is named."""
+def _backend(name: str | None) -> tuple[str, Component | dict[str, Component]] | Issue:
+    """Return the backend named, or the only one installed when none is named.
+
+    ``auto`` returns every installed backend, for omsys to choose among (ADR 0079).
+    """
     installed = components.backends()
+    if name == AUTO:
+        if not installed:
+            return _unknown("cli.unknown_backend", "backend", name, [])
+        return name, dict(installed)
     if name is None:
         if len(installed) == 1:
             return next(iter(installed.items()))
@@ -233,7 +241,8 @@ def _backend(name: str | None) -> tuple[str, Component] | Issue:
             "",
             "more than one backend is installed; name the one to use",
             alternatives=tuple(installed),
-            fix="pass --backend with one of the backends listed",
+            fix="pass --backend with one of the backends listed, or `--backend auto` "
+            "to have omsys choose by its rules",
         )
     if name not in installed:
         return _unknown("cli.unknown_backend", "backend", name, list(installed))
@@ -268,6 +277,7 @@ def check(
         "physics": {},
         "values": _values(validation),
         "backend": None,
+        "selection": None,
     }
     outcome = Outcome(result, list(validation.issues))
     if not validation.ok:
@@ -287,6 +297,22 @@ def check(
     limits = _limits(outcome)
     if limits is None or not outcome.ok:
         return outcome
+    if not isinstance(component, Component):
+        refused = over_limits(si, limits, requested)
+        if refused:  # as for a named backend: no choice is made (ADR 0079)
+            outcome.issues += refused
+            return outcome
+        selection, answers = _choose(component, si, limits, requested)
+        result["selection"] = _selection(selection.record)
+        if selection.chosen is None:
+            assert selection.issue is not None
+            outcome.issues.append(selection.issue)
+            return outcome
+        answer = next(a for a in answers if a.name == selection.chosen)
+        assert answer.preflight is not None
+        outcome.issues += answer.preflight.issues
+        result["backend"] = {"name": selection.chosen, "accepted": True}
+        return outcome
     try:
         with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
             checked = preflight(
@@ -302,6 +328,27 @@ def check(
     outcome.issues += checked.issues
     result["backend"] = {"name": name, "accepted": checked.ok}
     return outcome
+
+
+def _choose(
+    candidates: dict[str, Component], si: SICase, limits: Limits, requested: float | None
+) -> tuple[Selection, list[Answer]]:
+    """Ask every candidate about the case and choose by the rules of ADR 0079."""
+    answers = []
+    with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
+        for name, component in sorted(candidates.items()):
+            try:
+                checked = preflight(
+                    _remote(component, Path(workdir) / name),
+                    si,
+                    limits=limits,
+                    requested_wall_time=requested,
+                )
+            except (StepFailed, OSError, ValueError) as err:
+                answers.append(Answer(name, unavailable=_unavailable(name, err, "error").message))
+                continue
+            answers.append(Answer(name, preflight=checked))
+    return choose(answers, si), answers
 
 
 def _read_case(case_file: Path, what: str = "case file") -> str | Issue:
@@ -452,7 +499,7 @@ def run(
             backend=component,
             limits=limits,
             requested_wall_time=requested,
-            alternatives=_alternatives(name),
+            alternatives=None if name == AUTO else _alternatives(name),
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
@@ -463,6 +510,8 @@ def run(
         "record": "run.json",
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
         "checks": _checks(done.record.get("post_solve")),
+        "backend": name if name != AUTO else (done.record["selection"] or {}).get("chosen"),
+        "selection": _selection(done.record.get("selection")),
     }
     outcome.issues = list(done.issues)
     return outcome
@@ -497,16 +546,32 @@ def dry_run(
         backend=component,
         limits=limits,
         requested_wall_time=requested,
-        alternatives=_alternatives(name),
+        alternatives=None if name == AUTO else _alternatives(name),
     )
     outcome.result = {
         "status": done.status,
         "backend": done.backend,
         "mesh": done.mesh,
         "dofs": done.dofs,
+        "selection": _selection(done.selection),
     }
     outcome.issues = list(done.issues)
     return outcome
+
+
+def _selection(made: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return how ``--backend auto`` chose, without each candidate's issues (ADR 0079)."""
+    if made is None:
+        return None
+    candidates = [
+        {key: c[key] for key in ("name", "status", "rule", "warnings")} for c in made["candidates"]
+    ]
+    return {
+        "chosen": made["chosen"],
+        "decided_by": made["decided_by"],
+        "reason": made["reason"],
+        "candidates": candidates,
+    }
 
 
 def _checks(made: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
