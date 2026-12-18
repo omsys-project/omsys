@@ -141,6 +141,35 @@ def test_an_iterative_solve_reports_its_convergence(engine: str, tmp_path: Path)
     assert run.diagnostics.convergence[0].iteration > 0
 
 
+@pytest.mark.parametrize("method", ["direct", "iterative"])
+def test_diagnostics_name_each_system_with_its_unknowns_and_true_residual(
+    engine: str, method: str, tmp_path: Path
+) -> None:
+    """Every solve is recorded the same way on every engine (ADR 0076)."""
+    extra = f"solver: {{linear: {{method: {method}, relative_tolerance: 1e-12}}}}"
+    (tmp_path / "heat").mkdir()
+    (tmp_path / "plate").mkdir()
+    heat = run_on(engine, tmp_path / "heat", square(CONVECTION, extra=extra))
+    plate = run_on(engine, tmp_path / "plate", (VALID / "elastic_plate.yaml").read_text("utf-8"))
+    for result, systems in [
+        (heat, ["temperature"]),
+        (plate, ["displacement", "stress", "von_mises_stress"]),
+    ]:
+        assert result.ok, result.issues
+        diagnostics = result.record["diagnostics"]
+        assert diagnostics["converged"] is True
+        assert [r["system"] for r in diagnostics["convergence"]] == systems
+        assert sorted(diagnostics["dofs"]) == sorted(systems)
+        nodes = result.record["mesh"]["nodes"]
+        assert diagnostics["dofs"][systems[0]] in (nodes, 2 * nodes, 3 * nodes)
+        for record in diagnostics["convergence"]:
+            assert record["iteration"] >= 1
+            # A converged solve leaves a small residual: PETSc's 0 for a direct solve is gone.
+            assert record["residual"] is not None and 0 < record["residual"] < 1e-8
+        assert any(m["text"].startswith("ran on 1 ") for m in diagnostics["messages"])
+    assert plate.record["diagnostics"]["dofs"]["stress"] == 9 * plate.record["mesh"]["nodes"]
+
+
 def test_solver_failure_is_reported(engine: str, tmp_path: Path) -> None:
     extra = (
         "solver: {linear: {method: iterative, preconditioner: none, max_iterations: 1, "

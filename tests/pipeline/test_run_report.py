@@ -152,7 +152,7 @@ def test_nulls_and_long_histories(succeeded: dict[str, Any]) -> None:
     record = copy.deepcopy(succeeded)
     history = [{"iteration": n, "residual": 0.5**n, "time": None} for n in range(250)]
     history[3]["residual"] = None
-    record["diagnostics"] = {"converged": None, "convergence": history, "messages": []}
+    record["diagnostics"] = {"converged": None, "convergence": history, "dofs": {}, "messages": []}
     record["steps"][0]["exit_code"] = None
     record["case"]["schema"] = None
     record["case"]["hash"] = None

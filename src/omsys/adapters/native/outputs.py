@@ -45,12 +45,14 @@ def write_diagnostics(
     convergence: list[ConvergenceRecord],
     timings: dict[str, float],
     messages: list[EngineMessage],
+    dofs: dict[str, int] | None = None,
 ) -> None:
     """Write ``diagnostics.json``: converged when there is no issue."""
     diagnostics = Diagnostics(
         converged=not issues,
         convergence=convergence,
         timings=timings,
+        dofs=dofs or {},
         messages=messages + [EngineMessage(severity="error", text=i.message) for i in issues],
         issues=issues,
     )

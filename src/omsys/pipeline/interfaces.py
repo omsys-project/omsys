@@ -363,13 +363,19 @@ class Results(Message):
 
 
 class ConvergenceRecord(Message):
-    """One iteration of a solver."""
+    """One linear solve: its iterations and its true residual (ADR 0076)."""
 
     iteration: int = Field(ge=0)
+    """Iterations of an iterative solver; 1 for a direct solve."""
     residual: float | None
-    """None when the residual is not a finite number, as after a diverged solve."""
+    """The relative residual ``‖b - A x‖ / ‖b‖`` of the assembled system after the solve,
+    or ``‖b - A x‖`` when ``b`` is zero. None when it is not a finite number, as after a
+    diverged solve."""
     time: float | None = None
     """Simulated time in seconds, for transient runs."""
+    system: str | None = None
+    """The field the system solves for, such as ``temperature``, or ``stress`` for a
+    projection; None when the backend does not say."""
 
 
 class EngineMessage(Message):
@@ -387,6 +393,9 @@ class Diagnostics(Message):
     convergence: list[ConvergenceRecord] = Field(default_factory=list)
     timings: dict[str, float] = Field(default_factory=dict)
     """Seconds spent in each phase, by the engine's own phase names."""
+    dofs: dict[str, int] = Field(default_factory=dict)
+    """Unknowns of each system solved, by the field it solves for, over all processes,
+    the fixed ones included (ADR 0076)."""
     messages: list[EngineMessage] = Field(default_factory=list)
     issues: list[IssueMessage] = Field(default_factory=list)
     """Coded issues found while running, such as a temperature below absolute zero

@@ -687,6 +687,7 @@ def convergence(record: dict[str, Any]) -> dict[str, Any]:
         "status": record["status"],
         "converged": diagnostics.get("converged"),
         "records": len(history),
+        "dofs": diagnostics.get("dofs", {}),
         "history": history,
         "messages": diagnostics.get("messages", []),
     }

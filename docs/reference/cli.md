@@ -54,7 +54,7 @@ omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --b
 | `stats FIELD` | Per component, and a vector's magnitude: the minimum and maximum at the nodes, with where they are, and the mean |
 | `probe FIELD --point X Y [Z]` | Each component at a point, in metres, interpolated in the cell that holds it |
 | `integral FIELD` | The integral of each component, and the length, area or volume integrated over |
-| `convergence` | The solver's history and messages, also for a run that failed |
+| `convergence` | The unknowns of each system solved, one record per linear solve with its true relative residual, and the engine messages, also for a run that failed |
 
 `--region` names a region or a boundary of the mesh; without it, a query covers the whole mesh. `--time` names a written step, in seconds; without it, the last. Components are named `value` for a scalar, `x` to `z` for a vector and `xx` to `zz`, row by row, for a tensor. In 2D an integral is per metre of thickness.
 

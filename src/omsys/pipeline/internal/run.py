@@ -428,6 +428,7 @@ class _Record:
             self.diagnostics = {
                 "converged": d.converged,
                 "convergence": [r.model_dump(mode="json") for r in d.convergence],
+                "dofs": dict(sorted(d.dofs.items())),
                 "messages": [m.model_dump(mode="json") for m in d.messages],
             }
             self.timings = dict(d.timings)

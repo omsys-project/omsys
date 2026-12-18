@@ -64,9 +64,11 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Fixed: `omsys verify` passed a `max_error` rule whose error was NaN; an exact solution that is not finite where it is compared is now refused (ADR 0074).
 - Benchmarks `selected_regions`, conditions on regions named by selectors, and `submicron_square`, a shape smaller than a micrometre.
 - `omsys query` and the MCP tool `query`: a run's fields and regions, statistics per field and region, a probe at a point, integrals over a region or boundary, and the convergence history, from the run's result files and mesh. Curved quadratic cells are integrated over their own shape; anything a query cannot read exactly is refused with `query.unsupported_result` (ADR 0075).
+- Diagnostics gain the number of unknowns of each system solved (`dofs`), and each convergence record names its `system`; MFEM records its stress projections and says how many processes ran, as FEniCSx does (ADR 0076).
 
 ### Changed
 
+- Every convergence record's residual is now the true relative residual ‖b − A x‖ / ‖b‖ of the assembled system, computed by both backends after every solve. FEniCSx used to record PETSc's norm, 0 for a direct solve and the preconditioned norm for conjugate gradients; MFEM recorded an absolute or preconditioned norm (ADR 0076).
 - Two boundary conditions that fix the same quantity on the same boundary are refused with `model.conflicting_conditions`; one of them used to be dropped (ADR 0074).
 - omsys now registers two backends, so `omsys run` and `omsys verify` need `--backend`, even where only one is installed; without it they stop with `cli.backend_required`.
 - FEniCSx result files name their array in VTK's `Vectors` attribute by the field's name, not dolfinx's `u`.

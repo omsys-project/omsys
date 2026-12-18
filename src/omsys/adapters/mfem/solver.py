@@ -48,7 +48,7 @@ from omsys.adapters.native.problem import (
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
 from omsys.model.expressions import evaluate
-from omsys.pipeline.interfaces import ConvergenceRecord
+from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage
 
 VTK_LAGRANGE = {mfem.Geometry.TRIANGLE: 69, mfem.Geometry.TETRAHEDRON: 71}
 GEOMETRY_NAMES = {
@@ -194,6 +194,7 @@ class Solver:
         self.points = self.dof_coordinates()
         self.convergence: list[ConvergenceRecord] = []
         self.timings: dict[str, float] = {}
+        self.dofs: dict[str, int] = {}
         self.stresses: dict[tuple[int, float, float, float], np.ndarray] = {}
         self.keep: list[Any] = []  # MFEM holds pointers to these: keep them alive
         self.domain = self.marker(self.mesh.attributes.Max(), [self.problem.domain_tag])
@@ -229,7 +230,19 @@ class Solver:
 
     # --- linear algebra ---------------------------------------------------------------------
 
-    def solve_system(self, a: Any, b: Any, x: Any, essential: np.ndarray) -> None:
+    def record(self, system: str, iterations: int, residual: float, size: int) -> None:
+        """Record a solve's iterations, true relative residual and unknowns (ADR 0076)."""
+        self.dofs[system] = size
+        self.convergence.append(
+            ConvergenceRecord(
+                iteration=iterations,
+                residual=residual if math.isfinite(residual) else None,
+                time=None,
+                system=system,
+            )
+        )
+
+    def solve_system(self, a: Any, b: Any, x: Any, essential: np.ndarray, system: str) -> None:
         """Solve a(x, v) = b(v) with x fixed at the ``essential`` dofs; write into ``x``."""
         dofs = mfem.intArray(essential.tolist())
         A, X, B = mfem.SparseMatrix(), mfem.Vector(), mfem.Vector()
@@ -240,7 +253,6 @@ class Solver:
             matrix = _scipy(A)
             rhs = B.GetDataArray().copy()
             solution = scipy.sparse.linalg.spsolve(matrix.tocsc(), rhs)
-            residual = float(np.linalg.norm(rhs - matrix @ solution))
             X.Assign(solution)
             iterations, converged = 1, bool(np.all(np.isfinite(solution)))
             failure = "the direct solve gave non-finite values: the matrix is singular"
@@ -260,18 +272,12 @@ class Solver:
                 cg.SetPreconditioner(preconditioner)
             cg.Mult(B, X)
             iterations, converged = cg.GetNumIterations(), bool(cg.GetConverged())
-            residual = float(cg.GetFinalNorm())
+            matrix, rhs, solution = _scipy(A), B.GetDataArray().copy(), X.GetDataArray().copy()
             failure = f"the linear solver stopped without converging after {iterations} iterations"
         self.timings["linear_solve"] = self.timings.get("linear_solve", 0.0) + (
             time.perf_counter() - start
         )
-        self.convergence.append(
-            ConvergenceRecord(
-                iteration=iterations,
-                residual=residual if math.isfinite(residual) else None,
-                time=None,
-            )
-        )
+        self.record(system, max(iterations, 1), _relative(matrix, solution, rhs), matrix.shape[0])
         if not converged:
             raise CaseIssue(
                 Issue(
@@ -342,7 +348,7 @@ class Solver:
                 )
         a.Assemble()
         b.Assemble()
-        self.solve_system(a, b, T, _union(essential))
+        self.solve_system(a, b, T, _union(essential), HEAT_FIELDS[0])
         self.timings["solve"] = time.perf_counter() - start
         self.write(HEAT_FIELDS[0], T.GetDataArray().reshape(-1, 1))
 
@@ -414,7 +420,7 @@ class Solver:
                 )
         a.Assemble()
         b.Assemble()
-        self.solve_system(a, b, u, _union(essential))
+        self.solve_system(a, b, u, _union(essential), ELASTICITY_FIELDS[0])
         self.timings["solve"] = time.perf_counter() - start
 
         start = time.perf_counter()
@@ -442,13 +448,20 @@ class Solver:
         m.AddDomainIntegrator(mfem.MassIntegrator(), self.domain)
         m.Assemble()
         m.Finalize()
-        factor = scipy.sparse.linalg.factorized(_scipy(m.SpMat()).tocsc())
-        columns = []
+        mass = _scipy(m.SpMat()).tocsc()
+        factor = scipy.sparse.linalg.factorized(mass)
+        columns, residuals = [], []
         for coefficient in coefficients:
             b = mfem.LinearForm(self.scalar)
             b.AddDomainIntegrator(mfem.DomainLFIntegrator(coefficient), self.domain)
             b.Assemble()
-            columns.append(factor(b.GetDataArray().copy()))
+            rhs = b.GetDataArray().copy()
+            columns.append(factor(rhs))
+            residuals.append(_relative(mass, columns[-1], rhs))
+        # One system per field, as FEniCSx solves it: the stress's components, then von Mises.
+        n = mass.shape[0]
+        self.record(ELASTICITY_FIELDS[1], 1, _norm_of(residuals[:-1]), n * (len(columns) - 1))
+        self.record(ELASTICITY_FIELDS[2], 1, residuals[-1], n)
         projected = np.column_stack(columns)
         self.require_finite(projected, self.problem.physics, "the projected stress")
         return projected[:, :-1], projected[:, -1:]
@@ -587,9 +600,23 @@ def main(argv: list[str]) -> int:
         issues=issues,
         convergence=solver.convergence if solver else [],
         timings=solver.timings if solver else {},
-        messages=[],
+        messages=[EngineMessage(severity="info", text="ran on 1 process")] if solver else [],
+        dofs=solver.dofs if solver else {},
     )
     return status
+
+
+def _relative(matrix: Any, solution: np.ndarray, rhs: np.ndarray) -> float:
+    """Return ``‖b - A x‖ / ‖b‖``, or ``‖b - A x‖`` when ``b`` is zero (ADR 0076)."""
+    with np.errstate(all="ignore"):
+        rest = float(np.linalg.norm(rhs - matrix @ solution))
+    scale = float(np.linalg.norm(rhs))
+    return rest / scale if scale > 0 else rest
+
+
+def _norm_of(relatives: list[float]) -> float:
+    """Return the largest of several relative residuals: the worst column of a system."""
+    return max(relatives) if relatives else 0.0
 
 
 if __name__ == "__main__":

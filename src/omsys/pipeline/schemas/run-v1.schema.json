@@ -200,9 +200,14 @@
     "diagnostics": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["converged", "convergence", "messages"],
+      "required": ["converged", "convergence", "dofs", "messages"],
       "properties": {
         "converged": { "type": ["boolean", "null"] },
+        "dofs": {
+          "description": "Unknowns of each system solved, by the field it solves for, over all processes, the fixed ones included (ADR 0076).",
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
         "convergence": {
           "type": "array",
           "items": {
@@ -210,9 +215,10 @@
             "additionalProperties": false,
             "required": ["iteration", "residual"],
             "properties": {
-              "iteration": { "type": "integer", "minimum": 0 },
-              "residual": { "description": "Null when not a finite number.", "type": ["number", "null"] },
-              "time": { "type": ["number", "null"] }
+              "iteration": { "description": "Iterations of an iterative solver; 1 for a direct solve.", "type": "integer", "minimum": 0 },
+              "residual": { "description": "The true relative residual ‖b − A x‖ / ‖b‖ of the assembled system after the solve, or ‖b − A x‖ when b is zero (ADR 0076). Null when not a finite number.", "type": ["number", "null"] },
+              "time": { "type": ["number", "null"] },
+              "system": { "description": "The field the system solves for, such as `temperature`, or `stress` for a projection; null when the backend does not say.", "type": ["string", "null"] }
             }
           }
         },
