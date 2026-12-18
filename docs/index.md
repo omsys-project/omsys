@@ -6,6 +6,7 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 
 ## Read next
 
+- [omsys for AI agents](agents/index.md): how an agent discovers, writes, checks, runs and verifies a case, with two worked transcripts recorded from real sessions.
 - [Architecture overview](architecture.md): how a run works, the problem model, the code layers and the backends.
 - [Architecture decision records](adr/README.md): every design decision, with its alternatives and consequences.
 - [Command line](reference/cli.md): `omsys check`, `run`, `dry-run`, `report`, `query`, `verify`, `compare`, `schema`, `catalog`, `backends` and `errors`, and their JSON output.

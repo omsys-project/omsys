@@ -31,6 +31,10 @@ extra_javascript:
 
 nav:
   - Home: index.md
+  - For AI agents:
+      - agents/index.md
+      - 'Transcript: a checked answer': agents/transcripts/plate.md
+      - 'Transcript: refusal, choice, verification': agents/transcripts/le1.md
   - Architecture: architecture.md
   - Roadmap: roadmap.md
   - Planning: planning/milestones.md
