@@ -4,7 +4,7 @@ The question: an aluminium plate, 20 cm by 10 cm, generates 2·10⁵ W/m³. Its 
 
 Recorded on 2026-12-18 with omsys 0.0.0 (fenicsx: dolfinx 0.10.0; mfem: PyMFEM 4.10.0.3) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
 
-The agent writes its first draft from the case schema and the catalog entry of `heat_transfer`. It calls the left edge `left`; the rectangle names its edges itself.
+The agent writes its first draft. It calls the left edge `left`, but the rectangle names its edges itself.
 
 `plate.yaml`:
 
@@ -370,7 +370,7 @@ Returns:
         "solves": 1,
         "worst": {
           "iteration": 1,
-          "residual": 3.90734688000929e-15,
+          "residual": 3.909755582240995e-15,
           "time": null,
           "system": "temperature"
         }

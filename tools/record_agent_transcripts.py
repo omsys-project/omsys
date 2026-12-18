@@ -169,9 +169,8 @@ def plate(folder: Path) -> tuple[Transcript, str]:
         listed = await call("backends", {})
         engines = engines_of(listed)
         page.say(
-            "The agent writes its first draft from the case schema and the catalog entry "
-            "of `heat_transfer`. It calls the left edge `left`; the rectangle names its "
-            "edges itself."
+            "The agent writes its first draft. It calls the left edge `left`, but the "
+            "rectangle names its edges itself."
         )
         case.write_text(PLATE_DRAFT, encoding="utf-8")
         page.file("plate.yaml", PLATE_DRAFT)
