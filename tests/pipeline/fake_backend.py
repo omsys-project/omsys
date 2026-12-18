@@ -480,6 +480,13 @@ class IterativeBalancedBackend(ReactingBackend):
     RESIDUAL = 1e-10
 
 
+class IterativeUnbalancedBackend(ReactingBackend):
+    """Supplies half of what balances the heat flux; its solve leaves a residual of 1e-4."""
+
+    REACTION = -0.5
+    RESIDUAL = 1e-4
+
+
 class UnconvergedBackend(ReactingBackend):
     """Its one solve leaves a true relative residual of 1e-4."""
 

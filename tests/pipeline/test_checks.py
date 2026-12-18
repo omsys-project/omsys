@@ -124,6 +124,18 @@ def test_where_nothing_flows_the_residual_of_an_iterative_solve_is_not_judged(
     assert [i.code for i in result.issues] == ["check.not_checked"]
 
 
+def test_a_balance_off_by_more_than_the_residual_explains_fails(tmp_path: Path) -> None:
+    """A loose iterative tolerance never turns a wrong result into one not checked."""
+    text = CASE + "solver: {linear: {method: iterative, relative_tolerance: 1e-5}}\n"
+    result, record = run(tmp_path, "IterativeUnbalancedBackend", text)
+    balance = record["post_solve"][1]
+    assert record["post_solve"][0]["status"] == "passed"  # 1e-4, within 100 x 1e-5
+    assert balance["residual"] > 1e-4 * balance["scale"]  # too large to be judged by
+    assert balance["status"] == "failed"  # yet off by far more than it explains
+    assert record["status"] == "failed"
+    assert "check.balance_failed" in [i.code for i in result.issues]
+
+
 def test_where_heat_flows_the_residual_is_allowed_while_it_is_small(tmp_path: Path) -> None:
     _, record = run(tmp_path, "IterativeBalancedBackend")
     balance = record["post_solve"][1]

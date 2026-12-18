@@ -73,7 +73,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
-- Fixed: the energy balance failed a correct iterative solve with fixed temperatures only, since it did not allow the residual the solver leaves. The residual is now allowed while it is small against the terms. Where it is not, a balance that a direct solve's allowance would not pass is reported as not checked (`check.not_checked`), since it cannot be told from the residual. The checks also read the solver settings that ran rather than the case's. New benchmark `fixed_temperature_iterative` (ADR 0080).
+- Fixed: the energy balance failed a correct iterative solve with fixed temperatures only, since it did not allow the residual the solver leaves. The residual is now allowed while it is small against the terms. Where it is not, a balance that a direct solve's allowance would not pass, but that the residual may explain, is reported as not checked (`check.not_checked`), since it cannot be told from the residual; one off by more still fails. The checks also read the solver settings that ran rather than the case's. New benchmark `fixed_temperature_iterative` (ADR 0080).
 
 - Every convergence record's residual is now the true relative residual ‖b − A x‖ / ‖b‖ of the assembled system, computed by both backends after every solve. FEniCSx used to record PETSc's norm, 0 for a direct solve and the preconditioned norm for conjugate gradients; MFEM recorded an absolute or preconditioned norm (ADR 0076).
 - Two boundary conditions that fix the same quantity on the same boundary are refused with `model.conflicting_conditions`; one of them used to be dropped (ADR 0074).

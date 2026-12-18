@@ -60,9 +60,9 @@ engines, is 2.5e-16 N k max|T| (ADR 0077).
 An iterative solve stops at a residual far above round-off, which the imbalance holds
 too. Where the solve of the field records a larger true relative residual, the same
 bound with that residual in this one's place is allowed as well, but only while it is
-at most TOLERANCE of the terms: beyond that the check cannot tell a wrong result from
-the residual, and a balance that does not close as a direct solve's would is not
-checked (ADR 0080)."""
+at most TOLERANCE of the terms. Beyond that the check cannot tell a wrong result from
+the residual: a balance off by more than a direct solve's allowance but within that
+bound as well is not checked, and one off by more than both fails (ADR 0080)."""
 
 PRIMARY = {"heat_transfer": "temperature", "linear_elasticity": "displacement"}
 """The field each balance is computed from."""
@@ -607,7 +607,7 @@ def balance(
         "residual": residual,
         "allowed": allowed,
     }
-    if size > allowed and not judged:
+    if allowed < size <= allowed + residual and not judged:
         return Check(
             "balance",
             "not_checked",
