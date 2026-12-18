@@ -117,8 +117,10 @@ class Solver:
         self.problem = FenicsxProblem.from_json((directory / "problem.json").read_bytes())
         self.timings: dict[str, float] = {}
         self.convergence: list[ConvergenceRecord] = []
+        self.dofs: dict[str, int] = {}
+        ranks = "1 MPI rank" if comm.size == 1 else f"{comm.size} MPI ranks"
         self.messages: list[EngineMessage] = [
-            EngineMessage(severity="info", text=f"ran on {comm.size} MPI ranks")
+            EngineMessage(severity="info", text=f"ran on {ranks}")
         ]
 
         start = time.perf_counter()
@@ -292,21 +294,38 @@ class Solver:
             ),
         )
 
-    def check(self, problem: LinearProblem, t: float | None) -> None:
+    def record(self, problem: LinearProblem, system: str, t: float | None) -> int:
+        """Record a solve's iterations and true relative residual (ADR 0076).
+
+        PETSc's own residual norm is 0 for a direct solve and the preconditioned norm
+        for conjugate gradients, so the residual ``b - A x`` is computed here. Return
+        PETSc's converged reason.
+        """
+        ksp = problem.solver
+        a, b = problem.A, problem.b
+        r = b.duplicate()
+        a.mult(problem.x, r)
+        r.aypx(-1.0, b)  # r = b - A x
+        rhs, rest = float(b.norm()), float(r.norm())
+        residual = rest / rhs if rhs > 0 else rest
+        r.destroy()
+        self.dofs[system] = int(a.getSize()[0])
+        self.convergence.append(
+            ConvergenceRecord(
+                iteration=max(ksp.getIterationNumber(), 1),
+                residual=residual if math.isfinite(residual) else None,
+                time=t,
+                system=system,
+            )
+        )
+        return int(ksp.getConvergedReason())
+
+    def check(self, problem: LinearProblem, system: str, t: float | None) -> None:
         """Record the linear solver's outcome; stop when it did not converge to finite values.
 
         PETSc calls a direct solve converged whatever it gives, NaN included.
         """
-        ksp = problem.solver
-        reason = ksp.getConvergedReason()
-        residual = float(ksp.getResidualNorm())
-        self.convergence.append(
-            ConvergenceRecord(
-                iteration=ksp.getIterationNumber(),
-                residual=residual if math.isfinite(residual) else None,
-                time=t,
-            )
-        )
+        reason = self.record(problem, system, t)
         if reason <= 0:
             raise CaseIssue(
                 Issue(
@@ -344,7 +363,7 @@ class Solver:
             self.ambient_checks(t)
             problem = self.linear_problem(self.residual(u, v, t), uh, [bc for bc, _ in bcs])
             problem.solve()
-            self.check(problem, None)
+            self.check(problem, field, None)
             self.write(output, uh, 0.0)
             self.timings["solve"] = time.perf_counter() - start
             return
@@ -391,7 +410,7 @@ class Solver:
                 update()
             step_problem = first if (first is not None and n == 1) else problem
             step_problem.solve()
-            self.check(step_problem, float(t_new.value))
+            self.check(step_problem, field, float(t_new.value))
             u_older.x.array[:] = u_old.x.array
             u_old.x.array[:] = uh.x.array
             self.write(output, uh, float(t_new.value))
@@ -479,7 +498,7 @@ class Solver:
         if petsc_options_for(self.problem, self.comm.size).get("pc_type") == "gamg":
             problem.A.setNearNullSpace(self.rigid_body_modes())
         problem.solve()
-        self.check(problem, None)
+        self.check(problem, ELASTICITY_FIELDS[0], None)
         self.timings["solve"] = time.perf_counter() - start
 
         start = time.perf_counter()
@@ -496,8 +515,8 @@ class Solver:
             )
         deviator = sigma - ufl.tr(sigma) / 3 * ufl.Identity(3)
         von_mises = ufl.sqrt(1.5 * ufl.inner(deviator, deviator))
-        stress_h = self.project(sigma, (3, 3))
-        von_mises_h = self.project(von_mises, ())
+        stress_h = self.project(sigma, (3, 3), ELASTICITY_FIELDS[1])
+        von_mises_h = self.project(von_mises, (), ELASTICITY_FIELDS[2])
         self.timings["stress"] = time.perf_counter() - start
 
         for name, field in zip(ELASTICITY_FIELDS, (uh, stress_h, von_mises_h), strict=True):
@@ -537,7 +556,7 @@ class Solver:
         la.orthonormalize(modes)
         return PETSc.NullSpace().create(vectors=[mode.petsc_vec for mode in modes])
 
-    def project(self, expression: Any, shape: tuple[int, ...]) -> fem.Function:
+    def project(self, expression: Any, shape: tuple[int, ...], system: str) -> fem.Function:
         """Return the L2 projection of ``expression`` onto Lagrange elements of the mesh order."""
         space = fem.functionspace(self.mesh, ("Lagrange", self.degree, shape))
         p, q = ufl.TrialFunction(space), ufl.TestFunction(space)
@@ -546,7 +565,7 @@ class Solver:
         form = ufl.inner(p, q) * self.dx - ufl.inner(expression, q) * self.dx
         problem = self.linear_problem(form, projected, [], options=direct)
         problem.solve()
-        reason = problem.solver.getConvergedReason()
+        reason = self.record(problem, system, None)
         if reason <= 0:
             raise CaseIssue(
                 Issue(
@@ -620,6 +639,7 @@ def main(argv: list[str]) -> int:
             convergence=solver.convergence if solver else [],
             timings=solver.timings if solver else {},
             messages=solver.messages if solver else [],
+            dofs=solver.dofs if solver else {},
         )
     return status
 

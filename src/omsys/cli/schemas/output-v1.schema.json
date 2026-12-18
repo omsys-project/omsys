@@ -1622,6 +1622,7 @@
             "status",
             "converged",
             "records",
+            "dofs",
             "history",
             "messages"
           ],
@@ -1679,6 +1680,12 @@
                       "number",
                       "null"
                     ]
+                  },
+                  "system": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -1704,6 +1711,14 @@
                     "type": "string"
                   }
                 }
+              }
+            },
+            "dofs": {
+              "description": "As in run.json's `diagnostics.dofs`: unknowns of each system solved.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
               }
             }
           }

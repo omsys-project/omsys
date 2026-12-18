@@ -56,3 +56,24 @@ def test_multigrid_converges_quickly_on_two_ranks(tmp_path: Path) -> None:
     assert run.diagnostics is not None and run.diagnostics.converged
     iterations = run.diagnostics.convergence[-1].iteration
     assert 0 < iterations <= 15  # GAMG with the rigid-body modes takes 12
+
+
+def test_two_ranks_solve_the_same_systems_and_their_results_can_be_queried(
+    tmp_path: Path,
+) -> None:
+    """The unknowns are counted over all ranks, and a query reads the gathered result."""
+    from engines import VALID, run_on
+
+    from omsys.cli import commands
+
+    text = (VALID / "elastic_plate.yaml").read_text("utf-8")
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    one = run_on("fenicsx", tmp_path / "one", text)
+    two = run_on("fenicsx", tmp_path / "two", text + "resources: {ranks: 2}\n")
+    assert one.ok and two.ok, (one.issues, two.issues)
+    assert two.record["diagnostics"]["dofs"] == one.record["diagnostics"]["dofs"]
+    assert "ran on 2 MPI ranks" in [m["text"] for m in two.record["diagnostics"]["messages"]]
+    answer = commands.query(two.directory, "stats", field="von_mises_stress")
+    assert answer.ok, answer.issues
+    assert answer.result["nodes"] == two.record["mesh"]["nodes"]

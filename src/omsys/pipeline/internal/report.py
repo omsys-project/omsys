@@ -495,12 +495,34 @@ def _convergence(record: dict[str, Any]) -> list[Block]:
     converged = diagnostics["converged"]
     said = "not reported" if converged is None else number(converged)
     blocks.append(Paragraph(("Converged: ", Code(said), ".")))
+    dofs = diagnostics.get("dofs") or {}
+    if dofs:
+        blocks.append(
+            Table(
+                ("System", "Unknowns"),
+                tuple(((Code(name),), (number(count),)) for name, count in dofs.items()),
+            )
+        )
     history = diagnostics["convergence"]
     if not history:
         blocks.append(Paragraph(("The backend recorded no convergence history.",)))
     else:
+        blocks.append(
+            Paragraph(
+                (
+                    "Each row is one linear solve. Its residual is the relative residual "
+                    "‖b - A x‖ / ‖b‖ of the assembled system after the solve.",
+                )
+            )
+        )
         timed = any(row.get("time") is not None for row in history)
-        header = ("Iteration", "Time (s)", "Residual") if timed else ("Iteration", "Residual")
+        named = any(row.get("system") is not None for row in history)
+        header = (
+            *(("System",) if named else ()),
+            "Iteration",
+            *(("Time (s)",) if timed else ()),
+            "Residual",
+        )
         shown = history
         omitted = 0
         if len(history) > 2 * CONVERGENCE_ROWS:
@@ -510,8 +532,12 @@ def _convergence(record: dict[str, Any]) -> list[Block]:
         for n, row in enumerate(shown):
             if omitted and n == CONVERGENCE_ROWS:
                 gap = (f"{omitted} rows not shown; see run.json",)
-                rows.append((gap, ("…",), ("…",)) if timed else (gap, ("…",)))
-            cells: list[Text] = [(number(row["iteration"]),)]
+                rows.append((gap, *((("…",),) * (len(header) - 1))))
+            cells: list[Text] = []
+            if named:
+                system = row.get("system")
+                cells.append(("—",) if system is None else (Code(system),))
+            cells.append((number(row["iteration"]),))
             if timed:
                 cells.append(_or_dash(None if row.get("time") is None else number(row["time"])))
             cells.append((_residual(row["residual"]),))
