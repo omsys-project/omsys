@@ -25,6 +25,9 @@ returns this list.
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
 | `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
+| `check.balance_failed` | error | What flows into the body does not add up: the result does not satisfy its equations. | Report it with the run directory: the backend's result is wrong. Check the convergence of the run and the loads and conditions of the case. |
+| `check.not_checked` | warning | A check after the solve could not be made; the reason says why. | Nothing is wrong with the result for this; install the verify extra if the results could not be read. |
+| `check.not_converged` | error | A linear solve did not converge, or its true residual is too large to trust. | Use the direct solver, a stronger preconditioner, a tighter tolerance or more iterations; check that the case fixes the body so the system is not singular. |
 | `cli.backend_required` | error | More than one backend is installed and none was named. | Pass --backend with a name `omsys backends` lists. |
 | `cli.backend_unavailable` | warning | A backend or the mesher is installed but its environment could not be started; an error when the command needed it. | Install its environment, for example `pixi install -e <name>`. |
 | `cli.file_not_found` | error | The case or benchmark file does not exist or cannot be read. | Give the path of a case or benchmark file. |
@@ -86,7 +89,7 @@ returns this list.
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
-| `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, integral or convergence, with the arguments each takes. |
+| `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, integral, convergence or checks, with the arguments each takes. |
 | `query.no_results` | error | The run has no results to query, or no diagnostics, since it did not get that far. | Query a run that succeeded; a failed run still has its convergence history. |
 | `query.no_step_at_time` | error | The result file has no step at the time given. | Give one of the times listed, in seconds, or leave the time out for the last step. |
 | `query.point_outside_mesh` | error | The point is not inside the mesh. | Give a point inside the geometry, in metres. |

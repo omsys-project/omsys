@@ -37,8 +37,9 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `backend` | backend, adapter and engine versions, methods, the settings it applied (defaults it chose included) and the native case files |
 | `environments` | for each environment: Python version, platform, number of packages and the SHA-256 of its package list in `environments/` |
 | `results` | result files, each field with its physics, location, dimension and unit |
-| `diagnostics` | whether the solver converged; the unknowns of each system solved (`dofs`); one record per linear solve with its system, iterations and true relative residual ‖b − A x‖ / ‖b‖ ([ADR 0076](../adr/0076-diagnostics-measured-alike.md)); and engine messages |
-| `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results` |
+| `diagnostics` | whether the solver converged; the unknowns of each system solved (`dofs`); one record per linear solve with its system, iterations and true relative residual ‖b − A x‖ / ‖b‖ ([ADR 0076](../adr/0076-diagnostics-measured-alike.md)); what each fixed boundary condition supplies to the body (`reactions`); and engine messages |
+| `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results`, `post_solve` |
+| `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the energy or force balance of each physics block with every term ([ADR 0077](../adr/0077-checks-after-the-solve.md)); null when the run did not get that far |
 | `issues` | everything found, with [error codes](errors.md) |
 | `steps` | each step, the environment it ran in, its exit status and its log |
 | `volatile` | start and end times, timings, and result-file sizes and digests |

@@ -461,9 +461,17 @@ def run(
         "directory": str(done.directory),
         "record": "run.json",
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
+        "checks": _checks(done.record.get("post_solve")),
     }
     outcome.issues = list(done.issues)
     return outcome
+
+
+def _checks(made: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """Return the verdicts of the checks after the solve, without their figures (ADR 0077)."""
+    if made is None:
+        return None
+    return [{"check": c["check"], "physics": c["physics"], "status": c["status"]} for c in made]
 
 
 def report(directory: Path) -> Outcome:

@@ -29,6 +29,7 @@ QUERIES = [
     {"kind": "integral", "field": "temperature", "region": "domain"},
     {"kind": "probe", "field": "temperature", "point": [0.5, 0.5]},
     {"kind": "convergence"},
+    {"kind": "checks"},
 ]
 """Queries of the finest level's results (milestone task M3-1)."""
 

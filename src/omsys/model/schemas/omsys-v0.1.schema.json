@@ -458,6 +458,12 @@
             "definiteness": "positive_definite",
             "type": "parabolic"
           }
+        },
+        "balance": {
+          "name": "energy",
+          "statement": "The heat stored per unit time equals the heat from sources plus the heat flowing in through the boundaries: Σ (source, heat flux, convection, fixed temperatures) − storage = 0.",
+          "unit": "W",
+          "terms": ["source", "heat_flux", "convection", "fixed", "storage"]
         }
       }
     },
@@ -657,6 +663,12 @@
             "type": "elliptic",
             "notes": "Positive semi-definite and singular when the displacement conditions leave a rigid-body motion free."
           }
+        },
+        "balance": {
+          "name": "force",
+          "statement": "The forces on the body add up to zero, component by component: Σ (body force, traction, pressure, supports) = 0.",
+          "unit": "N",
+          "terms": ["body_force", "traction", "pressure", "support"]
         }
       }
     },

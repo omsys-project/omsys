@@ -667,7 +667,8 @@
         "status",
         "directory",
         "record",
-        "report"
+        "report",
+        "checks"
       ],
       "properties": {
         "status": {
@@ -704,6 +705,48 @@
                 },
                 "html": {
                   "const": "report.html"
+                }
+              }
+            }
+          ]
+        },
+        "checks": {
+          "description": "The verdict of each check after the solve, as in run.json's `post_solve`, which has the reasons and figures (ADR 0077). Null when the run did not get that far.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "check",
+                  "physics",
+                  "status"
+                ],
+                "properties": {
+                  "check": {
+                    "enum": [
+                      "convergence",
+                      "balance"
+                    ]
+                  },
+                  "physics": {
+                    "description": "The physics block a balance is of; null for convergence.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed",
+                      "not_checked"
+                    ]
+                  }
                 }
               }
             }
@@ -1719,6 +1762,76 @@
               "additionalProperties": {
                 "type": "integer",
                 "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "status",
+            "passed",
+            "checks"
+          ],
+          "properties": {
+            "query": {
+              "const": "checks"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "status": {
+              "description": "The run's status, from run.json.",
+              "enum": [
+                "invalid",
+                "refused",
+                "failed",
+                "succeeded"
+              ]
+            },
+            "passed": {
+              "description": "Whether every check passed.",
+              "type": "boolean"
+            },
+            "checks": {
+              "description": "As in run.json's `post_solve`: each check with its status, reason and figures.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "check",
+                  "physics",
+                  "status",
+                  "reason"
+                ],
+                "properties": {
+                  "check": {
+                    "enum": [
+                      "convergence",
+                      "balance"
+                    ]
+                  },
+                  "physics": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed",
+                      "not_checked"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }

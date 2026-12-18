@@ -75,7 +75,9 @@ def test_report_covers_the_run(succeeded: dict[str, Any]) -> None:
     )
     assert "| `/physics/body/source` | `1e3*x` in W/m^3 | expression |" in markdown
     assert "| `chosen_by` | `default` |" in markdown
-    assert "No post-solve checks" in markdown
+    # The fake backend reports no solves, so its checks after the solve are not made.
+    assert "### After the solve" in markdown
+    assert "| convergence | — | not checked | the backend reported no linear solves |" in markdown
 
 
 def test_same_record_gives_the_same_bytes(succeeded: dict[str, Any]) -> None:
@@ -152,7 +154,13 @@ def test_nulls_and_long_histories(succeeded: dict[str, Any]) -> None:
     record = copy.deepcopy(succeeded)
     history = [{"iteration": n, "residual": 0.5**n, "time": None} for n in range(250)]
     history[3]["residual"] = None
-    record["diagnostics"] = {"converged": None, "convergence": history, "dofs": {}, "messages": []}
+    record["diagnostics"] = {
+        "converged": None,
+        "convergence": history,
+        "dofs": {},
+        "reactions": [],
+        "messages": [],
+    }
     record["steps"][0]["exit_code"] = None
     record["case"]["schema"] = None
     record["case"]["hash"] = None
@@ -202,7 +210,7 @@ def test_report_failure_keeps_the_record(tmp_path: Path, monkeypatch: pytest.Mon
     record = json.loads((result.directory / "run.json").read_text("utf-8"))
     valid(record)
     assert record["status"] == "succeeded"
-    (issue,) = record["issues"]
+    (issue,) = [i for i in record["issues"] if not i["code"].startswith("check.")]
     assert issue["code"] == "run.report_failed"
     assert issue["severity"] == "warning"
     assert str(tmp_path) not in issue["message"]
@@ -238,7 +246,10 @@ def test_checks_are_those_the_record_holds(tmp_path: Path) -> None:
             run(tmp_path, "UnknownFieldBackend", name="u"),
             ["case", "before_run", "mesh", "results"],
         ),
-        "succeeded": (run(tmp_path, name="s"), ["case", "before_run", "mesh", "results"]),
+        "succeeded": (
+            run(tmp_path, name="s"),
+            ["case", "before_run", "mesh", "results", "post_solve"],
+        ),
     }
     for result, checks in expected.values():
         assert result.record["checks"] == checks
@@ -259,6 +270,8 @@ def test_half_written_report_is_removed(tmp_path: Path, monkeypatch: pytest.Monk
     result = run(tmp_path)
     record = valid(json.loads((result.directory / "run.json").read_text("utf-8")))
     assert record["status"] == "succeeded"
-    assert [i["code"] for i in record["issues"]] == ["run.report_failed"]
+    assert [i["code"] for i in record["issues"] if not i["code"].startswith("check.")] == [
+        "run.report_failed"
+    ]
     names = {p.name for p in result.directory.iterdir()}
     assert not names & {"report.md", "report.html", "report.md.tmp", "report.html.tmp"}

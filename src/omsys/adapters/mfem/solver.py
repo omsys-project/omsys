@@ -48,7 +48,7 @@ from omsys.adapters.native.problem import (
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
 from omsys.model.expressions import evaluate
-from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage
+from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
 
 VTK_LAGRANGE = {mfem.Geometry.TRIANGLE: 69, mfem.Geometry.TETRAHEDRON: 71}
 GEOMETRY_NAMES = {
@@ -195,6 +195,7 @@ class Solver:
         self.convergence: list[ConvergenceRecord] = []
         self.timings: dict[str, float] = {}
         self.dofs: dict[str, int] = {}
+        self.reactions: list[Reaction] = []
         self.stresses: dict[tuple[int, float, float, float], np.ndarray] = {}
         self.keep: list[Any] = []  # MFEM holds pointers to these: keep them alive
         self.domain = self.marker(self.mesh.attributes.Max(), [self.problem.domain_tag])
@@ -242,8 +243,24 @@ class Solver:
             )
         )
 
-    def solve_system(self, a: Any, b: Any, x: Any, essential: np.ndarray, system: str) -> None:
-        """Solve a(x, v) = b(v) with x fixed at the ``essential`` dofs; write into ``x``."""
+    def solve_system(
+        self,
+        a: Any,
+        b: Any,
+        x: Any,
+        fixed: list[tuple[str, int | None, np.ndarray]],
+        system: str,
+        width: int = 1,
+    ) -> None:
+        """Solve a(x, v) = b(v) with x fixed at the dofs of ``fixed``; write into ``x``.
+
+        ``fixed`` holds each condition's pointer, axis and dofs. ``width`` is the number
+        of components of the field, for the reactions.
+        """
+        essential = _union([dofs for _, _, dofs in fixed])
+        a.Finalize(0)  # keep zeros: elimination needs a structurally symmetric matrix
+        whole = _scipy(a.SpMat())  # before the fixed values are eliminated
+        load = b.GetDataArray().copy()
         dofs = mfem.intArray(essential.tolist())
         A, X, B = mfem.SparseMatrix(), mfem.Vector(), mfem.Vector()
         a.FormLinearSystem(dofs, x, b, A, X, B)
@@ -289,6 +306,30 @@ class Solver:
             )
         a.RecoverFEMSolution(X, b, x)
         self.require_finite(x.GetDataArray(), self.problem.physics, "the solution")
+        self.react(system, whole @ x.GetDataArray() - load, fixed, width)
+
+    def react(
+        self,
+        system: str,
+        residual: np.ndarray,
+        fixed: list[tuple[str, int | None, np.ndarray]],
+        width: int,
+    ) -> None:
+        """Record what each fixed condition supplies: the residual at its dofs (ADR 0077).
+
+        Each dof counts once, for the first condition that fixes it.
+        """
+        taken = np.zeros(residual.shape[0], dtype=bool)
+        totals: dict[str, list[float]] = {}
+        for pointer, axis, dofs in fixed:
+            mine = dofs[~taken[dofs]]
+            taken[mine] = True
+            values = totals.setdefault(pointer, [0.0] * width)
+            values[axis or 0] += float(np.sum(residual[mine]))
+        self.reactions += [
+            Reaction(condition=pointer, system=system, time=None, values=values)
+            for pointer, values in totals.items()
+        ]
 
     def require_finite(self, values: np.ndarray, pointer: str, what: str) -> None:
         """Stop when ``values`` holds a NaN or infinite number."""
@@ -320,13 +361,13 @@ class Solver:
         T = mfem.GridFunction(self.scalar)
         T.Assign(0.0)
         values = T.GetDataArray()
-        essential: list[np.ndarray] = []
+        fixed: list[tuple[str, int | None, np.ndarray]] = []
         for condition in p.conditions:
             if condition.type == "temperature":
                 assert condition.value is not None
                 dofs = self.essential(self.scalar, condition.tag)
                 values[dofs] = self.temperature(condition.value, dofs, f"{condition.pointer}/value")
-                essential.append(dofs)
+                fixed.append((condition.pointer, None, dofs))
             elif condition.type == "heat_flux":
                 assert condition.value is not None
                 b.AddBoundaryIntegrator(
@@ -348,7 +389,7 @@ class Solver:
                 )
         a.Assemble()
         b.Assemble()
-        self.solve_system(a, b, T, _union(essential), HEAT_FIELDS[0])
+        self.solve_system(a, b, T, fixed, HEAT_FIELDS[0])
         self.timings["solve"] = time.perf_counter() - start
         self.write(HEAT_FIELDS[0], T.GetDataArray().reshape(-1, 1))
 
@@ -396,7 +437,7 @@ class Solver:
         u.Assign(0.0)
         values = u.GetDataArray()
         nodes = self.scalar.GetNDofs()
-        essential: list[np.ndarray] = []
+        fixed: list[tuple[str, int | None, np.ndarray]] = []
         for condition in elasticity.conditions:
             if condition.type == "displacement":
                 for axis, value in condition.components.items():
@@ -405,7 +446,7 @@ class Solver:
                     values[dofs] = self.at_nodes(
                         value, dofs - component * nodes, f"{condition.pointer}/{axis}"
                     )
-                    essential.append(dofs)
+                    fixed.append((condition.pointer, component, dofs))
             elif condition.type == "traction":
                 b.AddBoundaryIntegrator(
                     mfem.VectorBoundaryLFIntegrator(self.vector_coefficient(condition.components)),
@@ -420,7 +461,7 @@ class Solver:
                 )
         a.Assemble()
         b.Assemble()
-        self.solve_system(a, b, u, _union(essential), ELASTICITY_FIELDS[0])
+        self.solve_system(a, b, u, fixed, ELASTICITY_FIELDS[0], width=self.dimension)
         self.timings["solve"] = time.perf_counter() - start
 
         start = time.perf_counter()
@@ -602,6 +643,7 @@ def main(argv: list[str]) -> int:
         timings=solver.timings if solver else {},
         messages=[EngineMessage(severity="info", text="ran on 1 process")] if solver else [],
         dofs=solver.dofs if solver else {},
+        reactions=solver.reactions if solver else [],
     )
     return status
 

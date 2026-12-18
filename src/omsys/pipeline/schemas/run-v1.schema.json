@@ -5,7 +5,7 @@
   "description": "The record omsys writes as run.json in every run directory (ADR 0014, ADR 0058). Paths are relative to the run directory. Everything outside `volatile` is the same for the same case file and environments (ADR 0044).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "environments", "results", "diagnostics", "checks", "issues", "steps", "volatile"],
+  "required": ["record", "omsys", "status", "case", "analysis", "formulation", "character", "mesh", "backend", "environments", "results", "diagnostics", "checks", "post_solve", "issues", "steps", "volatile"],
   "properties": {
     "record": { "const": "omsys-run/v1" },
     "omsys": { "description": "omsys version.", "type": "string" },
@@ -31,10 +31,14 @@
     "results": { "type": "array", "items": { "$ref": "#/$defs/result_file" } },
     "diagnostics": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/diagnostics" }] },
     "checks": {
-      "description": "The checks omsys made, in the order made: case (validation), before_run (limits, the backend's capabilities and its own checks), mesh (the mesh against the backend's capabilities), results (result files exist and use catalog field names). Anything they found is in `issues` (ADR 0059).",
+      "description": "The checks omsys made, in the order made: case (validation), before_run (limits, the backend's capabilities and its own checks), mesh (the mesh against the backend's capabilities), results (result files exist and use catalog field names), post_solve (convergence and balance of the solution, ADR 0077). Anything they found is in `issues` (ADR 0059).",
       "type": "array",
-      "items": { "enum": ["case", "before_run", "mesh", "results"] },
+      "items": { "enum": ["case", "before_run", "mesh", "results", "post_solve"] },
       "uniqueItems": true
+    },
+    "post_solve": {
+      "description": "The checks of the solution once its results were kept: convergence first, then the balance of each physics block (ADR 0077). Null when the run did not get that far.",
+      "oneOf": [{ "type": "null" }, { "type": "array", "items": { "$ref": "#/$defs/post_solve_check" } }]
     },
     "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
     "steps": { "description": "Every step run, grouped by role (backend, then mesher), each group in the order run.", "type": "array", "items": { "$ref": "#/$defs/step" } },
@@ -200,7 +204,7 @@
     "diagnostics": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["converged", "convergence", "dofs", "messages"],
+      "required": ["converged", "convergence", "dofs", "reactions", "messages"],
       "properties": {
         "converged": { "type": ["boolean", "null"] },
         "dofs": {
@@ -222,6 +226,21 @@
             }
           }
         },
+        "reactions": {
+          "description": "What each fixed boundary condition supplies to the body at the last solve of its system: the residual of the system at the unknowns it fixes, one value per component, in SI (W or N; per metre of thickness in 2D) (ADR 0077).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["condition", "system", "time", "values"],
+            "properties": {
+              "condition": { "description": "JSON pointer to the condition in the case.", "type": "string" },
+              "system": { "type": "string" },
+              "time": { "type": ["number", "null"] },
+              "values": { "type": "array", "items": { "type": "number" } }
+            }
+          }
+        },
         "messages": {
           "type": "array",
           "items": {
@@ -231,6 +250,43 @@
             "properties": { "severity": { "enum": ["info", "warning", "error"] }, "text": { "type": "string" } }
           }
         }
+      }
+    },
+    "post_solve_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "physics", "status", "reason"],
+      "properties": {
+        "check": { "enum": ["convergence", "balance"] },
+        "physics": { "description": "The physics block a balance is of; null for convergence.", "type": ["string", "null"] },
+        "status": { "enum": ["passed", "failed", "not_checked"] },
+        "reason": { "type": "string" },
+        "bound": { "description": "Convergence: the largest true relative residual that passes.", "type": "number" },
+        "solves": { "type": "integer", "minimum": 0 },
+        "worst": { "description": "Convergence: the solve with the largest residual, as in `diagnostics.convergence`.", "type": ["object", "null"] },
+        "quantity": { "description": "Balance: what is conserved, from the catalog, such as energy or force.", "type": "string" },
+        "unit": { "description": "Balance: the SI unit of the terms; per metre of thickness in 2D.", "type": "string" },
+        "tolerance": { "description": "Balance: the largest relative imbalance that passes.", "type": "number" },
+        "time": { "type": ["number", "null"] },
+        "terms": {
+          "description": "Balance: what each load, condition and the storage adds to the body, one value per component.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["term", "condition", "values", "quadrature"],
+            "properties": {
+              "term": { "type": "string" },
+              "condition": { "description": "JSON pointer to the load or condition in the case.", "type": ["string", "null"] },
+              "values": { "type": "array", "items": { "type": "number" } },
+              "quadrature": { "description": "For a load given by an expression, 10 times the size of the difference between its integral with omsys's rule, of degree 7, and with a rule of degree 3: an allowance for the rule an engine integrates it with. 0 for every other term.", "type": "number", "minimum": 0 }
+            }
+          }
+        },
+        "imbalance": { "description": "Balance: the sum of the terms.", "type": "array", "items": { "type": "number" } },
+        "scale": { "description": "Balance: the sum of the sizes of the terms, or the round-off scale of the body when that is larger (ADR 0077).", "type": "number" },
+        "relative": { "description": "Balance: the size of the imbalance over `scale`.", "type": "number" },
+        "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term.", "type": "number" }
       }
     },
     "issue": {

@@ -65,6 +65,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Benchmarks `selected_regions`, conditions on regions named by selectors, and `submicron_square`, a shape smaller than a micrometre.
 - `omsys query` and the MCP tool `query`: a run's fields and regions, statistics per field and region, a probe at a point, integrals over a region or boundary, and the convergence history, from the run's result files and mesh. Curved quadratic cells are integrated over their own shape; anything a query cannot read exactly is refused with `query.unsupported_result` (ADR 0075).
 - Diagnostics gain the number of unknowns of each system solved (`dofs`), and each convergence record names its `system`; MFEM records its stress projections and says how many processes ran, as FEniCSx does (ADR 0076).
+- Checks after the solve: every linear solve converged with a true relative residual of at most 1e-6, and energy (heat transfer) or force (linear elasticity) balances to 1e-4 of its terms, plus an allowance for loads given by expressions, which each engine integrates with a rule of its own. omsys integrates the loads on the run's mesh and adds what each fixed condition supplies, which both backends now report as `reactions`. The verdicts are in `run.json` (`post_solve`), the report, the result of `omsys run` and `omsys query DIR checks`; a failed check fails the run with `check.not_converged` or `check.balance_failed`. Catalog entries state their balance (ADR 0077).
 
 ### Changed
 

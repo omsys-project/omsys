@@ -80,3 +80,9 @@ physics:
 | Run | Type | Linearity | Symmetric | Definiteness | Notes |
 |---|---|---|---|---|---|
 | steady | elliptic | linear | yes | positive definite | Positive semi-definite and singular when the displacement conditions leave a rigid-body motion free. |
+
+## Balance
+
+Checked after every run (force balance, in `N`; per metre of thickness in 2D): The forces on the body add up to zero, component by component: Σ (body force, traction, pressure, supports) = 0.
+
+Terms: `body_force`, `traction`, `pressure`, `support`.

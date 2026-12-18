@@ -28,7 +28,7 @@ from typing import Any
 
 import numpy as np
 import ufl
-from dolfinx import fem, io
+from dolfinx import fem, io, la
 from dolfinx.fem.petsc import LinearProblem
 from dolfinx.io import vtkhdf
 from mpi4py import MPI
@@ -58,7 +58,7 @@ from omsys.model.expressions import (
     NumberNode,
     VariableNode,
 )
-from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage
+from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
 
 _UFL_FUNCTIONS: dict[str, Callable[[Any], Any]] = {
     "sin": ufl.sin,
@@ -118,6 +118,11 @@ class Solver:
         self.timings: dict[str, float] = {}
         self.convergence: list[ConvergenceRecord] = []
         self.dofs: dict[str, int] = {}
+        self.reactions: dict[tuple[str, str], Reaction] = {}
+        self.fixed: dict[int, tuple[fem.DirichletBC, str, int | None]] = {}
+        """Each Dirichlet condition's case pointer and fixed axis, by ``id``."""
+        self.systems: dict[int, tuple[Any, Any, list[fem.DirichletBC]]] = {}
+        """Each linear problem's forms and conditions, by ``id``."""
         ranks = "1 MPI rank" if comm.size == 1 else f"{comm.size} MPI ranks"
         self.messages: list[EngineMessage] = [
             EngineMessage(severity="info", text=f"ran on {ranks}")
@@ -240,7 +245,9 @@ class Solver:
 
             update = functools.partial(self.interpolate, condition.value, t, pointer, target, dofs)
             update()
-            conditions.append((fem.dirichletbc(target, dofs), update))
+            bc = fem.dirichletbc(target, dofs)
+            self.fixed[id(bc)] = (bc, condition.pointer, None)
+            conditions.append((bc, update))
         return conditions
 
     def ambient_checks(self, t: fem.Constant) -> list[Callable[[], None]]:
@@ -283,7 +290,7 @@ class Solver:
             zero = fem.Constant(self.mesh, np.zeros(space.value_shape, dtype=np.float64))
             v = ufl.TestFunction(space)
             L = (ufl.inner(zero, v) if space.value_shape else zero * v) * ufl.dx(domain=self.mesh)
-        return LinearProblem(
+        problem = LinearProblem(
             a,
             L,
             bcs=bcs,
@@ -293,6 +300,44 @@ class Solver:
                 petsc_options_for(self.problem, self.comm.size) if options is None else options
             ),
         )
+        self.systems[id(problem)] = (a, L, list(bcs))
+        return problem
+
+    def react(self, problem: LinearProblem, system: str, t: float | None) -> None:
+        """Record what each Dirichlet condition supplies: the residual at its dofs (ADR 0077).
+
+        The residual ``a(u, φ) - L(φ)`` is assembled without the conditions, so at a
+        fixed dof it is what the condition supplies; elsewhere it is about 0. Each owned
+        dof counts once, for the first condition that fixes it, and ranks add up.
+        """
+        a, L, bcs = self.systems[id(problem)]
+        if not bcs:
+            return
+        u = problem.u
+        residual = la.vector(
+            u.function_space.dofmap.index_map, u.function_space.dofmap.index_map_bs
+        )
+        fem.assemble_vector(residual.array, fem.form(ufl.action(a, u) - L))
+        residual.scatter_reverse(la.InsertMode.add)
+        space = u.function_space
+        width = space.dofmap.index_map_bs
+        owned = space.dofmap.index_map.size_local * width
+        taken = np.zeros(owned, dtype=bool)
+        totals: dict[str, list[float]] = {}
+        for bc in bcs:
+            _, pointer, axis = self.fixed[id(bc)]
+            dofs, ghosts = bc.dof_indices()
+            mine = dofs[:ghosts]
+            mine = mine[mine < owned]
+            mine = mine[~taken[mine]]
+            taken[mine] = True
+            values = totals.setdefault(pointer, [0.0] * width)
+            values[axis or 0] += float(np.sum(residual.array[mine]))
+        for pointer, values in totals.items():
+            summed = [float(self.comm.allreduce(v, op=MPI.SUM)) for v in values]
+            self.reactions[(system, pointer)] = Reaction(
+                condition=pointer, system=system, time=t, values=summed
+            )
 
     def record(self, problem: LinearProblem, system: str, t: float | None) -> int:
         """Record a solve's iterations and true relative residual (ADR 0076).
@@ -320,10 +365,13 @@ class Solver:
         )
         return int(ksp.getConvergedReason())
 
-    def check(self, problem: LinearProblem, system: str, t: float | None) -> None:
+    def check(
+        self, problem: LinearProblem, system: str, t: float | None, last: bool = True
+    ) -> None:
         """Record the linear solver's outcome; stop when it did not converge to finite values.
 
-        PETSc calls a direct solve converged whatever it gives, NaN included.
+        PETSc calls a direct solve converged whatever it gives, NaN included. The
+        reactions are recorded for the ``last`` solve of a system.
         """
         reason = self.record(problem, system, t)
         if reason <= 0:
@@ -338,6 +386,8 @@ class Solver:
             )
         at = f" at t = {t:g} s" if t is not None else ""
         self.require_finite(problem.u.x.array, self.problem.physics, f"the solution{at}")
+        if last:
+            self.react(problem, system, t)
 
     def solve(self) -> list[str]:
         """Solve, writing the result files; return the fields written."""
@@ -410,7 +460,7 @@ class Solver:
                 update()
             step_problem = first if (first is not None and n == 1) else problem
             step_problem.solve()
-            self.check(step_problem, field, float(t_new.value))
+            self.check(step_problem, field, float(t_new.value), last=n == steps)
             u_older.x.array[:] = u_old.x.array
             u_old.x.array[:] = uh.x.array
             self.write(output, uh, float(t_new.value))
@@ -444,6 +494,7 @@ class Solver:
                 if isinstance(expression, float):  # a constant, or one that folds to one
                     dofs = fem.locate_dofs_topological(sub, tdim - 1, facets)
                     found.append(fem.dirichletbc(np.float64(expression), dofs, sub))
+                    self.fixed[id(found[-1])] = (found[-1], condition.pointer, "xyz".index(axis))
                     continue
                 collapsed, _ = sub.collapse()
                 target = fem.Function(collapsed)
@@ -454,6 +505,7 @@ class Solver:
                 )
                 dofs = fem.locate_dofs_topological((sub, collapsed), tdim - 1, facets)
                 found.append(fem.dirichletbc(target, dofs, sub))
+                self.fixed[id(found[-1])] = (found[-1], condition.pointer, "xyz".index(axis))
         return found
 
     def solve_elasticity(self) -> None:
@@ -640,6 +692,7 @@ def main(argv: list[str]) -> int:
             timings=solver.timings if solver else {},
             messages=solver.messages if solver else [],
             dofs=solver.dofs if solver else {},
+            reactions=list(solver.reactions.values()) if solver else [],
         )
     return status
 

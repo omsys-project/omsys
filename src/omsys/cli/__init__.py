@@ -122,6 +122,9 @@ def _text_check(result: dict[str, Any]) -> None:
 
 def _text_run(result: dict[str, Any]) -> None:
     print(f"{result['status']}: {result['directory']}")
+    for c in result["checks"] or []:
+        of = "" if c["physics"] is None else f" of {c['physics']}"
+        print(f"{c['check']}{of}: {c['status'].replace('_', ' ')}")
     if result["report"] is not None:
         print(f"report: {Path(result['directory']) / result['report']['markdown']}")
 
@@ -189,6 +192,12 @@ def _text_query(result: dict[str, Any]) -> None:
             print(f"  {f['field']} ({f['rank']}, {f['unit']}) {steps}".rstrip())
         for r in result["regions"]:
             print(f"  region {r['name']} ({r['kind']})")
+        return
+    if kind == "checks":
+        print(f"{result['status']}: " + ("all passed" if result["passed"] else "not all passed"))
+        for c in result["checks"]:
+            of = "" if c["physics"] is None else f" of {c['physics']}"
+            print(f"  {c['check']}{of}: {c['status'].replace('_', ' ')}: {c['reason']}")
         return
     if kind == "convergence":
         verdict = {True: "converged", False: "did not converge", None: "not reported"}
@@ -315,10 +324,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("directory", help="the run directory")
     p = command(
         "query",
-        "query a run's results: contents, stats, probe, integral or convergence",
+        "query a run's results: contents, stats, probe, integral, convergence or checks",
     )
     p.add_argument("directory", help="the run directory")
-    p.add_argument("kind", help="contents, stats, probe, integral or convergence")
+    p.add_argument("kind", help="contents, stats, probe, integral, convergence or checks")
     p.add_argument("field", nargs="?", help="a result field, for stats, probe and integral")
     p.add_argument("--region", help="a region or boundary of the mesh (default: the whole mesh)")
     p.add_argument(

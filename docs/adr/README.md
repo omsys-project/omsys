@@ -83,3 +83,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0074](0074-no-condition-is-dropped.md) | No boundary condition is dropped, and no result is not a number | Accepted |
 | [0075](0075-querying-results.md) | Querying a run's results: `omsys query` | Accepted |
 | [0076](0076-diagnostics-measured-alike.md) | Diagnostics measured the same way by every backend | Accepted |
+| [0077](0077-checks-after-the-solve.md) | Checks after the solve: convergence and balance | Accepted |

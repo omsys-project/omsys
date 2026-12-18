@@ -13,7 +13,7 @@ from omsys.cli import commands, components
 from omsys.cli.commands import output_schema
 from omsys.cli.mcp import TOOL_NAMES, build_server
 from omsys.pipeline.internal.run import Component
-from test_cli import CASE, FAKES, write_rule_benchmarks
+from test_cli import BALANCED, CASE, FAKES, write_rule_benchmarks
 
 
 @pytest.fixture
@@ -130,6 +130,31 @@ def test_a_refusal_names_the_backends_that_can_run_the_case(
             ("backend.cannot_run", ["parallel"]),
         ]
     assert documents[1]["result"]["status"] == "refused"
+
+
+def test_a_failed_check_is_a_document_with_its_code(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed = {"fake": Component("fake_backend:UnbalancedBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
+    (fakes / "case.yaml").write_text(BALANCED, encoding="utf-8")
+    run = str(fakes / "run")
+    _, (ran, checked) = session(
+        [
+            ("run", {"case": str(fakes / "case.yaml"), "output": run}),
+            ("query", {"run": run, "kind": "checks"}),
+        ]
+    )
+    for document in (ran, checked):
+        Draft202012Validator(output_schema()).validate(document)
+    assert ran["ok"] is False
+    assert [(i["code"], i["pointer"]) for i in ran["issues"]] == [
+        ("check.balance_failed", "/physics/body")
+    ]
+    assert [c["status"] for c in ran["result"]["checks"]] == ["passed", "failed"]
+    assert checked["ok"] is True and checked["result"]["passed"] is False
+    assert checked["result"]["checks"][1]["reason"].startswith("the energy balance is off by")
 
 
 def test_check_reports_elasticity_codes() -> None:
@@ -262,6 +287,7 @@ def test_query_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyP
         ("query", {"run": run, "kind": "probe", "field": "temperature", "point": [0.5, 0.5]}),
         ("query", {"run": run, "kind": "integral", "field": "temperature", "region": "xmax"}),
         ("query", {"run": run, "kind": "convergence"}),
+        ("query", {"run": run, "kind": "checks"}),
         ("query", {"run": run, "kind": "stats", "field": "temperature", "region": "x"}),
     ]
     _, documents = session(calls)
@@ -278,7 +304,9 @@ def test_query_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyP
         assert document["result"] == expected.result
         assert [i["code"] for i in document["issues"]] == [i.code for i in expected.issues]
     assert documents[3]["result"]["values"][0]["value"] == pytest.approx(1.5)
-    assert [i["code"] for i in documents[6]["issues"]] == ["query.unknown_region"]
+    assert [c["status"] for c in documents[6]["result"]["checks"]] == ["not_checked"] * 2
+    assert [c["check"] for c in documents[0]["result"]["checks"]] == ["convergence", "balance"]
+    assert [i["code"] for i in documents[7]["issues"]] == ["query.unknown_region"]
     tools, _ = session([])
     query = next(t for t in tools if t.name == "query")
     assert query.annotations.read_only_hint is True
