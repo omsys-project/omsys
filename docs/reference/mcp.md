@@ -44,7 +44,7 @@ Every argument is described in the tool's input schema. The schema lists the val
 
 ## The agent loop
 
-The server's instructions, which a client receives when it connects, give an agent this loop:
+The server's instructions, which a client receives when it connects, give an agent this loop, which [omsys for AI agents](../agents/index.md) explains with worked transcripts:
 
 1. Read `schema` and `catalog` before writing a case.
 2. `check` the case, and fix each issue at its JSON pointer, using its alternatives.

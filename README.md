@@ -39,6 +39,7 @@ pixi run check
 - [Architecture overview](docs/architecture.md)
 - [Architecture decision records](docs/adr/)
 - [Command line](docs/reference/cli.md) and [MCP server](docs/reference/mcp.md)
+- [omsys for AI agents](docs/agents/index.md), with worked transcripts
 - [Physics catalog](docs/reference/catalog/index.md) and [error codes](docs/reference/errors.md), generated from their sources
 - [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md): development setup, branches, pull requests, DCO sign-off
