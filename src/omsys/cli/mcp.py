@@ -210,7 +210,9 @@ def build_server() -> MCPServer:
             "`stats` (per component, the minimum and maximum at the nodes with where they "
             "are, and the mean), `probe` (the field interpolated at `point`, in metres), "
             "`integral` (of each component, over a region, a boundary or the whole mesh) "
-            "or `convergence` (the solver's history and messages, also for a failed run). "
+            "`convergence` (the solver's history and messages, also for a failed run) or "
+            "`checks` (the checks after the solve: convergence, and the energy or force "
+            "balance, each passed, failed or not checked, with its terms). "
             "`field` names a result field; `region` a region or boundary of the mesh "
             "(default: the whole mesh); `time` a step's time in seconds (default: the last)."
         ),

@@ -121,3 +121,6 @@ def assert_answered(query: dict[str, Any], document: dict[str, Any]) -> None:
         assert result["region"] == query["region"] and result["measure"] > 0
     if query["kind"] == "convergence":
         assert result["converged"] is True and result["records"] >= 1
+    if query["kind"] == "checks":  # a verdict: convergence and balance both passed
+        assert result["passed"] is True
+        assert [c["check"] for c in result["checks"]] == ["convergence", "balance"]

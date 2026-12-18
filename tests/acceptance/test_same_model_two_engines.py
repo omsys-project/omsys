@@ -28,6 +28,7 @@ QUERIES = [
     {"kind": "integral", "field": "stress", "region": "membrane"},
     {"kind": "probe", "field": "stress", "point": [2, 0]},
     {"kind": "convergence"},
+    {"kind": "checks"},
 ]
 """Queries of each engine's LE1 results (milestone task M3-1)."""
 

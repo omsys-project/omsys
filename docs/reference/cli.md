@@ -10,7 +10,7 @@ omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME]
 omsys report DIR                               write a run's report again from its run.json
 omsys query DIR KIND [FIELD] [--region NAME] [--point X Y [Z]] [--time T]
                                                query a run's results: contents, stats, probe,
-                                               integral or convergence
+                                               integral, convergence or checks
 omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a verification benchmark and judge its rules
 omsys compare BENCHMARK [--backend NAME]... [--output DIR] [--wall-time TIME]
@@ -32,7 +32,7 @@ omsys run case.yaml --backend mfem --json
 omsys run case.yaml --backend fenicsx --wall-time "10 min"
 ```
 
-`omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report.
+`omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report. Once the results are written, omsys checks that every linear solve converged and that energy or force balances; the result lists each check's verdict, and a failed check fails the run, with the results kept ([ADR 0077](../adr/0077-checks-after-the-solve.md)). `omsys query DIR checks` gives the reasons and the terms of each balance.
 
 `--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify` and `compare`, it bounds the run of each refinement level.
 
@@ -55,6 +55,7 @@ omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --b
 | `probe FIELD --point X Y [Z]` | Each component at a point, in metres, interpolated in the cell that holds it |
 | `integral FIELD` | The integral of each component, and the length, area or volume integrated over |
 | `convergence` | The unknowns of each system solved, one record per linear solve with its true relative residual, and the engine messages, also for a run that failed |
+| `checks` | The checks after the solve: convergence, and the energy or force balance of each physics block with its terms, each passed, failed or not checked with its reason ([ADR 0077](../adr/0077-checks-after-the-solve.md)) |
 
 `--region` names a region or a boundary of the mesh; without it, a query covers the whole mesh. `--time` names a written step, in seconds; without it, the last. Components are named `value` for a scalar, `x` to `z` for a vector and `xx` to `zz`, row by row, for a tensor. In 2D an integral is per metre of thickness.
 
@@ -65,7 +66,7 @@ omsys query runs/nafems_le1-1 probe stress --point 2 0
 omsys query runs/nafems_le1-1 integral displacement --region outer --json
 ```
 
-The field is evaluated with the shape functions of its own cells, curved quadratic ones included, and integrated exactly for quadratic fields. A query reads Lagrange lines, triangles and tetrahedra of order 1 or 2; anything else is refused with `query.unsupported_result` rather than read approximately. It needs numpy and h5py, the `verify` extra, except for `convergence`.
+The field is evaluated with the shape functions of its own cells, curved quadratic ones included, and integrated exactly for quadratic fields. A query reads Lagrange lines, triangles and tetrahedra of order 1 or 2; anything else is refused with `query.unsupported_result` rather than read approximately. It needs numpy and h5py, the `verify` extra, except for `convergence` and `checks`.
 
 `check` never meshes or solves. It reads the case's [material files](materials.md) from beside the case file. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 

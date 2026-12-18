@@ -288,8 +288,11 @@ def test_warning_does_not_fail_the_run(tmp_path: Path) -> None:
     text = CASE + "solver: {backend_options: {fake: {anything: 1}}}\n"
     record = written(run(tmp_path, text=text))
     assert record["status"] == "succeeded"
+    # The fake backend reports no solves, so its two checks after the solve warn too.
     assert [(i["code"], i["severity"]) for i in record["issues"]] == [
-        ("model.not_portable", "warning")
+        ("model.not_portable", "warning"),
+        ("check.not_checked", "warning"),
+        ("check.not_checked", "warning"),
     ]
 
 

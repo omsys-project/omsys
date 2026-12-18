@@ -109,6 +109,24 @@ physics:
 """
 
 
+BALANCED = """\
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 1}
+materials: {steel: {conductivity: 1 W/(m*K)}}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 1 K}
+      - {boundary: xmax, type: heat_flux, value: 1 W/m^2}
+"""
+"""The case ReactingBackend's fixture values balance (fake_backend.py)."""
+
+
 @pytest.fixture
 def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Use the fake backend and mesher, with default limits, from inside ``tmp_path``."""
@@ -353,6 +371,11 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
         "directory": str(fakes / "runs" / "case-1"),
         "record": "run.json",
         "report": {"markdown": "report.md", "html": "report.html"},
+        # The fake backend reports no solves and writes no field to check.
+        "checks": [
+            {"check": "convergence", "physics": None, "status": "not_checked"},
+            {"check": "balance", "physics": "body", "status": "not_checked"},
+        ],
     }
     record = json.loads((fakes / "runs" / "case-1" / "run.json").read_text("utf-8"))
     assert record["status"] == result["status"]
@@ -824,6 +847,16 @@ def test_query_answers_each_kind(field_run: Path, capsys: pytest.CaptureFixture[
     assert code == 0
     assert (document["result"]["converged"], document["result"]["status"]) == (True, "succeeded")
 
+    # The fixture reports no solves and no reactions, so neither check can be made.
+    code, document = call(capsys, "query", run, "checks")
+    assert code == 0
+    result = document["result"]
+    assert result["passed"] is False
+    assert [(c["check"], c["physics"], c["status"]) for c in result["checks"]] == [
+        ("convergence", None, "not_checked"),
+        ("balance", "body", "not_checked"),
+    ]
+
 
 @pytest.mark.parametrize(
     ("argv", "code"),
@@ -837,6 +870,7 @@ def test_query_answers_each_kind(field_run: Path, capsys: pytest.CaptureFixture[
         (["probe", "temperature"], "query.invalid_request"),
         (["probe", "temperature", "--point", "1"], "query.invalid_request"),
         (["convergence", "temperature"], "query.invalid_request"),
+        (["checks", "--region", "xmin"], "query.invalid_request"),
     ],
 )
 def test_query_refusals_are_coded(
@@ -869,8 +903,35 @@ def test_query_reads_a_failed_runs_convergence(
     run = str(fakes / "runs" / "failed")
     status, document = call(capsys, "query", run, "convergence")
     assert status == 0 and document["result"]["status"] == "failed"
+    status, document = call(capsys, "query", run, "checks")
+    assert status == 1 and codes(document) == ["query.no_results"]
     status, document = call(capsys, "query", run, "stats", "temperature")
     assert status == 1 and codes(document) == ["query.no_results"]
+
+
+def test_a_failed_check_fails_the_run_and_keeps_its_results(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installed = {"fake": Component("fake_backend:UnbalancedBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
+    (fakes / "case.yaml").write_text(BALANCED, encoding="utf-8")
+    code, document = call(capsys, "run", "case.yaml", "-o", "runs/unbalanced")
+    assert code == 1
+    assert [(i["code"], i["pointer"]) for i in document["issues"]] == [
+        ("check.balance_failed", "/physics/body")
+    ]
+    assert document["result"]["status"] == "failed"
+    assert document["result"]["checks"] == [
+        {"check": "convergence", "physics": None, "status": "passed"},
+        {"check": "balance", "physics": "body", "status": "failed"},
+    ]
+    run = fakes / "runs" / "unbalanced"
+    assert (run / "results" / "results.vtkhdf").is_file()
+    code, document = call(capsys, "query", str(run), "checks")
+    assert code == 0 and document["result"]["passed"] is False
+    balance = document["result"]["checks"][1]
+    assert [t["term"] for t in balance["terms"]] == ["heat_flux", "fixed"]
 
 
 def test_query_text_output(field_run: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -880,3 +941,5 @@ def test_query_text_output(field_run: Path, capsys: pytest.CaptureFixture[str]) 
     assert "integral of value: 2 K*m" in out
     assert main(["query", str(field_run), "contents"]) == 0
     assert "region xmax (boundary)" in capsys.readouterr().out
+    assert main(["query", str(field_run), "checks"]) == 0
+    assert "balance of body: not checked: " in capsys.readouterr().out

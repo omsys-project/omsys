@@ -17,6 +17,7 @@ from omsys.pipeline.interfaces import (
     Backend,
     CharacterSupport,
     CheckReport,
+    ConvergenceRecord,
     Diagnostics,
     EngineMessage,
     FieldInfo,
@@ -27,6 +28,7 @@ from omsys.pipeline.interfaces import (
     MeshRegion,
     NativeCase,
     PhysicsSupport,
+    Reaction,
     Resources,
     ResultFile,
     Results,
@@ -406,6 +408,60 @@ class FieldBackend(FakeBackend):
             steps["NumberOfParts"] = np.array([1])
             steps.create_group("PointDataOffsets")["temperature"] = np.array([0])
         return results
+
+
+class ReactingBackend(FieldBackend):
+    """FieldBackend, also reporting one solve and what the first condition supplies.
+
+    Fixture values, not computed: with T = 1 + x and k = 1 W/(m K) on the unit square,
+    1 W/m flows in through a heat flux of 1 W/m^2 on xmax, and a fixed temperature on
+    xmin balances it by supplying -1 W/m.
+    """
+
+    REACTION = -1.0
+    RESIDUAL = 1e-14
+
+    def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
+        found = super().diagnostics(native, outcome)
+        return found.model_copy(
+            update={
+                "convergence": [
+                    ConvergenceRecord(iteration=1, residual=self.RESIDUAL, system="temperature")
+                ],
+                "reactions": [
+                    Reaction(
+                        condition="/physics/body/boundary_conditions/0",
+                        system="temperature",
+                        values=[self.REACTION],
+                    )
+                ],
+            }
+        )
+
+
+class UnbalancedBackend(ReactingBackend):
+    """Its fixed temperature supplies half of what balances the heat flux."""
+
+    REACTION = -0.5
+
+
+class UnsureBackend(ReactingBackend):
+    """Does not say whether its solve converged; its residual is small."""
+
+    def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
+        return super().diagnostics(native, outcome).model_copy(update={"converged": None})
+
+
+class RoundOffBackend(ReactingBackend):
+    """Its fixed temperature supplies 1e-13 W/m: round-off, where nothing flows."""
+
+    REACTION = 1e-13
+
+
+class UnconvergedBackend(ReactingBackend):
+    """Its one solve leaves a true relative residual of 1e-4."""
+
+    RESIDUAL = 1e-4
 
 
 class OffsetFieldBackend(FieldBackend):

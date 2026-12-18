@@ -72,3 +72,9 @@ physics:
 |---|---|---|---|---|---|
 | steady | elliptic | linear | yes | positive definite | Positive semi-definite and singular when no boundary has a temperature or convection condition. |
 | transient | parabolic | linear | yes | positive definite |  |
+
+## Balance
+
+Checked after every run (energy balance, in `W`; per metre of thickness in 2D): The heat stored per unit time equals the heat from sources plus the heat flowing in through the boundaries: Σ (source, heat flux, convection, fixed temperatures) − storage = 0.
+
+Terms: `source`, `heat_flux`, `convection`, `fixed`, `storage`.

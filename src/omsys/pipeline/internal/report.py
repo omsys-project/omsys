@@ -559,6 +559,7 @@ CHECKS = {
     "before_run": "Before the run: limits, the backend's capabilities and its own checks",
     "mesh": "The mesh against the backend's capabilities",
     "results": "Result files exist and use the catalog's field names",
+    "post_solve": "After the solve: convergence, and the balance of each physics block",
 }
 
 
@@ -571,13 +572,70 @@ def _checks(record: dict[str, Any]) -> list[Block]:
             ("Check", "Made"),
             tuple(((text,), ("yes" if name in made else "no",)) for name, text in CHECKS.items()),
         ),
-        Paragraph(
-            (
-                "No post-solve checks, such as an energy or flux balance, ran: "
-                "omsys does not have them yet.",
-            )
+        *_post_solve(record),
+    ]
+
+
+def _post_solve(record: dict[str, Any]) -> list[Block]:
+    checks = record.get("post_solve")
+    if checks is None:
+        return [Paragraph(("No checks after the solve: the run did not get that far.",))]
+    if not checks:
+        return [Paragraph(("The checks after the solve stopped; the reason is under Issues.",))]
+    blocks: list[Block] = [
+        Heading(3, "After the solve"),
+        Table(
+            ("Check", "Physics", "Status", "Reason"),
+            tuple(
+                (
+                    (c["check"],),
+                    ("—",) if c["physics"] is None else (Code(c["physics"]),),
+                    (c["status"].replace("_", " "),),
+                    (c["reason"],),
+                )
+                for c in checks
+            ),
         ),
     ]
+    for c in checks:
+        if c["check"] != "balance" or "terms" not in c:
+            continue
+        blocks.append(
+            Paragraph(
+                (
+                    f"The {c['quantity']} balance of ",
+                    Code(c["physics"]),
+                    f", in {c['unit']}"
+                    + ("" if c.get("time") is None else f" at t = {number(c['time'])} s")
+                    + ": what each load and condition"
+                    + (
+                        " and the storage"
+                        if any(t["term"] == "storage" for t in c["terms"])
+                        else ""
+                    )
+                    + " adds to the body. The sum is the imbalance; it passes up to the "
+                    "tolerance times the sum of the sizes of the terms, plus each load's "
+                    "dependence on the quadrature rule.",
+                )
+            )
+        )
+        rows: list[tuple[Text, ...]] = [
+            (
+                (t["term"],),
+                ("—",) if t["condition"] is None else (Code(t["condition"]),),
+                (", ".join(number(v) for v in t["values"]),),
+            )
+            for t in c["terms"]
+        ]
+        rows.append(
+            (
+                ("imbalance",),
+                (f"relative {number(c['relative'])}; at most {number(c['allowed'])} passes",),
+                (", ".join(number(v) for v in c["imbalance"]),),
+            )
+        )
+        blocks.append(Table(("Term", "Condition", "Values"), tuple(rows)))
+    return blocks
 
 
 def _results(record: dict[str, Any]) -> list[Block]:

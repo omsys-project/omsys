@@ -20,6 +20,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -41,6 +42,7 @@ from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, Mesh, SICase
+from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.environments import (
     EnvironmentNotDescribed,
     EnvironmentRecord,
@@ -204,6 +206,7 @@ class _Record:
         self.diagnostics: dict[str, Any] | None = None
         self.timings: dict[str, float] = {}
         self.checks: list[str] = []
+        self.post_solve: list[dict[str, Any]] | None = None
         self.deadline: float | None = None
         """When the run's wall time ends, as a ``time.monotonic()`` value (ADR 0053)."""
         self.limits: Limits | None = None
@@ -302,7 +305,21 @@ class _Record:
         if run.results is None or not self.ok_so_far():
             return
         if self.keep_results(run, si) and self.ok_so_far():
-            self.status = "succeeded"
+            self.check_solution(si)
+            if self.ok_so_far():
+                self.status = "succeeded"
+
+    def check_solution(self, si: SICase) -> None:
+        """Check convergence and balance once the results are kept (ADR 0077)."""
+        self.checks.append("post_solve")
+        partial = {"mesh": self.mesh, "results": self.results, "diagnostics": self.diagnostics}
+        try:
+            self.post_solve, issues = post_solve(self.directory, si, partial)
+        except Exception as err:  # the run and its results stand without the checks
+            self.post_solve = []
+            message = f"the checks after the solve stopped: {type(err).__name__}: {err}"
+            issues = [Issue("check.not_checked", "", message)]
+        self.add(issues)
 
     def ok_so_far(self) -> bool:
         return not any(issue.severity == "error" for issue in self.issues)
@@ -429,6 +446,11 @@ class _Record:
                 "converged": d.converged,
                 "convergence": [r.model_dump(mode="json") for r in d.convergence],
                 "dofs": dict(sorted(d.dofs.items())),
+                "reactions": [
+                    r.model_dump(mode="json")
+                    for r in d.reactions
+                    if all(math.isfinite(v) for v in r.values)  # run.json holds numbers only
+                ],
                 "messages": [m.model_dump(mode="json") for m in d.messages],
             }
             self.timings = dict(d.timings)
@@ -545,6 +567,7 @@ class _Record:
             "results": self.results,
             "diagnostics": self.diagnostics,
             "checks": list(self.checks),
+            "post_solve": self.post_solve,
             "issues": [i.to_dict() for i in self.issues],
             "steps": steps,
             "volatile": {

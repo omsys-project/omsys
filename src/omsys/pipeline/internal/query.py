@@ -1,4 +1,4 @@
-"""Query a run's results: statistics, probes, integrals and convergence (ADR 0075).
+"""Query a run's results: statistics, probes, integrals, convergence and checks (ADR 0075).
 
 Reads the run's ``run.json``, its result files (VTKHDF) and, for a region, the mesh it
 was solved on. A field is evaluated with the shape functions of its own cells,
@@ -6,7 +6,8 @@ Lagrange simplices of order 1 or 2, curved ones included, so every number is the
 written result or an exact integral or interpolation of it. Anything else is refused
 with ``query.unsupported_result`` rather than approximated.
 
-It needs numpy and h5py, the ``verify`` extra, except for the convergence history.
+It needs numpy and h5py, the ``verify`` extra, except for the convergence history and
+the checks.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from omsys.model.errors import ErrorCode, Issue, register
 from .fields import ReaderUnavailable, UnsupportedResult, modules, quadrature, read_field
 from .msh import GmshMesh, MeshUnreadable, read_gmsh
 
-KINDS = ("contents", "stats", "probe", "integral", "convergence")
+KINDS = ("contents", "stats", "probe", "integral", "convergence", "checks")
 """What a query asks for."""
 
 COMPONENTS = {
@@ -693,6 +694,23 @@ def convergence(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def checks(record: dict[str, Any]) -> dict[str, Any]:
+    """Return the checks made after the solve, from ``run.json`` (ADR 0077)."""
+    made = record.get("post_solve")
+    if made is None:
+        raise _error(
+            "query.no_results",
+            f"the run has no checks after the solve: its status is {record.get('status')!r}",
+            fix="query a run whose results were written",
+        )
+    return {
+        "query": "checks",
+        "status": record["status"],
+        "passed": bool(made) and all(c["status"] == "passed" for c in made),
+        "checks": made,
+    }
+
+
 def query(
     directory: Path,
     record: dict[str, Any],
@@ -726,6 +744,8 @@ def query(
         )
     if kind == "convergence":
         return convergence(record)
+    if kind == "checks":
+        return checks(record)
     if kind == "contents":
         return contents(directory, record)
     if kind == "probe":
@@ -744,7 +764,8 @@ register(
         "query.invalid_request",
         "error",
         "The query is not one omsys answers, or lacks or has an argument it does not take.",
-        "Ask for contents, stats, probe, integral or convergence, with the arguments each takes.",
+        "Ask for contents, stats, probe, integral, convergence or checks, with the arguments "
+        "each takes.",
     ),
     ErrorCode(
         "query.no_results",

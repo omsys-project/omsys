@@ -378,6 +378,27 @@ class ConvergenceRecord(Message):
     projection; None when the backend does not say."""
 
 
+class Reaction(Message):
+    """What a fixed boundary condition supplies to the body, from the solved system (ADR 0077).
+
+    The sum, over the unknowns the condition fixes, of the residual ``a(u, φ) - L(φ)``
+    of the system as assembled without its fixed values: the heat flow into the body
+    through a fixed temperature, or the force a support exerts on it. An unknown fixed
+    by two conditions counts for the first in the case.
+    """
+
+    condition: str
+    """JSON pointer to the boundary condition in the case."""
+    system: str
+    """The field the system solves for, as in :class:`ConvergenceRecord`."""
+    time: float | None = None
+    """Simulated time of the solve, for transient runs: the last step."""
+    values: list[float]
+    """One per component of the field: a scalar's one, a vector's per axis of the mesh,
+    0 along an axis the condition does not fix. In SI: W or N, per metre of thickness
+    in 2D."""
+
+
 class EngineMessage(Message):
     """A message the engine printed, sorted by severity."""
 
@@ -393,6 +414,8 @@ class Diagnostics(Message):
     convergence: list[ConvergenceRecord] = Field(default_factory=list)
     timings: dict[str, float] = Field(default_factory=dict)
     """Seconds spent in each phase, by the engine's own phase names."""
+    reactions: list[Reaction] = Field(default_factory=list)
+    """What each fixed boundary condition supplies, at the last solve (ADR 0077)."""
     dofs: dict[str, int] = Field(default_factory=dict)
     """Unknowns of each system solved, by the field it solves for, over all processes,
     the fixed ones included (ADR 0076)."""

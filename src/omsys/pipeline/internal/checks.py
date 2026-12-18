@@ -1,0 +1,666 @@
+"""Checks after the solve: the solver converged, and the solution keeps its balance (ADR 0077).
+
+The convergence check reads the diagnostics the backend reported: every linear solve
+converged, and its true relative residual is small. The balance check adds up what
+flows into the body, the conserved quantity named by the physics' catalog entry:
+energy for heat transfer, force for linear elasticity. The loads of the case are
+integrated by omsys on the cells of the run's mesh; what a fixed boundary condition
+supplies is the reaction the backend computed from its own system. A solution that
+satisfies its discrete equations balances to round-off and the quadrature of loads
+that are not polynomials, so a larger imbalance is a wrong result.
+
+Every check ends ``passed``, ``failed`` or ``not_checked``, with the reason. A check
+that fails is an error of the run; one that cannot be made is a warning.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from itertools import combinations
+from pathlib import Path
+from typing import Any
+
+from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.errors import ErrorCode, Issue, register
+
+from ..interfaces import SICase
+from .fields import QUADRATURE, ReaderUnavailable, evaluate_array, modules, quadrature
+from .query import FieldOf, QueryError, Read, Region, _times, fields_of, read, region_of, shape
+
+RESIDUAL = 1e-6
+"""The largest true relative residual of a linear solve that passes, unless the case
+asks an iterative solver for less (ADR 0077)."""
+
+LOOSER = 100.0
+"""An iterative solve passes with a true residual up to this many times the relative
+tolerance the case gives it, which bounds the preconditioned residual only."""
+
+TOLERANCE = 1e-4
+"""The largest relative imbalance that passes: the imbalance over the sum of the sizes
+of the terms."""
+
+COARSE_RULE = 1
+"""The Grundmann-Moeller rule a load given by an expression is integrated with a second
+time, of degree 3, to see how much its integral depends on the rule."""
+
+MARGIN = 10.0
+"""A term's quadrature allowance is this many times the difference between its integral
+with omsys's rule and with COARSE_RULE. For smooth loads on straight triangles, the
+degree-2 rule an engine may use errs by 0.6 to 1 times that difference (ADR 0077)."""
+
+ROUNDOFF = 1e-13
+"""The imbalance also holds the round-off of the solve, which grows with the number of
+unknowns N. It is allowed up to this times N times the body's own scale: its stiffness
+times the largest value of its field, times its size in 3D, such as k max|T| for heat
+in 2D. The largest measured on fixed temperatures up to 1.2 million unknowns, on both
+engines, is 2.5e-16 N k max|T| (ADR 0077)."""
+
+PRIMARY = {"heat_transfer": "temperature", "linear_elasticity": "displacement"}
+"""The field each balance is computed from."""
+
+STIFFNESS = {"heat_transfer": "conductivity", "linear_elasticity": "youngs_modulus"}
+"""The material property that turns the field into what the balance adds up."""
+
+
+@dataclass
+class Term:
+    """What one load, condition or the storage adds to the body."""
+
+    term: str
+    values: list[float]
+    condition: str | None = None
+    """JSON pointer to the load or condition in the case."""
+    quadrature: float = 0.0
+    """How much the integral depends on the quadrature rule (Balance.term); 0 for a
+    reaction, which the backend reports."""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the term as run.json records it."""
+        return {
+            "term": self.term,
+            "condition": self.condition,
+            "values": self.values,
+            "quadrature": self.quadrature,
+        }
+
+
+@dataclass
+class Check:
+    """The outcome of one check, as run.json records it."""
+
+    check: str
+    status: str
+    reason: str
+    physics: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the check as run.json records it."""
+        return {
+            "check": self.check,
+            "physics": self.physics,
+            "status": self.status,
+            "reason": self.reason,
+            **self.details,
+        }
+
+
+class NotChecked(Exception):
+    """The check cannot be made; the message says why."""
+
+
+# --- convergence -------------------------------------------------------------------------
+
+
+def convergence(si: SICase, diagnostics: dict[str, Any] | None) -> Check:
+    """Check that every linear solve converged with a small true residual."""
+    if diagnostics is None:
+        return Check("convergence", "not_checked", "the backend reported no diagnostics")
+    bound = RESIDUAL
+    linear = si.case.solver.linear if si.case.solver else None
+    if linear is not None and linear.method == "iterative" and linear.relative_tolerance:
+        bound = max(RESIDUAL, LOOSER * float(linear.relative_tolerance))
+    records = diagnostics.get("convergence") or []
+    details: dict[str, Any] = {"bound": bound, "solves": len(records), "worst": None}
+    if diagnostics.get("converged") is False:
+        return Check(
+            "convergence",
+            "failed",
+            "the backend reported a solve that did not converge",
+            None,
+            details,
+        )
+    if not records:
+        return Check(
+            "convergence", "not_checked", "the backend reported no linear solves", None, details
+        )
+    worst = None
+    for record in records:
+        residual = record.get("residual")
+        if residual is None or not math.isfinite(residual):
+            details["worst"] = record
+            return Check(
+                "convergence",
+                "failed",
+                f"a solve of {record.get('system') or 'the system'} has no finite residual",
+                None,
+                details,
+            )
+        if worst is None or residual > worst["residual"]:
+            worst = record
+    assert worst is not None
+    details["worst"] = worst
+    what = worst.get("system") or "the system"
+    if worst["residual"] > bound:
+        return Check(
+            "convergence",
+            "failed",
+            f"the true relative residual of {what}, {worst['residual']:.3g}, is above {bound:g}",
+            None,
+            details,
+        )
+    return Check(
+        "convergence",
+        "passed",
+        (
+            f"{len(records)} solves converged"
+            if diagnostics.get("converged")
+            else f"the backend does not say whether its {len(records)} solves converged"
+        )
+        + f"; the largest true relative residual is {worst['residual']:.3g}, of {what}",
+        None,
+        details,
+    )
+
+
+# --- balance -----------------------------------------------------------------------------
+
+
+@dataclass
+class Points:
+    """Quadrature points of a set of cells or facets, with what lives there."""
+
+    x: Any
+    """cells x q x 3"""
+    weights: Any
+    """cells x q: quadrature weight times the measure's density."""
+    shapes: list[tuple[Any, Any]]
+    """Per kind of cell: its nodes and its shape functions at the points, to interpolate."""
+    normals: Any | None = None
+    """cells x q x 3, unit and outward, for facets."""
+
+    def interpolate(self, values: Any) -> Any:
+        """Return result values (points x components) at the points: cells x q x components."""
+        np, _ = modules()
+        return np.concatenate(
+            [np.einsum("qn,cnk->cqk", n, values[nodes]) for nodes, n in self.shapes]
+        )
+
+    def integrate(self, integrand: Any) -> list[float]:
+        """Integrate values at the points: cells x q, or cells x q x components."""
+        np, _ = modules()
+        if integrand.ndim == 2:
+            return [float(np.sum(self.weights * integrand))]
+        return [float(s) for s in np.einsum("cq,cqk->k", self.weights, integrand)]
+
+
+@dataclass
+class Balance:
+    """What a balance needs: the case, the results, and the mesh's regions."""
+
+    directory: Path
+    si: SICase
+    case: dict[str, Any]
+    record: dict[str, Any]
+    reactions: dict[str, dict[str, Any]]
+    last: Read
+    cache: dict[Any, Points] = field(default_factory=dict)
+    regions: dict[str, Region] = field(default_factory=dict)
+    facets: dict[frozenset[int], Any] | None = None
+
+    # values of the case
+
+    def value(self, pointer: str, raw: Any, x: Any, t: float) -> Any:
+        """Return a scalar of the case, in SI, at the points ``x``."""
+        np, _ = modules()
+        if raw is None:
+            return np.zeros(x.shape[:-1])
+        if isinstance(raw, int | float):
+            return np.full(x.shape[:-1], float(raw))
+        conversion = self.si.expressions.get(pointer)
+        if conversion is None:
+            raise NotChecked(f"the value at {pointer} is neither a number nor an expression")
+        flat = x.reshape(-1, 3)
+        result = conversion.scale * evaluate_array(conversion.tree, flat, t) + conversion.offset
+        values = np.asarray(result, dtype=float).reshape(x.shape[:-1])
+        if not np.all(np.isfinite(values)):
+            raise NotChecked(f"the expression at {pointer} is not a finite number everywhere")
+        return values
+
+    # where to integrate
+
+    def region(self, name: str) -> Region:
+        """Return a region of the mesh, read once."""
+        if name not in self.regions:
+            self.regions[name] = region_of(self.directory, self.record, self.last, name)
+        return self.regions[name]
+
+    def points(self, name: str, normals: bool = False, rule: int = QUADRATURE) -> Points:
+        """Return the points of a Grundmann-Moeller rule on a region, with outward normals."""
+        key = (name, rule, normals)
+        if key in self.cache:
+            return self.cache[key]
+        np, _ = modules()
+        region = self.region(name)
+        d = region.dimension
+        bary, weights = quadrature(d, rule)
+        xs, ws, ns, shapes = [], [], [], []
+        for nodes in region.blocks:
+            if nodes.shape[0] == 0:
+                continue
+            n, dn = shape(d, nodes.shape[1], bary)
+            x = self.last.points[nodes]
+            jacobian = np.einsum("qnd,cnk->cqkd", dn, x)
+            metric = np.einsum("cqkd,cqke->cqde", jacobian, jacobian)
+            density = np.sqrt(np.abs(np.linalg.det(metric)))
+            xs.append(np.einsum("qn,cnk->cqk", n, x))
+            ws.append(density * weights[None, :])
+            shapes.append((nodes, n))
+            if normals:
+                ns.append(self.outward(nodes, jacobian, d))
+        if not xs:
+            raise NotChecked(f"the region {name!r} has no cells in the result")
+        found = Points(
+            np.concatenate(xs),
+            np.concatenate(ws),
+            shapes,
+            np.concatenate(ns) if normals else None,
+        )
+        self.cache[key] = found
+        return found
+
+    def outward(self, nodes: Any, jacobian: Any, d: int) -> Any:
+        """Return the unit normals of facets at their quadrature points, pointing out."""
+        np, _ = modules()
+        if d == 1:
+            tangent = jacobian[:, :, :, 0]
+            normal = np.stack(
+                [tangent[..., 1], -tangent[..., 0], np.zeros(tangent.shape[:-1])], axis=-1
+            )
+        elif d == 2:
+            normal = np.cross(jacobian[:, :, :, 0], jacobian[:, :, :, 1])
+        else:
+            raise NotChecked("normals are taken on lines and triangles only")
+        normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
+        centres = self.owners()
+        corners = nodes[:, : d + 1]
+        middle = self.last.points[corners].mean(axis=1)
+        inside = []
+        for row in corners.tolist():
+            owner = centres.get(frozenset(row))
+            if owner is None:
+                raise NotChecked("a boundary facet is not a facet of any cell of the result")
+            inside.append(owner)
+        away = middle - np.asarray(inside)
+        sign = np.sign(np.einsum("ck,ck->c", normal.mean(axis=1), away))
+        return normal * sign[:, None, None]
+
+    def owners(self) -> dict[frozenset[int], Any]:
+        """Map the corners of each facet of the mesh to the centre of a cell it bounds."""
+        if self.facets is None:
+            found: dict[frozenset[int], Any] = {}
+            for cells in self.last.cells:
+                d = cells.dimension
+                corners = cells.nodes[:, : d + 1]
+                centres = self.last.points[corners].mean(axis=1)
+                for row, centre in zip(corners.tolist(), centres, strict=True):
+                    for facet in combinations(row, d):
+                        found.setdefault(frozenset(facet), centre)
+            self.facets = found
+        return self.facets
+
+    def term(
+        self,
+        term: str,
+        condition: str | None,
+        region: str,
+        integrand: Callable[[Points], Any],
+        normals: bool = False,
+        load: Callable[[Points], Any] | None = None,
+    ) -> Term:
+        """Integrate ``integrand`` over a region; give the term its quadrature allowance.
+
+        ``load`` is the part of the integrand given by expressions, which an engine
+        integrates with a rule of its own: it is integrated with omsys's rule and with
+        COARSE_RULE, and MARGIN times the size of their difference is the term's
+        ``quadrature``. The rest is a polynomial that every engine integrates exactly.
+        """
+        fine = self.points(region, normals)
+        values = fine.integrate(integrand(fine))
+        spread = 0.0
+        if load is not None:
+            coarse = self.points(region, normals, rule=COARSE_RULE)
+            exact = fine.integrate(load(fine))
+            rough = coarse.integrate(load(coarse))
+            spread = MARGIN * _norm([a - b for a, b in zip(exact, rough, strict=True)])
+        return Term(term, values, condition, spread)
+
+    def expression(self, *pointers: str) -> bool:
+        """Whether any of these values of the case is an expression."""
+        return any(p in self.si.expressions for p in pointers)
+
+    def reaction(self, pointer: str, width: int) -> list[float]:
+        """Return what the condition at ``pointer`` supplies, from the backend."""
+        found = self.reactions.get(pointer)
+        if found is None:
+            raise NotChecked(f"the backend reported no reaction for the condition at {pointer}")
+        values = [float(v) for v in found["values"]][:width]
+        if not all(math.isfinite(v) for v in values):
+            raise NotChecked(f"the reaction of the condition at {pointer} is not a finite number")
+        return values + [0.0] * (width - len(values))
+
+
+def _sum(terms: list[list[float]]) -> list[float]:
+    return [math.fsum(column) for column in zip(*terms, strict=True)]
+
+
+def _norm(values: list[float]) -> float:
+    return math.sqrt(math.fsum(v * v for v in values))
+
+
+def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> list[Term]:
+    """Return the terms of the energy balance, in W (W/m in 2D)."""
+    pointer = f"/physics/{name}"
+    time = (b.case.get("solver") or {}).get("time")
+
+    def supplies(values: Any, t: float) -> list[Term]:
+        terms = []
+        if block.get("source") is not None:
+            at = f"{pointer}/source"
+
+            def source(w: Points) -> Any:
+                return b.value(at, block["source"], w.x, t)
+
+            load = source if b.expression(at) else None
+            terms.append(b.term("source", at, block["region"], source, load=load))
+        for index, condition in enumerate(block.get("boundary_conditions") or []):
+            at = f"{pointer}/boundary_conditions/{index}"
+            kind = condition["type"]
+            if kind == "heat_flux":
+
+                def flux(w: Points, at: str = at, c: dict[str, Any] = condition) -> Any:
+                    return b.value(f"{at}/value", c["value"], w.x, t)
+
+                load = flux if b.expression(f"{at}/value") else None
+                terms.append(b.term("heat_flux", at, condition["boundary"], flux, load=load))
+            elif kind == "convection":
+
+                def ambient(w: Points, at: str = at, c: dict[str, Any] = condition) -> Any:
+                    h = b.value(f"{at}/coefficient", c["coefficient"], w.x, t)
+                    return h * b.value(f"{at}/ambient", c["ambient"], w.x, t)
+
+                def exchange(w: Points, at: str = at, c: dict[str, Any] = condition) -> Any:
+                    h = b.value(f"{at}/coefficient", c["coefficient"], w.x, t)
+                    return ambient(w, at, c) - h * w.interpolate(values)[:, :, 0]
+
+                load = ambient if b.expression(f"{at}/ambient") else None
+                terms.append(b.term("convection", at, condition["boundary"], exchange, load=load))
+        return terms
+
+    def fixed() -> list[Term]:
+        return [
+            Term(
+                "fixed",
+                b.reaction(f"{pointer}/boundary_conditions/{i}", 1),
+                f"{pointer}/boundary_conditions/{i}",
+            )
+            for i, c in enumerate(block.get("boundary_conditions") or [])
+            if c["type"] == "temperature"
+        ]
+
+    if time is None:
+        return [*supplies(b.last.values, 0.0), *fixed()]
+
+    scheme = time.get("scheme", "implicit_euler")
+    times = _times(field_of.file)
+    if len(times) < 2:
+        raise NotChecked("the result has fewer than two steps")
+    t_new, t_old = times[-1], times[-2]
+    dt = t_new - t_old
+    old = read(field_of, t_old).values
+    new = b.last.values
+    if scheme == "bdf2" and len(times) >= 3:
+        older = read(field_of, times[-3]).values
+        rate = (3 * new - 4 * old + older) / (2 * dt)
+    else:
+        rate = (new - old) / dt
+    if scheme == "crank_nicolson":
+        terms = [
+            Term(
+                n.term,
+                [0.5 * (p + q) for p, q in zip(n.values, o.values, strict=True)],
+                n.condition,
+                0.5 * (n.quadrature + o.quadrature),
+            )
+            for n, o in zip(supplies(new, t_new), supplies(old, t_old), strict=True)
+        ]
+    else:
+        terms = supplies(new, t_new)
+    material = b.case["materials"][block["material"]]
+    capacity = float(material["density"]) * float(material["specific_heat"])
+
+    def storage(w: Points) -> Any:
+        return -capacity * w.interpolate(rate)[:, :, 0]
+
+    return [*terms, *fixed(), b.term("storage", None, block["region"], storage)]
+
+
+def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> list[Term]:
+    """Return the terms of the force balance, per axis, in N (N/m in 2D)."""
+    np, _ = modules()
+    del field_of
+    pointer = f"/physics/{name}"
+    width = b.last.dimension
+    axes = "xyz"[:width]
+
+    def vector(at: str, raw: dict[str, Any]) -> Callable[[Points], Any]:
+        def values(w: Points) -> Any:
+            return np.stack(
+                [b.value(f"{at}/{axis}", raw.get(axis), w.x, 0.0) for axis in axes], axis=-1
+            )
+
+        return values
+
+    def given(at: str) -> bool:
+        return b.expression(*(f"{at}/{axis}" for axis in axes))
+
+    terms = []
+    if block.get("body_force") is not None:
+        at = f"{pointer}/body_force"
+        force = vector(at, block["body_force"])
+        load = force if given(at) else None
+        terms.append(b.term("body_force", at, block["region"], force, load=load))
+    for index, condition in enumerate(block.get("boundary_conditions") or []):
+        at = f"{pointer}/boundary_conditions/{index}"
+        kind = condition["type"]
+        if kind == "traction":
+            traction = vector(f"{at}/value", condition["value"])
+            load = traction if given(f"{at}/value") else None
+            terms.append(b.term("traction", at, condition["boundary"], traction, load=load))
+        elif kind == "pressure":
+
+            def push(w: Points, at: str = at, c: dict[str, Any] = condition) -> Any:
+                p = b.value(f"{at}/value", c["value"], w.x, 0.0)
+                assert w.normals is not None
+                return -p[:, :, None] * w.normals[:, :, :width]
+
+            load = push if b.expression(f"{at}/value") else None
+            terms.append(
+                b.term("pressure", at, condition["boundary"], push, normals=True, load=load)
+            )
+        elif kind == "displacement":
+            terms.append(Term("support", b.reaction(at, width), at))
+    return terms
+
+
+BALANCES: dict[str, Callable[[Balance, str, dict[str, Any], FieldOf], list[Term]]] = {
+    "heat_transfer": heat,
+    "linear_elasticity": elasticity,
+}
+
+
+def balance(
+    directory: Path,
+    si: SICase,
+    record: dict[str, Any],
+    name: str,
+    block: dict[str, Any],
+    case: dict[str, Any],
+) -> Check:
+    """Check the balance of one physics block."""
+    kind = block["type"]
+    entry = catalog_entries().get(kind, {}).get(CATALOG_KEY, {})
+    law = entry.get("balance")
+    if law is None or kind not in BALANCES:
+        return Check("balance", "not_checked", f"omsys has no balance for {kind}", name)
+    unit = law["unit"]
+    details: dict[str, Any] = {"quantity": law["name"], "unit": unit, "tolerance": TOLERANCE}
+    if sum(1 for b in case["physics"].values() if b["type"] == kind) > 1:
+        return Check(
+            "balance",
+            "not_checked",
+            f"the case has more than one {kind} block, and their results share a field",
+            name,
+            details,
+        )
+    try:
+        fields = fields_of(directory, record)
+        if PRIMARY[kind] not in fields:
+            raise NotChecked(f"the run has no {PRIMARY[kind]} result")
+        field_of = fields[PRIMARY[kind]]
+        last = read(field_of, None)
+        reactions = {
+            r["condition"]: r for r in (record.get("diagnostics") or {}).get("reactions") or []
+        }
+        b = Balance(directory, si, case, record, reactions, last)
+        terms = BALANCES[kind](b, name, block, field_of)
+    except NotChecked as err:
+        return Check("balance", "not_checked", str(err), name, details)
+    except (QueryError, ReaderUnavailable) as err:
+        return Check("balance", "not_checked", err.issue.message, name, details)
+    if last.dimension == 2:
+        details["unit"] = f"{unit}/m"
+    width = 1 if kind == "heat_transfer" else last.dimension
+    if not terms:
+        terms = [Term("none", [0.0] * width)]
+    broken = [t.term for t in terms if not all(math.isfinite(v) for v in t.values)]
+    if broken:  # run.json holds numbers only, so the terms are left out
+        return Check(
+            "balance",
+            "failed",
+            f"the {law['name']} balance has terms that are not finite numbers: "
+            + ", ".join(broken),
+            name,
+            details,
+        )
+    imbalance = _sum([t.values for t in terms])
+    scale = math.fsum(_norm(t.values) for t in terms)
+    size = _norm(imbalance)
+    relative = size / scale if scale > 0 else 0.0  # the imbalance is at most the scale
+    roundoff = _roundoff(last, block, case, kind, record)
+    allowed = TOLERANCE * scale + math.fsum(t.quadrature for t in terms) + roundoff
+    details |= {
+        "time": last.time if (case.get("solver") or {}).get("time") else None,
+        "terms": [t.to_dict() for t in terms],
+        "imbalance": imbalance,
+        "scale": scale,
+        "relative": relative,
+        "roundoff": roundoff,
+        "allowed": allowed,
+    }
+    if size > allowed:
+        return Check(
+            "balance",
+            "failed",
+            f"the {law['name']} balance is off by {size:.3g} {details['unit']}, "
+            f"{relative:.3g} of its terms; at most {allowed:.3g} passes",
+            name,
+            details,
+        )
+    return Check(
+        "balance",
+        "passed",
+        f"the {law['name']} balance closes: the imbalance is {size:.3g} {details['unit']}, "
+        f"{relative:.3g} of its terms; up to {allowed:.3g} passes",
+        name,
+        details,
+    )
+
+
+def _roundoff(
+    last: Read, block: dict[str, Any], case: dict[str, Any], kind: str, record: dict[str, Any]
+) -> float:
+    """Return the round-off of the solve the imbalance may hold (ROUNDOFF)."""
+    np, _ = modules()
+    stiffness = case["materials"][block["material"]].get(STIFFNESS[kind])
+    if not isinstance(stiffness, int | float):
+        return 0.0
+    dofs = ((record.get("diagnostics") or {}).get("dofs") or {}).get(PRIMARY[kind])
+    unknowns = dofs if isinstance(dofs, int) and dofs > 0 else last.values.size
+    size = float(np.linalg.norm(np.ptp(last.points, axis=0)))
+    largest = float(np.max(np.linalg.norm(last.values, axis=1))) if last.values.size else 0.0
+    return ROUNDOFF * unknowns * float(stiffness) * largest * size ** (last.dimension - 2)
+
+
+# --- all of them ---------------------------------------------------------------------------
+
+
+def post_solve(
+    directory: Path, si: SICase, record: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[Issue]]:
+    """Run every check on a solved run; return what run.json records, and the issues.
+
+    ``record`` holds at least the run's ``mesh``, ``results`` and ``diagnostics``.
+    """
+    case = si.model_dump(mode="json")["case"]
+    checks = [convergence(si, record.get("diagnostics"))]
+    for name, block in sorted((case.get("physics") or {}).items()):
+        checks.append(balance(directory, si, record, name, block, case))
+    issues = []
+    for check in checks:
+        pointer = f"/physics/{check.physics}" if check.physics else ""
+        if check.status == "failed":
+            code = "check.not_converged" if check.check == "convergence" else "check.balance_failed"
+            issues.append(Issue(code, pointer, check.reason))
+        elif check.status == "not_checked":
+            issues.append(
+                Issue("check.not_checked", pointer, f"no {check.check} check: {check.reason}")
+            )
+    return [c.to_dict() for c in checks], issues
+
+
+register(
+    ErrorCode(
+        "check.not_converged",
+        "error",
+        "A linear solve did not converge, or its true residual is too large to trust.",
+        "Use the direct solver, a stronger preconditioner, a tighter tolerance or more "
+        "iterations; check that the case fixes the body so the system is not singular.",
+    ),
+    ErrorCode(
+        "check.balance_failed",
+        "error",
+        "What flows into the body does not add up: the result does not satisfy its equations.",
+        "Report it with the run directory: the backend's result is wrong. Check the "
+        "convergence of the run and the loads and conditions of the case.",
+    ),
+    ErrorCode(
+        "check.not_checked",
+        "warning",
+        "A check after the solve could not be made; the reason says why.",
+        "Nothing is wrong with the result for this; install the verify extra if the "
+        "results could not be read.",
+    ),
+)

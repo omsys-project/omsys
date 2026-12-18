@@ -170,6 +170,33 @@ def test_diagnostics_name_each_system_with_its_unknowns_and_true_residual(
     assert plate.record["diagnostics"]["dofs"]["stress"] == 9 * plate.record["mesh"]["nodes"]
 
 
+def test_checks_after_the_solve_pass_with_a_reaction_for_each_fixed_condition(
+    engine: str, tmp_path: Path
+) -> None:
+    """Both checks pass on a correct result, every fixed condition reports what it
+    supplies, and the balance names every load (ADR 0077)."""
+    (tmp_path / "heat").mkdir()
+    (tmp_path / "plate").mkdir()
+    heat = run_on(engine, tmp_path / "heat", square(CONVECTION))
+    plate = run_on(engine, tmp_path / "plate", (VALID / "elastic_plate.yaml").read_text("utf-8"))
+    for result, physics, fixed, terms in [
+        (heat, "body", [0], ["convection", "fixed"]),
+        (plate, "plate", [0, 1], ["body_force", "support", "support", "traction", "pressure"]),
+    ]:
+        assert result.ok, result.issues
+        record = result.record
+        assert "post_solve" in record["checks"]
+        assert [(c["check"], c["physics"], c["status"]) for c in record["post_solve"]] == [
+            ("convergence", None, "passed"),
+            ("balance", physics, "passed"),
+        ]
+        conditions = [f"/physics/{physics}/boundary_conditions/{i}" for i in fixed]
+        reactions = record["diagnostics"]["reactions"]
+        assert sorted(r["condition"] for r in reactions) == conditions
+        assert all(r["time"] is None for r in reactions)
+        assert [t["term"] for t in record["post_solve"][1]["terms"]] == terms
+
+
 def test_solver_failure_is_reported(engine: str, tmp_path: Path) -> None:
     extra = (
         "solver: {linear: {method: iterative, preconditioner: none, max_iterations: 1, "
