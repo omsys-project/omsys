@@ -473,10 +473,13 @@ def run(
     output: Path | None = None,
     backend: str | None = None,
     wall_time: str | float | None = None,
+    retry_alternatives: bool = False,
 ) -> Outcome:
     """Run a case into a new run directory: validate, mesh, solve, record and report.
 
     ``wall_time`` asks for less than the limit's wall time, such as ``"10 min"``.
+    ``retry_alternatives`` tries other solver settings, and under ``auto`` other
+    backends, after a failed solve (ADR 0080).
     """
     missing = _unreadable(case_file)
     if missing is not None:
@@ -500,6 +503,7 @@ def run(
             limits=limits,
             requested_wall_time=requested,
             alternatives=None if name == AUTO else _alternatives(name),
+            retry_alternatives=retry_alternatives,
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
@@ -510,11 +514,34 @@ def run(
         "record": "run.json",
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
         "checks": _checks(done.record.get("post_solve")),
-        "backend": name if name != AUTO else (done.record["selection"] or {}).get("chosen"),
+        "backend": _ran(done.record)
+        or (name if name != AUTO else (done.record["selection"] or {}).get("chosen")),
         "selection": _selection(done.record.get("selection")),
+        "attempts": _attempts(done.record.get("attempts")),
     }
     outcome.issues = list(done.issues)
     return outcome
+
+
+def _ran(record: dict[str, Any]) -> str | None:
+    """Return the backend of the last attempt that ran, after a retry (ADR 0080)."""
+    ran = [a for a in record.get("attempts") or [] if a["native"] is not None]
+    return ran[-1]["backend"] if ran else None
+
+
+def _attempts(made: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """Return each attempt's backend, linear method and status (ADR 0080)."""
+    if made is None:
+        return None
+    return [
+        {
+            "attempt": a["attempt"],
+            "backend": a["backend"],
+            "linear_method": (a["choices"] or {}).get("linear_method"),
+            "status": a["status"],
+        }
+        for a in made
+    ]
 
 
 def dry_run(

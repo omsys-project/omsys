@@ -5,7 +5,7 @@ from pathlib import Path
 from omsys.adapters.fenicsx.backend import FenicsxBackend, build_problem
 from omsys.model.case_text import parse_case_text
 from omsys.model.validation import validate_case
-from omsys.pipeline.interfaces import Mesh, MeshRegion, SICase
+from omsys.pipeline.interfaces import Mesh, MeshRegion, SICase, SolverChoices
 
 BASE = """
 schema: omsys/v0.1
@@ -135,3 +135,33 @@ def test_an_elastic_body_free_along_an_axis_is_rejected_before_meshing() -> None
 
     assert found("{shape: box, min: [0, 0, 0], max: [1, 1, 1]}", "") == ["z"]
     assert found("{shape: rectangle, min: [0, 0], max: [1, 1]}", "plane: stress") == []
+
+
+def test_omsys_choices_fill_what_the_case_leaves_out(tmp_path: Path) -> None:
+    """ADR 0080: a choice applies only where the case says nothing, and says who chose it."""
+    mesh = Mesh(
+        path=tmp_path / "m.msh",
+        format="msh4",
+        dimension=2,
+        regions={
+            "domain": MeshRegion(kind="domain", tag=1),
+            "xmin": MeshRegion(kind="boundary", tag=2),
+        },
+        nodes=4,
+        cells=2,
+    )
+    retry = SolverChoices(
+        linear_method="iterative", time_scheme="implicit_euler", chosen_by="retry", reason="r"
+    )
+    transient = "solver: {time: {end: 1 min, step: 1 s}}"
+    left_out = case(TEMPERATURE, transient).model_copy(update={"choices": retry})
+    problem = build_problem(left_out, mesh)
+    assert (problem.linear.method, problem.linear.chosen_by) == ("iterative", "retry")
+    assert problem.linear.preconditioner == "amg"  # the backend's own
+    assert problem.time is not None
+    assert (problem.time.scheme, problem.time.chosen_by) == ("implicit_euler", "retry")
+    given = "solver: {time: {end: 1 min, step: 1 s, scheme: bdf2}, linear: {method: direct}}"
+    problem = build_problem(case(TEMPERATURE, given).model_copy(update={"choices": retry}), mesh)
+    assert (problem.linear.method, problem.linear.chosen_by) == ("direct", "case")
+    assert problem.time is not None
+    assert (problem.time.scheme, problem.time.chosen_by) == ("bdf2", "case")

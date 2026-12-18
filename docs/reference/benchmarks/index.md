@@ -7,6 +7,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | Benchmark | Rules |
 |---|---|
 | [Steady heat conduction with a fixed temperature and insulated sides](heat_transfer/fixed_temperature.md) | temperature nodal error ≤ 1e-09 K |
+| [Steady heat conduction with a fixed temperature, solved iteratively](heat_transfer/fixed_temperature_iterative.md) | temperature nodal error ≤ 1e-06 K |
 | [Steady heat conduction with convection, linear exact solution](heat_transfer/linear_convection.md) | temperature nodal error ≤ 1e-08 K |
 | [Steady heat conduction with convection on the unit cube, linear exact solution](heat_transfer/linear_convection_cube.md) | temperature nodal error ≤ 1e-08 K; temperature L2 error ≤ 1e-08 K·m^(d/2) |
 | [Steady heat conduction with a heat flux, linear exact solution](heat_transfer/linear_heat_flux.md) | temperature nodal error ≤ 1e-08 K |

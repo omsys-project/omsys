@@ -86,3 +86,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0077](0077-checks-after-the-solve.md) | Checks after the solve: convergence and balance | Accepted |
 | [0078](0078-dry-run.md) | Dry runs: the size of a case without solving it | Accepted |
 | [0079](0079-backend-auto.md) | `--backend auto`: ranking rules, recorded | Accepted |
+| [0080](0080-solver-choices-and-retries.md) | Solver settings from the mathematical character; retries on request | Accepted |

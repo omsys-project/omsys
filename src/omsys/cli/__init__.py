@@ -128,6 +128,9 @@ def _text_selection(selection: dict[str, Any] | None) -> None:
 
 def _text_run(result: dict[str, Any]) -> None:
     _text_selection(result["selection"])
+    for a in result["attempts"] or []:
+        method = f", {a['linear_method']}" if a["linear_method"] else ""
+        print(f"attempt {a['attempt']}: {a['backend']}{method}: {a['status']}")
     print(f"{result['status']}: {result['directory']}")
     for c in result["checks"] or []:
         of = "" if c["physics"] is None else f" of {c['physics']}"
@@ -277,7 +280,11 @@ def _call(args: argparse.Namespace) -> Outcome:
     if command == "run":
         output = None if args.output is None else Path(args.output)
         return commands.run(
-            Path(args.case), output=output, backend=args.backend, wall_time=args.wall_time
+            Path(args.case),
+            output=output,
+            backend=args.backend,
+            wall_time=args.wall_time,
+            retry_alternatives=args.retry_alternatives,
         )
     if command == "dry-run":
         return commands.dry_run(Path(args.case), backend=args.backend, wall_time=args.wall_time)
@@ -339,6 +346,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--wall-time",
         help='the run\'s wall time, at most the limit, e.g. "10 min" (default: the limit)',
+    )
+    p.add_argument(
+        "--retry-alternatives",
+        action="store_true",
+        help="after a failed solve, try the other solver settings the case leaves open, "
+        "then, with --backend auto, the other backends; every attempt is recorded",
     )
     p = command(
         "dry-run",

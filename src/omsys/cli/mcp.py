@@ -131,7 +131,10 @@ def build_server() -> MCPServer:
             '`backend` is needed when several are installed; "auto" has omsys choose '
             "by explicit rules, recorded with every backend's answer in run.json's "
             '`selection`. `wall_time` asks for less than the user\'s limit, e.g. "10 min". '
-            "Returns the status, the backend, how it was chosen, and the run directory; "
+            "`retry_alternatives` tries the solver settings the case leaves open, then, "
+            'with "auto", the other backends, after a failed solve; every attempt is '
+            "recorded. Returns the status, the backend, how it was chosen, the attempts "
+            "and the run directory; "
             "read run.json there for the full record."
         ),
         annotations=ToolAnnotations(
@@ -146,12 +149,17 @@ def build_server() -> MCPServer:
         output: str | None = None,
         backend: str | None = None,
         wall_time: str | float | None = None,
+        retry_alternatives: bool = False,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
             "run",
             lambda: commands.run(
-                Path(case), output=directory, backend=backend, wall_time=wall_time
+                Path(case),
+                output=directory,
+                backend=backend,
+                wall_time=wall_time,
+                retry_alternatives=retry_alternatives,
             ),
         )
 

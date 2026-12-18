@@ -109,6 +109,7 @@ returns this list.
 | `run.not_counted` | error | A backend that offers dry runs finished one without counting any unknowns. | Report it as a fault in the backend. |
 | `run.record_unreadable` | error | run.json is missing, unreadable or not an omsys-run/v1 record. | Give the directory of a run omsys wrote. |
 | `run.report_failed` | warning | The run report could not be written; run.json holds the full record. | Read run.json, or write the report again from it. |
+| `run.retried` | warning | With `--retry-alternatives`, an attempt failed and another was made; every attempt is in run.json's `attempts`. | Read the failed attempts in `attempts`; name the setting or backend that worked to make it the case's own. |
 | `run.unexpected_error` | error | The run stopped on an error omsys did not expect. | Report it as a fault in omsys or the backend, with the run directory. |
 | `run.unknown_field` | error | The backend wrote a result field that is not a field of the case's physics. | Fields must use the catalog's names; this is a fault in the backend. |
 | `runner.no_response` | error | A backend step's process ended without returning a result. | Read the step's log; the backend's environment may be missing or broken. |

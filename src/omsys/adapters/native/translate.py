@@ -192,11 +192,21 @@ def _heat(
     solver = case.case.solver
     if solver is not None and solver.time is not None:
         t = solver.time
+        # The schema's default fills `scheme` too: only one the case wrote is the case's.
+        scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] | None = None
+        if "scheme" in t.model_fields_set:
+            scheme = plain(t.scheme)
+        scheme_by: Literal["case", "default", "character", "retry"] = "case"
+        if scheme is None and case.choices is not None and case.choices.time_scheme:
+            scheme, scheme_by = case.choices.time_scheme, case.choices.chosen_by
+        elif scheme is None:
+            scheme, scheme_by = "implicit_euler", "default"
         time_settings = TimeSettings(
             start=float(plain(t.start)) if t.start is not None else 0.0,
             end=float(plain(t.end)),
             step=float(plain(t.step)),
-            scheme=plain(t.scheme) or "implicit_euler",
+            scheme=scheme,
+            chosen_by=scheme_by,
         )
     return {
         "conductivity": float(plain(material["conductivity"])),
@@ -246,15 +256,20 @@ def _elasticity(
 def linear_settings(case: SICase, default_preconditioner: Preconditioner) -> LinearSolverSettings:
     """Apply omsys's defaults to the case's linear solver settings (ADR 0057).
 
-    Heat conduction, and linear elasticity held against rigid motion, give symmetric
-    positive-definite systems: the default is a direct factorisation, and an
-    iterative method defaults to the backend's preconditioner.
+    The case's method wins; then omsys's choice (``case.choices``, ADR 0080); then a
+    direct factorisation. An iterative method defaults to the backend's preconditioner.
     """
     linear = case.case.solver.linear if case.case.solver else None
     given = linear.method if linear is not None else None
     preconditioner = linear.preconditioner if linear is not None else None
-    chosen_by: Literal["case", "default"] = "case" if given is not None else "default"
-    method: Literal["direct", "iterative"] = given or "direct"
+    chosen_by: Literal["case", "default", "character", "retry"] = "case"
+    method: Literal["direct", "iterative"]
+    if given is not None:
+        method = given
+    elif case.choices is not None and case.choices.linear_method is not None:
+        method, chosen_by = case.choices.linear_method, case.choices.chosen_by
+    else:
+        method, chosen_by = "direct", "default"
     if method == "iterative" and preconditioner is None:
         preconditioner = default_preconditioner
     return LinearSolverSettings(
@@ -302,5 +317,6 @@ def physics_settings(problem: PhysicsProblem) -> dict[str, Any]:
             "step": t.step,
             "steps": steps,
             "first_step": "implicit_euler" if t.scheme == "bdf2" else t.scheme,
+            "chosen_by": t.chosen_by,
         }
     return settings

@@ -353,3 +353,18 @@ def test_backend_auto_returns_the_choice(fakes: Path, monkeypatch: pytest.Monkey
     assert documents[1]["result"]["backend"] == "plain"
     record = json.loads((fakes / "auto" / "run.json").read_text("utf-8"))
     assert record["selection"]["candidates"][0]["issues"][0]["code"] == "backend.not_well_posed"
+
+
+def test_run_retries_alternatives_on_request(fakes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"flaky": Component("fake_backend:FlakyBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    case = str(fakes / "case.yaml")
+    tools, documents = session(
+        [("run", {"case": case, "output": str(fakes / "retried"), "retry_alternatives": True})]
+    )
+    (document,) = documents
+    Draft202012Validator(output_schema()).validate(document)
+    assert document["ok"] is True, document["issues"]
+    assert [a["status"] for a in document["result"]["attempts"]] == ["failed", "solved"]
+    run = next(t for t in tools if t.name == "run")
+    assert run.input_schema["properties"]["retry_alternatives"]["default"] is False

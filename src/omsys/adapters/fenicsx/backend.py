@@ -88,6 +88,7 @@ class FenicsxBackend:
                 ),
             },
             mesh_formats=["msh4"],
+            solver_choices=True,
             dry_run=True,
             parallel=True,
             platforms=["linux-64", "linux-aarch64", "osx-arm64"],

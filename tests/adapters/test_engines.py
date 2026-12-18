@@ -228,6 +228,31 @@ def test_a_dry_run_counts_what_the_run_solves(engine: str, tmp_path: Path) -> No
         assert counted.mesh == mesh, name
 
 
+def test_settings_the_case_leaves_out_are_chosen_from_its_character(
+    engine: str, tmp_path: Path
+) -> None:
+    """The engine applies omsys's choices and records who chose each setting (ADR 0080)."""
+    (tmp_path / "steady").mkdir()
+    steady = run_on(engine, tmp_path / "steady", square(CONVECTION))
+    assert steady.ok, steady.issues
+    record = steady.record
+    assert record["choices"]["chosen_by"] == "character"
+    linear = record["backend"]["settings"]["linear_solver"]
+    assert (linear["method"], linear["chosen_by"]) == ("direct", "character")
+    if engine != "fenicsx":
+        return  # MFEM runs no transient case
+    (tmp_path / "transient").mkdir()
+    text = (VALID / "transient_plate.yaml").read_text("utf-8")
+    transient = run_on(engine, tmp_path / "transient", text.replace("scheme: bdf2", ""))
+    assert transient.ok, transient.issues
+    time = transient.record["backend"]["settings"]["time"]
+    assert (time["scheme"], time["chosen_by"]) == ("implicit_euler", "character")
+    # A scheme the case names is the case's.
+    (tmp_path / "named").mkdir()
+    named = run_on(engine, tmp_path / "named", text)
+    assert named.record["backend"]["settings"]["time"]["chosen_by"] == "case"
+
+
 def test_solver_failure_is_reported(engine: str, tmp_path: Path) -> None:
     extra = (
         "solver: {linear: {method: iterative, preconditioner: none, max_iterations: 1, "

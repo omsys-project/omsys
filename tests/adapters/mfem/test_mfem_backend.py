@@ -24,7 +24,7 @@ from engines import (
 from jsonschema import Draft202012Validator
 
 from omsys.adapters.mfem.backend import MfemBackend
-from omsys.pipeline.interfaces import manifest_schema
+from omsys.pipeline.interfaces import Mesh, MeshRegion, SICase, SolverChoices, manifest_schema
 
 
 def test_capabilities(tmp_path: Path) -> None:
@@ -143,3 +143,37 @@ def test_a_mesh_of_order_three_is_refused(tmp_path: Path) -> None:
         ("mfem.unsupported_element", "/mesh", "order 3")
     ]
     assert run.results is None
+
+
+def test_a_retry_choice_reaches_the_problem_with_jacobi(tmp_path: Path) -> None:
+    """ADR 0080: the iterative alternative gets MFEM's own preconditioner."""
+    from omsys.model.case_text import parse_case_text
+    from omsys.model.validation import validate_case
+
+    text = (
+        "schema: omsys/v0.1\nproblem: {kind: field}\n"
+        "geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}\n"
+        "mesh: {generator: gmsh, size: 1}\nmaterials: {steel: {conductivity: 45}}\n"
+        "physics:\n  body:\n    type: heat_transfer\n    region: domain\n"
+        "    material: steel\n    boundary_conditions:\n"
+        "      - {boundary: xmin, type: temperature, value: 300 K}\n"
+    )
+    validation = validate_case(parse_case_text(text))
+    assert validation.ok, validation.issues
+    choice = SolverChoices(linear_method="iterative", chosen_by="retry", reason="r")
+    si = SICase.from_validation(validation).model_copy(update={"choices": choice})
+    (tmp_path / "m.msh").write_text("", encoding="utf-8")
+    regions = {
+        "domain": MeshRegion(kind="domain", tag=1),
+        "xmin": MeshRegion(kind="boundary", tag=2),
+    }
+    mesh = Mesh(
+        path=tmp_path / "m.msh", format="msh4", dimension=2, regions=regions, nodes=4, cells=2
+    )
+    native = MfemBackend().translate(si, mesh, tmp_path / "native")
+    linear = native.settings["linear_solver"]
+    assert (linear["method"], linear["preconditioner"], linear["chosen_by"]) == (
+        "iterative",
+        "jacobi",
+        "retry",
+    )

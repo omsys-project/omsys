@@ -83,6 +83,7 @@ class MfemBackend:
                 ),
             },
             mesh_formats=["msh4"],
+            solver_choices=True,
             dry_run=True,
             parallel=False,
             platforms=["linux-64", "osx-arm64"],

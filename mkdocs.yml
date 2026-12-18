@@ -49,6 +49,7 @@ nav:
       - Benchmarks:
           - reference/benchmarks/index.md
           - reference/benchmarks/heat_transfer/fixed_temperature.md
+          - reference/benchmarks/heat_transfer/fixed_temperature_iterative.md
           - reference/benchmarks/heat_transfer/linear_convection.md
           - reference/benchmarks/heat_transfer/linear_convection_cube.md
           - reference/benchmarks/heat_transfer/linear_heat_flux.md
