@@ -284,9 +284,10 @@
           }
         },
         "imbalance": { "description": "Balance: the sum of the terms.", "type": "array", "items": { "type": "number" } },
-        "scale": { "description": "Balance: the sum of the sizes of the terms, or the round-off scale of the body when that is larger (ADR 0077).", "type": "number" },
+        "scale": { "description": "Balance: the sum of the sizes of the terms.", "type": "number" },
         "relative": { "description": "Balance: the size of the imbalance over `scale`.", "type": "number" },
-        "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term.", "type": "number" }
+        "roundoff": { "description": "Balance: the round-off of the solve the imbalance may hold, 1e-13 times the number of unknowns times the body's stiffness and the largest value of its field, times its size in 3D (ADR 0077).", "type": "number" },
+        "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term, plus `roundoff`.", "type": "number" }
       }
     },
     "issue": {

@@ -50,10 +50,12 @@ MARGIN = 10.0
 with omsys's rule and with COARSE_RULE. For smooth loads on straight triangles, the
 degree-2 rule an engine may use errs by 0.6 to 1 times that difference (ADR 0077)."""
 
-ROUNDOFF = 1e-9
-"""When nothing flows, the terms are round-off. They are measured against this fraction of
-the body's own scale: its stiffness times the largest value of its field, times its size
-in 3D, such as k max|T| for heat in 2D."""
+ROUNDOFF = 1e-13
+"""The imbalance also holds the round-off of the solve, which grows with the number of
+unknowns N. It is allowed up to this times N times the body's own scale: its stiffness
+times the largest value of its field, times its size in 3D, such as k max|T| for heat
+in 2D. The largest measured on fixed temperatures up to 1.2 million unknowns, on both
+engines, is 2.5e-16 N k max|T| (ADR 0077)."""
 
 PRIMARY = {"heat_transfer": "temperature", "linear_elasticity": "displacement"}
 """The field each balance is computed from."""
@@ -564,16 +566,18 @@ def balance(
             details,
         )
     imbalance = _sum([t.values for t in terms])
-    scale = max(math.fsum(_norm(t.values) for t in terms), _floor(last, block, case, kind))
+    scale = math.fsum(_norm(t.values) for t in terms)
     size = _norm(imbalance)
     relative = size / scale if scale > 0 else 0.0  # the imbalance is at most the scale
-    allowed = TOLERANCE * scale + math.fsum(t.quadrature for t in terms)
+    roundoff = _roundoff(last, block, case, kind, record)
+    allowed = TOLERANCE * scale + math.fsum(t.quadrature for t in terms) + roundoff
     details |= {
         "time": last.time if (case.get("solver") or {}).get("time") else None,
         "terms": [t.to_dict() for t in terms],
         "imbalance": imbalance,
         "scale": scale,
         "relative": relative,
+        "roundoff": roundoff,
         "allowed": allowed,
     }
     if size > allowed:
@@ -588,21 +592,26 @@ def balance(
     return Check(
         "balance",
         "passed",
-        f"the {law['name']} balance closes to {relative:.3g} of its terms",
+        f"the {law['name']} balance closes: the imbalance is {size:.3g} {details['unit']}, "
+        f"{relative:.3g} of its terms; up to {allowed:.3g} passes",
         name,
         details,
     )
 
 
-def _floor(last: Read, block: dict[str, Any], case: dict[str, Any], kind: str) -> float:
-    """Return the scale below which the terms of a balance are round-off (ROUNDOFF)."""
+def _roundoff(
+    last: Read, block: dict[str, Any], case: dict[str, Any], kind: str, record: dict[str, Any]
+) -> float:
+    """Return the round-off of the solve the imbalance may hold (ROUNDOFF)."""
     np, _ = modules()
     stiffness = case["materials"][block["material"]].get(STIFFNESS[kind])
     if not isinstance(stiffness, int | float):
         return 0.0
+    dofs = ((record.get("diagnostics") or {}).get("dofs") or {}).get(PRIMARY[kind])
+    unknowns = dofs if isinstance(dofs, int) and dofs > 0 else last.values.size
     size = float(np.linalg.norm(np.ptp(last.points, axis=0)))
     largest = float(np.max(np.linalg.norm(last.values, axis=1))) if last.values.size else 0.0
-    return ROUNDOFF * float(stiffness) * largest * size ** (last.dimension - 2)
+    return ROUNDOFF * unknowns * float(stiffness) * largest * size ** (last.dimension - 2)
 
 
 # --- all of them ---------------------------------------------------------------------------

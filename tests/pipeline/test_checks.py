@@ -89,6 +89,20 @@ def test_an_unbalanced_result_fails_the_run_and_keeps_its_results(tmp_path: Path
     assert (result.directory / "results" / "results.vtkhdf").is_file()
 
 
+def test_where_nothing_flows_round_off_passes_and_more_does_not(tmp_path: Path) -> None:
+    fixed = CASE.replace("      - {boundary: xmax, type: heat_flux, value: 1 W/m^2}\n", "")
+    (tmp_path / "small").mkdir()
+    (tmp_path / "large").mkdir()
+    _, small = run(tmp_path / "small", "RoundOffBackend", fixed)
+    _, large = run(tmp_path / "large", "UnbalancedBackend", fixed)
+    assert small["status"] == "succeeded"
+    balance = small["post_solve"][1]
+    # 1e-13 W/m against 1e-13 N k max|T|, with N = 4 unknowns, k = 1 and max|T| = 2.
+    assert balance["roundoff"] == pytest.approx(8e-13)
+    assert balance["status"] == "passed"
+    assert large["status"] == "failed" and large["post_solve"][1]["status"] == "failed"
+
+
 def test_a_large_true_residual_fails_the_convergence_check(tmp_path: Path) -> None:
     result, record = run(tmp_path, "UnconvergedBackend")
     assert record["status"] == "failed"

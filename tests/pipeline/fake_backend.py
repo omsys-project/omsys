@@ -452,6 +452,12 @@ class UnsureBackend(ReactingBackend):
         return super().diagnostics(native, outcome).model_copy(update={"converged": None})
 
 
+class RoundOffBackend(ReactingBackend):
+    """Its fixed temperature supplies 1e-13 W/m: round-off, where nothing flows."""
+
+    REACTION = 1e-13
+
+
 class UnconvergedBackend(ReactingBackend):
     """Its one solve leaves a true relative residual of 1e-4."""
 
