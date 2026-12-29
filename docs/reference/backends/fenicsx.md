@@ -51,7 +51,7 @@ Only solver and preconditioner options pass, each with a single word or number a
 
 ## Errors
 
-- `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave an axis free, found before the run for a `rectangle` or `box` and once the mesh is read otherwise. Rigid rotations are not detected: hold the body against them too.
+- `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave the body free to slide or to rotate. A slide is found before the run for a `rectangle` or `box`, and everything else once the case is meshed, before it is solved.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
 - `backend.solver_failed`: the linear solver did not converge.
 - `backend.timed_out`: the run passed its wall time and was stopped.

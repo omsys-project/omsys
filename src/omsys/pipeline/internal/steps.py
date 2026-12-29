@@ -29,6 +29,7 @@ from omsys.pipeline.interfaces import (
     SICase,
 )
 from omsys.pipeline.internal.limits import Limits, check_disk, check_resources
+from omsys.pipeline.internal.supports import support_issues
 
 
 def resources_of(case: SICase) -> Resources:
@@ -175,12 +176,17 @@ def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
     """Check that a backend can read a mesh, and that the case fits its dimension and regions.
 
     Two names may be one boundary, which only the mesh tells, so conflicting conditions
-    are looked for again by tag.
+    are looked for again by tag. The mesh also tells whether the supports of an elastic
+    body hold it against every rigid motion (ADR 0082).
     """
     if mesh.format in manifest.mesh_formats:
         data = case.case.model_dump(mode="json", by_alias=True, exclude_unset=True)
-        return mesh_dimension_issues(data, mesh.dimension) + conflicting_condition_issues(
-            data, lambda name: mesh.regions[name].tag if name in mesh.regions else name
+        return (
+            mesh_dimension_issues(data, mesh.dimension)
+            + conflicting_condition_issues(
+                data, lambda name: mesh.regions[name].tag if name in mesh.regions else name
+            )
+            + support_issues(data, mesh)
         )
     return [
         Issue(

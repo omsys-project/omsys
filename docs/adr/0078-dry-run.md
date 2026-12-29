@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
+- Refined by: [0082](0082-supports-checked-on-the-mesh.md)
 - Refines: [0044](0044-simulator-for-agents.md), [0051](0051-backend-contract-v1.md), [0060](0060-cli-commands.md), [0076](0076-diagnostics-measured-alike.md)
 
 ## Context

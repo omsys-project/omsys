@@ -45,7 +45,7 @@ PyMFEM's wheels have no direct sparse solver of their own and no algebraic multi
 
 ## Errors
 
-- `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave an axis free.
+- `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave the body free to slide or to rotate, found before it is solved.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
 - `backend.solver_failed`: the iterative solver did not converge, or the direct solve found the matrix singular.
 - `backend.timed_out`: the run passed its wall time and was stopped.

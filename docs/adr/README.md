@@ -88,3 +88,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0079](0079-backend-auto.md) | `--backend auto`: ranking rules, recorded | Accepted |
 | [0080](0080-solver-choices-and-retries.md) | Solver settings from the mathematical character; retries on request | Accepted |
 | [0081](0081-stopping-engines-and-malformed-input.md) | Stopping a run stops its engine; malformed input is refused by name | Accepted |
+| [0082](0082-supports-checked-on-the-mesh.md) | The supports of an elastic body are checked on the mesh | Accepted |
