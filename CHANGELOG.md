@@ -76,6 +76,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- Elastic cases left free to rotate are refused with `backend.not_well_posed` before they are solved, on every backend, with the free motion named; only a slide along an axis used to be detected (ADR 0082).
 - Fixed: a run stopped by the disk limit or an interrupt left its solver running and writing; it is now stopped with the run (ADR 0081).
 - Fixed: a case with physics on one of several named domains gave 0 K in the others with an iterative solver; it is now refused with `mesh.domain_without_physics` (ADR 0081).
 - Fixed: `0100`, `1:30` and `1_000` in a case file were read as 64, 90 and 1000. Numbers now follow YAML 1.2, so `0100` is 100 and the other two are text (ADR 0081).

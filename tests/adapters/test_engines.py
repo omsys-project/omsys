@@ -356,7 +356,7 @@ def test_cube_from_a_file_free_along_z_is_refused_once_meshed(engine: str, tmp_p
         ("backend.not_well_posed", "/physics/body/boundary_conditions", "z")
     ]
     assert run.results is None
-    # A dry run refuses it too: the engine checks the supports before counting (ADR 0078).
+    # A dry run refuses it too: the supports are checked on the mesh (ADR 0082).
     (tmp_path / "dry").mkdir()
     case = tmp_path / "dry" / "case.yaml"
     case.write_text(text, encoding="utf-8")
@@ -365,8 +365,31 @@ def test_cube_from_a_file_free_along_z_is_refused_once_meshed(engine: str, tmp_p
     counted = dry_run_case(
         case, mesher=Component(GMSH_MESHER, GMSH), backend=Component(factory, environment)
     )
-    assert counted.status == "failed" and counted.dofs is None
+    assert counted.status == "refused" and counted.dofs is None
     assert [(i.code, i.found) for i in counted.issues] == [("backend.not_well_posed", "z")]
+
+
+BOX = "geometry: {shape: box, min: [0, 0, 0], max: [1, 1, 1]}"
+HINGED = """      - {boundary: xmin, type: displacement, x: 0 m}
+      - {boundary: zmin, type: displacement, y: 0 m}
+      - {boundary: ymin, type: displacement, z: 0 m}"""
+
+
+@pytest.mark.parametrize("method", ["direct", "iterative"])
+@pytest.mark.parametrize("order", [1, 2])
+def test_a_cube_free_to_rotate_is_refused(
+    engine: str, method: str, order: int, tmp_path: Path
+) -> None:
+    # Every axis is held, so the check for sliding passes; the cube still turns about x.
+    text = elastic(HINGED, plane="", size=f"0.5, order: {order}").replace(
+        "geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}", BOX
+    )
+    text += f"solver: {{linear: {{method: {method}}}}}\n"
+    run = solve(case_from(text), tmp_path, engine)
+    assert [(i.code, i.pointer, i.found) for i in run.issues] == [
+        ("backend.not_well_posed", "/physics/body/boundary_conditions", "rotation about x")
+    ]
+    assert run.results is None
 
 
 # --- whole runs ------------------------------------------------------------------------------

@@ -83,8 +83,8 @@ def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | No
     """Report an axis along which no displacement is prescribed: the body would slide.
 
     ``z`` is checked here only when the geometry is known to be three-dimensional;
-    otherwise the solver checks it once the mesh is read (``unheld_axes``). Rigid
-    rotations are not detected; a case must also prevent those.
+    otherwise the core checks it on the mesh, as it does rigid rotations (ADR 0082), and
+    the solver once it has read the mesh (``unheld_axes``).
     """
     axes = ("x", "y", "z") if dimension == 3 else ("x", "y")
     held = {

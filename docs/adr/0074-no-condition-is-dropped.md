@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Refined by: [0082](0082-supports-checked-on-the-mesh.md)
 - Amended by: [0081](0081-stopping-engines-and-malformed-input.md) (a named domain needs physics)
 - Refines: [0054](0054-gmsh-mesher.md), [0050](0050-validation-errors.md), [0062](0062-verification-harness.md)
 

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
+- Amended by: [0082](0082-supports-checked-on-the-mesh.md) (rigid rotations are detected, by the core)
 - Refines: [0057](0057-fenicsx-backend.md), [0066](0066-linear-elasticity.md)
 
 ## Context

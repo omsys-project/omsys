@@ -3,7 +3,8 @@
 ``omsys query`` uses it to find the cells of a region and the facets of a boundary:
 result files hold the field but not the regions, and the run directory keeps the mesh
 the backend solved on. Only what a query needs is read: the nodes, and the elements of
-the entities that belong to a physical group.
+the entities that belong to a physical group. The check of an elastic body's supports
+needs less, the nodes of each boundary (ADR 0082).
 """
 
 from __future__ import annotations
@@ -64,8 +65,8 @@ class _Tokens:
         return float(next(self._items))
 
 
-def read_gmsh(path: Path) -> GmshMesh:
-    """Read the nodes and physical groups of an ASCII MSH 4.1 file."""
+def _read(path: Path) -> dict[str, str]:
+    """Return the sections of an ASCII MSH 4.1 file."""
     try:
         raw = path.read_bytes()
     except OSError as err:
@@ -78,6 +79,12 @@ def read_gmsh(path: Path) -> GmshMesh:
     header = sections.get("MeshFormat", "").split()
     if len(header) < 2 or header[0] != "4.1" or header[1] != "0":
         raise MeshUnreadable("it is not in Gmsh's format 4.1 in ASCII")
+    return sections
+
+
+def read_gmsh(path: Path) -> GmshMesh:
+    """Read the nodes and physical groups of an ASCII MSH 4.1 file."""
+    sections = _read(path)
     try:
         physical = _entity_groups(sections.get("Entities", ""))
         nodes = _nodes(sections["Nodes"])
@@ -85,6 +92,37 @@ def read_gmsh(path: Path) -> GmshMesh:
     except (KeyError, StopIteration, ValueError) as err:
         raise MeshUnreadable(f"its sections are malformed ({err})") from err
     return GmshMesh(nodes=nodes, groups=groups)
+
+
+def read_boundaries(
+    path: Path, dimension: int
+) -> tuple[dict[int, tuple[float, float, float]], dict[int, set[int]]]:
+    """Read the nodes, and the node tags on each physical group of ``dimension``, by its tag.
+
+    Elements of any type are read, and those of other dimensions skipped.
+    """
+    sections = _read(path)
+    try:
+        physical = _entity_groups(sections.get("Entities", ""))
+        nodes = _nodes(sections["Nodes"])
+        boundaries: dict[int, set[int]] = {}
+        lines = iter(sections["Elements"].strip().splitlines())
+        blocks = int(next(lines).split()[0])
+        for _ in range(blocks):
+            of, entity, _, count = (int(v) for v in next(lines).split())
+            groups = physical.get((of, entity), []) if of == dimension else []
+            on: set[int] = set()
+            for _ in range(count):
+                element = next(lines)
+                if groups:
+                    on.update(int(v) for v in element.split()[1:])
+            for tag in groups:
+                boundaries.setdefault(tag, set()).update(on)
+        if not all(on <= nodes.keys() for on in boundaries.values()):
+            raise ValueError("an element has a node that is not listed")
+    except (KeyError, IndexError, StopIteration, ValueError) as err:
+        raise MeshUnreadable(f"its sections are malformed ({err})") from err
+    return nodes, boundaries
 
 
 def _entity_groups(text: str) -> dict[tuple[int, int], list[int]]:
