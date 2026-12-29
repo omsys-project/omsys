@@ -23,7 +23,7 @@ initial_temperature: { expression: "20 + 5*x", unit: degC }
 - `^` binds tighter than a minus sign and groups to the right: `-2^2` is −4 and `2^3^2` is 512.
 - Multiplication is always written: `2*x`, not `2x`.
 - `log` is the natural logarithm.
-- An expression may be at most 2000 characters long and nested at most 64 levels deep.
+- An expression may be at most 2000 characters long and nested at most 64 levels deep, and at most 160 operations may build on one another: write a longer sum in groups, `(a + b) + (c + d)`.
 - `t` may appear only in transient runs, that is, cases with `solver.time`.
 
 Problems are reported with `expression.*` [error codes](errors.md), with the column of the problem.

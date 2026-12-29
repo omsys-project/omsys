@@ -51,12 +51,14 @@ from omsys.adapters.native.problem import (
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
 from omsys.model.expressions import (
+    BinaryNode,
     CallNode,
     ConstantNode,
     ExpressionNode,
     NegateNode,
     NumberNode,
     VariableNode,
+    evaluate,
 )
 from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
 
@@ -78,7 +80,12 @@ _UFL_FUNCTIONS: dict[str, Callable[[Any], Any]] = {
 
 
 def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
-    """Translate an expression tree into UFL; nothing is evaluated as code."""
+    """Translate an expression tree into UFL; nothing is evaluated as code.
+
+    Operations on numbers alone are computed here, in real arithmetic: UFL would take
+    ``sqrt(-1)`` as a complex number. Raises ValueError or ArithmeticError where one has
+    no real value.
+    """
     if isinstance(node, NumberNode):
         return node.value
     if isinstance(node, ConstantNode):
@@ -91,8 +98,14 @@ def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
     if isinstance(node, NegateNode):
         return -to_ufl(node.operand, coordinates, t)
     if isinstance(node, CallNode):
-        return _UFL_FUNCTIONS[node.function](to_ufl(node.argument, coordinates, t))
+        argument = to_ufl(node.argument, coordinates, t)
+        if isinstance(argument, float):
+            return evaluate(CallNode(function=node.function, argument=NumberNode(value=argument)))
+        return _UFL_FUNCTIONS[node.function](argument)
     left, right = to_ufl(node.left, coordinates, t), to_ufl(node.right, coordinates, t)
+    if isinstance(left, float) and isinstance(right, float):
+        numbers = NumberNode(value=left), NumberNode(value=right)
+        return evaluate(BinaryNode(op=node.op, left=numbers[0], right=numbers[1]))
     if node.op == "+":
         return left + right
     if node.op == "-":
@@ -159,17 +172,26 @@ class Solver:
 
     # --- values ------------------------------------------------------------------------
 
-    def value(self, value: Value | None, t: Any) -> Any:
-        """Return a value in SI as UFL: a constant, or an expression with its conversion."""
+    def value(self, value: Value | None, t: Any, pointer: str) -> Any:
+        """Return a value in SI as UFL: a constant, or an expression with its conversion.
+
+        ``pointer`` names the value in the case, to refuse one that is not finite whatever
+        the point, such as ``1/0``.
+        """
         if value is None:
             return 0.0
         if isinstance(value, float):
             return value
-        result = to_ufl(value.tree, self.x, t)
-        if value.scale != 1.0:
-            result = value.scale * result
-        if value.offset != 0.0:
-            result = result + value.offset
+        try:
+            result = to_ufl(value.tree, self.x, t)
+            if value.scale != 1.0:
+                result = value.scale * result
+            if value.offset != 0.0:
+                result = result + value.offset
+        except (ArithmeticError, ValueError):  # UFL raises ValueError for 1/(0*x)
+            raise CaseIssue(not_finite(pointer, "the expression")) from None
+        if isinstance(result, float) and not math.isfinite(result):
+            raise CaseIssue(not_finite(pointer, "the expression"))
         return result
 
     def interpolate(
@@ -185,7 +207,7 @@ class Solver:
         Only the degrees of freedom in ``where`` are checked (all when None): a
         boundary value is checked on its boundary, not where it is merely extended.
         """
-        expression = self.value(value, t)
+        expression = self.value(value, t, pointer)
         if isinstance(expression, float):
             into.x.array[:] = expression
         else:
@@ -224,14 +246,14 @@ class Solver:
         assert p.conductivity is not None
         form = p.conductivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * self.dx
         if p.source is not None:
-            form -= self.value(p.source, t) * v * self.dx
+            form -= self.value(p.source, t, f"{p.physics}/source") * v * self.dx
         for condition in p.conditions:
             ds = self.ds(condition.tag)
             if condition.type == "heat_flux":
-                form -= self.value(condition.value, t) * v * ds
+                form -= self.value(condition.value, t, f"{condition.pointer}/value") * v * ds
             elif condition.type == "convection":
                 assert condition.coefficient is not None
-                ambient = self.value(condition.ambient, t)
+                ambient = self.value(condition.ambient, t, f"{condition.pointer}/ambient")
                 form -= condition.coefficient * (ambient - u) * v * ds
         return form
 
@@ -496,12 +518,17 @@ class Solver:
 
     # --- linear elasticity ------------------------------------------------------------------
 
-    def vector(self, components: Mapping[Axis, Value]) -> Any:
+    def vector(self, components: Mapping[Axis, Value], pointer: str) -> Any:
         """Return a vector of the mesh's dimension from components by axis; 0 where left out."""
         axes: tuple[Axis, ...] = ("x", "y", "z")[: self.problem.dimension]
         # steady: expressions cannot use t (ADR 0056), so it is given as 0
         return ufl.as_vector(
-            [self.value(components[a], self.zero) if a in components else self.zero for a in axes]
+            [
+                self.value(components[a], self.zero, f"{pointer}/{a}")
+                if a in components
+                else self.zero
+                for a in axes
+            ]
         )
 
     def displacement_conditions(self) -> list[fem.DirichletBC]:
@@ -515,7 +542,7 @@ class Solver:
             facets = self.facet_tags.find(condition.tag)
             for axis, value in condition.components.items():
                 sub = self.V.sub("xyz".index(axis))
-                expression = self.value(value, self.zero)
+                expression = self.value(value, self.zero, f"{condition.pointer}/{axis}")
                 if isinstance(expression, float):  # a constant, or one that folds to one
                     dofs = fem.locate_dofs_topological(sub, tdim - 1, facets)
                     found.append(fem.dirichletbc(np.float64(expression), dofs, sub))
@@ -562,14 +589,17 @@ class Solver:
         u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
         form = ufl.inner(stress(u), strain(v)) * self.dx
         if elasticity.body_force:
-            form -= ufl.inner(self.vector(elasticity.body_force), v) * self.dx
+            force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force")
+            form -= ufl.inner(force, v) * self.dx
         n = ufl.FacetNormal(self.mesh)
         for condition in elasticity.conditions:
             ds = self.ds(condition.tag)
             if condition.type == "traction":
-                form -= ufl.inner(self.vector(condition.components), v) * ds
+                traction = self.vector(condition.components, f"{condition.pointer}/value")
+                form -= ufl.inner(traction, v) * ds
             elif condition.type == "pressure":
-                form += self.value(condition.pressure, self.zero) * ufl.inner(n, v) * ds
+                pressure = self.value(condition.pressure, self.zero, f"{condition.pointer}/value")
+                form += pressure * ufl.inner(n, v) * ds
         uh = fem.Function(self.V)
         problem = self.linear_problem(form, uh, self.displacement_conditions())
         if petsc_options_for(self.problem, self.comm.size).get("pc_type") == "gamg":

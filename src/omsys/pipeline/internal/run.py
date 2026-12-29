@@ -485,6 +485,12 @@ class _Record:
             self.attempts = []
         run: BackendRun | None = None
         for n, (name, target, answer, choices) in enumerate(planned, start=1):
+            left = None if self.deadline is None else self.deadline - time.monotonic()
+            if left is not None and left <= 0:  # before the record names another backend
+                if run is not None:
+                    self.finish_attempts(run)
+                self.add([_out_of_time(self.limits)])
+                return None
             if isinstance(target, Component):  # another backend: auto's next in rank
                 issues = check_mesh(answer.manifest, si, mesh)
                 if any(i.severity == "error" for i in issues):
@@ -496,14 +502,7 @@ class _Record:
                 self.describe_backend(answer.manifest, target)
             else:
                 remote = target
-            if self.deadline is not None:
-                # The engine gets what is left of the run's wall time (ADR 0053).
-                left = self.deadline - time.monotonic()
-                if left <= 0:
-                    if run is not None:
-                        self.finish_attempts(run)
-                    self.add([_out_of_time(self.limits)])
-                    return None
+            if left is not None:  # the engine gets what is left of the wall time (ADR 0053)
                 resources = answer.resources.model_copy(update={"wall_time": left})
                 answer = dataclasses.replace(answer, resources=resources)
             case = si if choices is None else si.model_copy(update={"choices": choices})
@@ -670,6 +669,9 @@ class _Record:
                 )
             except StepFailed as failed:
                 answers.append(Answer(name, unavailable=failed.issue.message))
+                continue
+            except (OSError, ValueError) as err:  # such as a manifest omsys cannot read
+                answers.append(Answer(name, unavailable=f"{type(err).__name__}: {err}"))
                 continue
             answers.append(Answer(name, preflight=checked))
         selection = choose(answers, self.si)

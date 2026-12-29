@@ -255,14 +255,6 @@ def test_selection_problems(tmp_path: Path) -> None:
     ]
 
 
-def test_empty_shape(tmp_path: Path) -> None:
-    def flat(data: Any) -> None:
-        data["geometry"]["max"] = [1, 0]
-
-    outcome = mesh(case_from("unit_square.yaml", flat), tmp_path)
-    assert [(i.code, i.pointer) for i in outcome.issues] == [("mesh.empty_shape", "/geometry")]
-
-
 def test_geometry_without_a_domain(tmp_path: Path) -> None:
     text = MINIMAL.replace(
         "mesh: {generator: gmsh, size: 0.25}",
@@ -369,6 +361,22 @@ def test_an_unused_part_of_the_domain_is_left_out(tmp_path: Path) -> None:
     assert [i.code for i in outcome.issues] == ["mesh.overlapping_regions"]
 
 
+def test_a_named_domain_without_physics_is_refused(tmp_path: Path) -> None:
+    # Its cells would stay in the mesh, and an iterative solve would report 0 K there.
+    script = TWO_SQUARES.replace('"all") = {1, 2}', '"rest") = {2}')
+    (tmp_path / "two.geo").write_text(script, "utf-8")
+    outcome = mesh(geo_case("two.geo", tmp_path, domain="part"), tmp_path / "a")
+    assert outcome.mesh is None
+    assert [(i.code, i.pointer, i.found) for i in outcome.issues] == [
+        ("mesh.domain_without_physics", "/physics/body/region", "rest")
+    ]
+    # Without a name the other square is not in the mesh, which then holds the part alone.
+    unnamed = script.replace('Physical Surface("rest") = {2};\n', "")
+    (tmp_path / "two.geo").write_text(unnamed, "utf-8")
+    made = mesh(geo_case("two.geo", tmp_path, domain="part"), tmp_path / "b")
+    assert groups_of(made) == {"part": [1]}
+
+
 @pytest.mark.parametrize(
     ("high", "size"), [("[5e-7, 5e-7]", "1e-7"), ("[1, 1e-6]", "0.01")], ids=["tiny", "thin"]
 )
@@ -445,7 +453,8 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
     tested = {
         "mesh.file_not_found",
         "mesh.no_domain",
-        "mesh.empty_shape",
+        "mesh.empty_shape",  # checked during validation: tests/model/cases/rejected
+        "mesh.domain_without_physics",
         "mesh.empty_selection",
         "mesh.unknown_tag",
         "mesh.overlapping_regions",

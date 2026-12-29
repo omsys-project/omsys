@@ -36,7 +36,7 @@ returns this list.
 | `cli.unexpected_error` | error | The command stopped on an error omsys did not expect. | Report it as a fault in omsys, with the command line. |
 | `cli.unknown_backend` | error | No installed backend has this name. | Use a name `omsys backends` lists. |
 | `cli.unknown_physics` | error | The physics catalog has no entry with this name. | Use a name `omsys catalog` lists. |
-| `cli.unknown_schema` | error | There is no published schema with this name. | Use case, run, output or benchmark. |
+| `cli.unknown_schema` | error | There is no published schema with this name. | Use one of the names in `alternatives`. |
 | `cli.usage` | error | The command line is not valid. | Run `omsys <command> --help`. |
 | `compare.backends_required` | error | A comparison needs two backends or more, each named once. | Name two installed backends or more, each once; `omsys backends` lists them. |
 | `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |
@@ -65,6 +65,7 @@ returns this list.
 | `material.out_of_range` | error | A material property is outside the range its physics allows, such as a Poisson's ratio of 0.5 or more. | Correct the value; the allowed range is in `expected`. |
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
+| `mesh.domain_without_physics` | error | A named part of the geometry has no physics. The engines would keep its cells in the mesh with nothing to solve there, and report values that mean nothing. | Solve on a region that covers the whole mesh, or remove that part, or its physical group, from the geometry file. |
 | `mesh.empty_selection` | error | A region's box or plane selects nothing in the geometry. | Check the coordinates against the geometry. |
 | `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction. | Swap or correct the coordinates. |
 | `mesh.file_not_found` | error | A geometry or mesh file named in the case does not exist. | Give the path relative to the case file. |

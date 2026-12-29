@@ -117,6 +117,7 @@ def test_every_registered_code_is_produced_by_a_test_case() -> None:
         produced |= {issue.code for issue in run(path, strict=True).issues}
     assert not produced & FALLBACK_CODES
     model_codes = {c.code for c in registered_codes() if c.code.split(".")[0] in MODEL_AREAS}
+    model_codes.add("mesh.empty_shape")  # the one code of the mesh area found before meshing
     assert model_codes - FALLBACK_CODES == produced
 
 

@@ -12,6 +12,7 @@ when they are evaluated (ADR 0051).
 
 import copy
 import difflib
+import math
 import re
 from dataclasses import dataclass, field
 from functools import cache
@@ -29,6 +30,7 @@ IssueKind = Literal[
     "wrong_dimension",
     "delta_for_absolute",
     "below_absolute_zero",
+    "not_finite",
     "unknown_property",
     "unused_material",
     "bare_number",
@@ -195,7 +197,8 @@ def quantity_to_si(value: Any, dimension: str) -> float:
     """Convert one quantity to an SI number, checking its dimension.
 
     A bare number is already SI. Raises UnitError for unknown units, a wrong
-    dimension, or an absolute temperature below absolute zero.
+    dimension, an absolute temperature below absolute zero, or a value too large for
+    a float.
     """
     return _convert(value, dimension)[0]
 
@@ -205,6 +208,10 @@ def _convert(value: Any, dimension: str) -> tuple[float, Conversion, bool]:
     number, unit = _split(value)
     conversion = Conversion(1.0) if unit is None else unit_to_si(unit, dimension)
     si = conversion.apply(number)
+    if not math.isfinite(si):
+        raise UnitError(
+            "not_finite", f"{value!r} is not a finite number in SI", "a finite number", str(value)
+        )
     if DIMENSIONS[dimension].absolute and si < 0:
         raise UnitError(
             "below_absolute_zero",

@@ -6,6 +6,8 @@ so nothing it produces can be mistaken for a simulation result (AGENTS.md rule 2
 
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -161,6 +163,31 @@ class FillingBackend(FakeBackend):
 
     def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
         (native.directory / "filling.bin").write_bytes(bytes(2_000_000))
+        time.sleep(60)
+        return super().run(native, resources)
+
+
+class EngineBackend(FakeBackend):
+    """Starts an engine in a session of its own, as real backends do, and waits for it."""
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        engine = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
+        )
+        try:
+            (native.directory / "engine.pid").write_text(str(engine.pid), encoding="utf-8")
+            engine.wait()
+        finally:
+            engine.kill()
+            engine.wait()
+        return super().run(native, resources)
+
+
+class StubbornBackend(FakeBackend):
+    """Ignores the request to stop, as a call into a library may."""
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         time.sleep(60)
         return super().run(native, resources)
 

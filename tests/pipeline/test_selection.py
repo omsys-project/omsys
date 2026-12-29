@@ -178,6 +178,21 @@ def test_a_run_records_the_choice_and_runs_the_chosen_backend(tmp_path: Path) ->
     assert "choose-plain.capabilities" in steps and "backend.run" in steps
 
 
+def test_a_backend_whose_manifest_is_invalid_does_not_stop_the_choice(tmp_path: Path) -> None:
+    record = run(
+        tmp_path,
+        {
+            "a_broken": Component("fake_backend:BrokenManifestBackend", ENVIRONMENT),
+            "b_plain": Component("fake_backend:FakeBackend", ENVIRONMENT),
+        },
+    )
+    assert record["status"] == "succeeded", record["issues"]
+    assert [(c["name"], c["status"]) for c in record["selection"]["candidates"]] == [
+        ("a_broken", "unavailable"),
+        ("b_plain", "chosen"),
+    ]
+
+
 def test_a_case_on_two_ranks_chooses_the_parallel_backend(tmp_path: Path) -> None:
     record = run(
         tmp_path,

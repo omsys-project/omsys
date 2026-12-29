@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Amends: [0024](0024-geometry.md) (an existing mesh is given under `mesh`, not `geometry`)
-- Refined by: [0063](0063-parameters-and-placeholders.md), [0064](0064-material-files.md)
+- Refined by: [0063](0063-parameters-and-placeholders.md), [0064](0064-material-files.md), [0081](0081-stopping-engines-and-malformed-input.md)
 
 ## Context
 

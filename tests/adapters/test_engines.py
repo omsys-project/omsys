@@ -34,8 +34,11 @@ from engines import (
 )
 from jsonschema import Draft202012Validator
 
+from omsys.model.errors import Issue
+from omsys.model.expressions import MAX_HEIGHT
 from omsys.pipeline.interfaces import MeshRegion, Resources
 from omsys.pipeline.internal.run import Component, dry_run_case
+from omsys.pipeline.internal.runner import RemoteBackend, StepFailed, SubprocessRunner
 
 SQUARE = ROOT / "benchmarks" / "heat_transfer" / "manufactured_square.yaml"
 
@@ -101,10 +104,60 @@ def test_a_source_that_is_not_finite_gives_no_result(engine: str, tmp_path: Path
     source: {expression: "sqrt(x - 0.5)"}"""
     )
     run = solve(case_from(square(physics)), tmp_path, engine)
-    assert not run.ok_so_far
+    assert [i.code for i in run.issues] == ["backend.non_finite_value"]
     assert run.results is None
-    if engine == "fenicsx":  # MFEM evaluates it itself, and stops there
-        assert [i.code for i in run.issues] == ["backend.non_finite_value"]
+
+
+@pytest.mark.parametrize("formula", ["1/0", "(-1)^0.5", "abs((-1)^0.5)", "10^400"])
+@pytest.mark.parametrize("where", ["source", "temperature"])
+def test_a_constant_that_is_not_a_real_number_is_reported(
+    engine: str, where: str, formula: str, tmp_path: Path
+) -> None:
+    # UFL folds constants, taking a root of -1 as complex; the engine used to exit with status 1.
+    value = f'{{expression: "{formula}"}}'
+    source, fixed = (value, "300 K") if where == "source" else ("0", value)
+    physics = f"""    source: {source}
+    boundary_conditions:
+      - {{boundary: xmin, type: temperature, value: {fixed}}}"""
+    run = solve(case_from(square(physics)), tmp_path, engine)
+    pointer = "source" if where == "source" else "boundary_conditions/0/value"
+    assert [(i.code, i.pointer) for i in run.issues] == [
+        ("backend.non_finite_value", f"/physics/body/{pointer}")
+    ]
+    assert run.results is None
+
+
+def test_the_tallest_expression_accepted_is_solved(engine: str, tmp_path: Path) -> None:
+    terms = "+".join(["x"] * (MAX_HEIGHT + 1))
+    physics = (
+        FLUX
+        + f"""
+    source: {{expression: "{terms}"}}"""
+    )
+    run = solve(case_from(square(physics)), tmp_path, engine)
+    assert run.ok, run.issues
+
+
+def test_stopping_the_run_stops_the_solver(engine: str, tmp_path: Path) -> None:
+    # The disk limit and an interrupt stop the worker; the solver has a session of its own.
+    case = case_from(square(FLUX))
+    log = tmp_path / "native" / "engine.log"
+
+    def watch() -> Issue | None:
+        return Issue("limits.disk_exceeded", "", "stop") if log.exists() else None
+
+    require(engine)
+    factory, environment = ENGINES[engine]
+    remote = RemoteBackend(factory, SubprocessRunner(environment, tmp_path / "s", watch=watch))
+    native = remote.translate(case, mesh_of(case, tmp_path), tmp_path / "native")
+    with pytest.raises(StepFailed):
+        remote.run(native, Resources())
+    left = subprocess.run(
+        ["pgrep", "-f", f"omsys.adapters.{engine}.solver {native.directory}"],
+        capture_output=True,
+        check=False,
+    )
+    assert left.stdout == b""
 
 
 def test_a_condition_whose_boundary_is_not_in_the_mesh_is_refused(

@@ -806,7 +806,7 @@ register(
         "cli.unknown_schema",
         "error",
         "There is no published schema with this name.",
-        "Use case, run, output or benchmark.",
+        "Use one of the names in `alternatives`.",
     ),
     ErrorCode(
         "cli.invalid_wall_time",

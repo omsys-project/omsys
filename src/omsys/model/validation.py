@@ -39,6 +39,7 @@ _UNIT_CODES = {
     "wrong_dimension": "units.wrong_dimension",
     "delta_for_absolute": "units.delta_for_absolute",
     "below_absolute_zero": "units.below_absolute_zero",
+    "not_finite": "file.non_finite_number",
     "bare_number": "units.bare_number",
     "unknown_property": "material.unknown_property",
     "unused_material": "material.unused",
@@ -169,6 +170,7 @@ def validate_case(
         if units.ok and not _has_errors(issues):
             later = (
                 _time_issues(units.data)
+                + _shape_issues(units.data)
                 + _range_issues(units.data)
                 + _expression_issues(data, units.conversions, result)
             )
@@ -594,14 +596,25 @@ def _against(instance: Any, branch: dict[str, Any], pointer: str) -> list[Issue]
 # --- Finite numbers ---------------------------------------------------------------
 
 
+def _is_finite(number: int | float) -> bool:
+    try:
+        return math.isfinite(number)
+    except OverflowError:  # an integer no float can hold
+        return False
+
+
 def _non_finite(node: Any, pointer: str) -> list[Issue]:
-    if isinstance(node, float) and not math.isfinite(node):
+    if isinstance(node, int | float) and not _is_finite(node):
+        # Python refuses to write out a very long integer, so its text is not shown.
+        shown = repr(node) if isinstance(node, float) else "an integer too large for a float"
         return [
             Issue(
                 "file.non_finite_number",
                 pointer,
-                f"{node!r} is not a finite number",
-                found=repr(node),
+                f"{shown} is not a finite number"
+                if isinstance(node, float)
+                else f"{shown} is not a usable number",
+                found=shown,
             )
         ]
     if isinstance(node, dict):
@@ -944,6 +957,37 @@ def _expression_issues(
             )
             continue
         result.expressions[conversion.pointer] = tree
+    return issues
+
+
+def _shape_issues(si: dict[str, Any]) -> list[Issue]:
+    """Check in SI that the mesh size is positive and a built-in shape has an extent."""
+    issues: list[Issue] = []
+    size = si["mesh"].get("size")
+    if size is not None and not float(size) > 0:
+        issues.append(
+            Issue(
+                "schema.out_of_range",
+                "/mesh/size",
+                f"the mesh size must be more than 0; it is {float(size):g} m",
+                expected="more than 0",
+                found=f"{float(size):g} m",
+            )
+        )
+    geometry = si.get("geometry")
+    if isinstance(geometry, dict) and "shape" in geometry:
+        low, high = geometry["min"], geometry["max"]
+        empty = [a for a, lo, hi in zip("xyz", low, high, strict=False) if not hi > lo]
+        if empty:
+            issues.append(
+                Issue(
+                    "mesh.empty_shape",
+                    "/geometry",
+                    "every coordinate of `max` must be greater than that of `min`; it is not in "
+                    + ", ".join(empty),
+                    found=", ".join(empty),
+                )
+            )
     return issues
 
 

@@ -322,9 +322,25 @@ class SubprocessRunner:
         return _RESULTS[role][record.step].from_json_value(response.result)
 
 
+STOP_GRACE = 5.0
+"""Seconds a worker has, once told to stop, to stop the engine it started."""
+
+
 def _stop(process: subprocess.Popen[bytes]) -> None:
-    """Stop a worker and every process in its group."""
-    with contextlib.suppress(ProcessLookupError):
+    """Stop a worker and every process in its group.
+
+    An engine runs in a session of its own (ADR 0057), which a signal to the worker's
+    group does not reach. SIGTERM lets the worker stop it; what is left of the group
+    after ``STOP_GRACE`` seconds is killed.
+    """
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGTERM)
+        end = time.monotonic() + STOP_GRACE
+        while time.monotonic() < end:
+            process.poll()  # reaps the leader, which may be `pixi run`, not the worker
+            os.killpg(process.pid, 0)  # raises once no process is left in the group
+            time.sleep(0.02)
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait()
 

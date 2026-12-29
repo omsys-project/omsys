@@ -465,8 +465,8 @@ class _Builder:
         An engine reads one tag per facet or cell, so groups never overlap (ADR 0074):
         regions of the same entities share one group, a region the physics uses comes
         before one it does not, and an unused region that overlaps another is left out.
-        None, with the issues, when two used regions overlap in part, or when leaving a
-        domain out would leave its cells out of the mesh.
+        None, with the issues, when two used regions overlap in part, when leaving a
+        domain out would leave its cells out of the mesh, or when a domain has no physics.
         """
         used: dict[str, str] = {}
         for pointer, name, _ in self._uses():
@@ -499,6 +499,19 @@ class _Builder:
                         "splitting the larger one",
                     )
                 )
+        idle = sorted(n for n, g in groups.items() if g not in used and regions[n].kind == "domain")
+        if idle:
+            failed = True
+            pointer = next(p for p, _, kind in self._uses() if kind == "domain")
+            self.issues.append(
+                Issue(
+                    "mesh.domain_without_physics",
+                    pointer,
+                    f"no physics is solved on {', '.join(map(repr, idle))}, which the mesh "
+                    "would hold too",
+                    found=", ".join(idle),
+                )
+            )
         return None if failed else groups
 
     def _physical_groups(
@@ -545,12 +558,6 @@ register(
         "Check that the geometry file holds a 2D or 3D body.",
     ),
     ErrorCode(
-        "mesh.empty_shape",
-        "error",
-        "A built-in shape has no extent: `max` is not greater than `min` in every direction.",
-        "Swap or correct the coordinates.",
-    ),
-    ErrorCode(
         "mesh.empty_selection",
         "error",
         "A region's box or plane selects nothing in the geometry.",
@@ -568,5 +575,13 @@ register(
         "Two regions share part of the geometry but not all of it, so the mesh cannot say "
         "which of them a facet or cell belongs to.",
         "Use regions that are the same or share nothing.",
+    ),
+    ErrorCode(
+        "mesh.domain_without_physics",
+        "error",
+        "A named part of the geometry has no physics. The engines would keep its cells in the "
+        "mesh with nothing to solve there, and report values that mean nothing.",
+        "Solve on a region that covers the whole mesh, or remove that part, or its physical "
+        "group, from the geometry file.",
     ),
 )

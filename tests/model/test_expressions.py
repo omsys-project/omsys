@@ -10,6 +10,7 @@ from omsys.model.case_text import parse_case_text
 from omsys.model.expressions import (
     FUNCTIONS,
     MAX_DEPTH,
+    MAX_HEIGHT,
     BinaryNode,
     CallNode,
     ExpressionError,
@@ -22,6 +23,7 @@ from omsys.model.expressions import (
     variables_of,
 )
 from omsys.model.validation import validate_case
+from omsys.pipeline.interfaces import ExpressionConversion
 
 CASES = Path(__file__).parent / "cases"
 TREE = TypeAdapter(ExpressionNode)
@@ -102,6 +104,26 @@ def test_limits() -> None:
     assert failed.value.code == "expression.too_complex"
     parse_expression("(" * MAX_DEPTH + "1" + ")" * MAX_DEPTH)
     parse_expression("-" * MAX_DEPTH + "1")
+
+
+def test_the_tallest_tree_accepted_survives_the_messages_between_processes() -> None:
+    # A sum nests to the left: 400 terms used to pass here and crash the run.
+    longest = "+".join(["x"] * (MAX_HEIGHT + 1))
+    with pytest.raises(ExpressionError, match="group a long sum") as failed:
+        parse_expression(longest + "+x")
+    assert failed.value.code == "expression.too_complex"
+    entry = ExpressionConversion(
+        dimension="length", scale=1.0, formula=longest, tree=parse_expression(longest)
+    )
+    assert ExpressionConversion.from_json(entry.to_json()) == entry
+    grouped = "+".join(["(" + "+".join(["x"] * 100) + ")"] * 5)
+    parse_expression(grouped)
+
+
+@pytest.mark.parametrize("text", ["sqrt(-1)", "1/0", "(-1)^0.5", "abs((-1)^0.5)", "10^400"])
+def test_a_formula_without_a_real_value_raises(text: str) -> None:
+    with pytest.raises((ValueError, ArithmeticError)):
+        evaluate(parse_expression(text))
 
 
 def test_tree_round_trips_through_json() -> None:

@@ -87,3 +87,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0078](0078-dry-run.md) | Dry runs: the size of a case without solving it | Accepted |
 | [0079](0079-backend-auto.md) | `--backend auto`: ranking rules, recorded | Accepted |
 | [0080](0080-solver-choices-and-retries.md) | Solver settings from the mathematical character; retries on request | Accepted |
+| [0081](0081-stopping-engines-and-malformed-input.md) | Stopping a run stops its engine; malformed input is refused by name | Accepted |

@@ -778,7 +778,7 @@ def _steps(record: dict[str, Any]) -> list[Block]:
         return [*blocks, Paragraph(("No steps ran.",))]
     return [
         *blocks,
-        Paragraph(("Grouped by role, backend then mesher, each group in the order run.",)),
+        Paragraph(("Grouped by role, each group in the order run.",)),
         Table(
             ("Environment", "Step", "Exit code", "Log"),
             tuple(
