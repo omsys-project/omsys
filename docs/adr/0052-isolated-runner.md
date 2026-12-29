@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Amended by: [0057](0057-fenicsx-backend.md) (the runner stops a step's process group)
+- Amended by: [0057](0057-fenicsx-backend.md) (the runner stops a step's process group), [0081](0081-stopping-engines-and-malformed-input.md) (it asks the step to stop first)
 - Refines: [0012](0012-isolated-backend-runners.md)
 
 ## Context

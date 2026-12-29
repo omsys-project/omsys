@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Refined by: [0074](0074-no-condition-is-dropped.md)
+- Refined by: [0074](0074-no-condition-is-dropped.md), [0081](0081-stopping-engines-and-malformed-input.md)
 
 ## Context
 

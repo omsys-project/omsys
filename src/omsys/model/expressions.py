@@ -46,6 +46,9 @@ MAX_LENGTH = 2000
 """Longest expression accepted, in characters."""
 MAX_DEPTH = 64
 """Deepest nesting accepted, in parentheses, calls and unary signs."""
+MAX_HEIGHT = 160
+"""Tallest tree accepted: ``a + b + c`` nests to the left, one level per operator. Pydantic
+writes and reads fewer than 200 levels, and backends walk the tree by recursion."""
 
 Variable = Literal["x", "y", "z", "t"]
 Function = Literal[
@@ -174,6 +177,8 @@ class _Parser:
         self.tokens = _tokens(text)
         self.index = 0
         self.depth = 0
+        self.heights: dict[int, int] = {}
+        """The height of each operation and call made so far, by ``id``; a leaf has 0."""
 
     @property
     def token(self) -> _Token:
@@ -212,6 +217,22 @@ class _Parser:
         finally:
             self.depth -= 1
 
+    def grown(self, node: ExpressionNode, *children: ExpressionNode) -> ExpressionNode:
+        """Return ``node``, made of ``children``, unless the tree is now too tall."""
+        height = 1 + max(self.heights.get(id(child), 0) for child in children)
+        if height > MAX_HEIGHT:
+            raise ExpressionError(
+                "expression.too_complex",
+                f"more than {MAX_HEIGHT} operations build on one another; group a long sum or "
+                "product with parentheses, as in (a + b) + (c + d)",
+                self.token.column,
+            )
+        self.heights[id(node)] = height
+        return node
+
+    def binary(self, op: Operator, left: ExpressionNode, right: ExpressionNode) -> ExpressionNode:
+        return self.grown(BinaryNode(op=op, left=left, right=right), left, right)
+
     def parse(self) -> ExpressionNode:
         node = self.expression()
         if self.token.kind != "end":
@@ -222,28 +243,30 @@ class _Parser:
         node = self.term()
         while self.token.text in ("+", "-"):
             op: Operator = "+" if self.take().text == "+" else "-"
-            node = BinaryNode(op=op, left=node, right=self.term())
+            node = self.binary(op, node, self.term())
         return node
 
     def term(self) -> ExpressionNode:
         node = self.unary()
         while self.token.text in ("*", "/"):
             op: Operator = "*" if self.take().text == "*" else "/"
-            node = BinaryNode(op=op, left=node, right=self.unary())
+            node = self.binary(op, node, self.unary())
         return node
 
     def unary(self) -> ExpressionNode:
         if self.token.text in ("-", "+"):
             sign = self.take().text
             operand = self.nested(self.unary)
-            return NegateNode(operand=operand) if sign == "-" else operand
+            if sign == "+":
+                return operand
+            return self.grown(NegateNode(operand=operand), operand)
         return self.power()
 
     def power(self) -> ExpressionNode:
         base = self.atom()
         if self.token.text == "^":
             self.take()
-            return BinaryNode(op="^", left=base, right=self.nested(self.unary))
+            return self.binary("^", base, self.nested(self.unary))
         return base
 
     def atom(self) -> ExpressionNode:
@@ -280,7 +303,8 @@ class _Parser:
             self.take()
             argument = self.nested(self.expression)
             self.expect(")")
-            return CallNode(function=token.text, argument=argument)  # type: ignore[arg-type]
+            call = CallNode(function=token.text, argument=argument)  # type: ignore[arg-type]
+            return self.grown(call, argument)
         if token.text in VARIABLES:
             return VariableNode(name=token.text)  # type: ignore[arg-type]
         if token.text in CONSTANTS:
@@ -333,7 +357,11 @@ _MATH: dict[str, Callable[[float], float]] = {
 def evaluate(
     node: ExpressionNode, *, x: float = 0.0, y: float = 0.0, z: float = 0.0, t: float = 0.0
 ) -> float:
-    """Evaluate a tree at one point, in plain floating point (for checks and tests)."""
+    """Evaluate a tree at one point, in plain floating point.
+
+    Raises ValueError or ArithmeticError where the formula has no real value, such as
+    ``sqrt(-1)``, ``(-1)^0.5`` or ``1/0``.
+    """
     values = {"x": x, "y": y, "z": z, "t": t}
 
     def walk(n: ExpressionNode) -> float:
@@ -356,6 +384,9 @@ def evaluate(
             return left * right
         if n.op == "/":
             return left / right
-        return float(left**right)
+        power = left**right
+        if isinstance(power, complex):
+            raise ValueError("a negative number to a fractional power is not real")
+        return float(power)
 
     return walk(node)

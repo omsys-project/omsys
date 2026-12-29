@@ -73,13 +73,27 @@ KINDS = {1: "Scalars", 3: "Vectors", 9: "Tensors"}
 Point = Callable[[float, float, float], float]
 
 
-def point_function(value: Value) -> Point:
-    """Return a value in SI as a function of a point, with t = 0 (steady)."""
+def point_function(value: Value, pointer: str) -> Point:
+    """Return a value in SI as a function of a point, with t = 0 (steady).
+
+    The function stops the run where the value is not finite; ``pointer`` names the
+    value in the case.
+    """
     if isinstance(value, float):
         constant = value
         return lambda x, y, z: constant
     tree, scale, offset = value.tree, value.scale, value.offset
-    return lambda x, y, z: scale * evaluate(tree, x=x, y=y, z=z) + offset
+
+    def at(x: float, y: float, z: float) -> float:
+        try:
+            found = scale * evaluate(tree, x=x, y=y, z=z) + offset
+        except (ArithmeticError, ValueError):  # 1/0, sqrt(-1), (-1)^0.5
+            found = math.nan
+        if not math.isfinite(found):
+            raise CaseIssue(not_finite(pointer, f"the value at ({x:g}, {y:g}, {z:g}) m"))
+        return found
+
+    return at
 
 
 def scaled(function: Point, factor: float) -> Point:
@@ -377,9 +391,8 @@ class Solver:
         a.AddDomainIntegrator(mfem.DiffusionIntegrator(self.constant(p.conductivity)), self.domain)
         b = mfem.LinearForm(self.scalar)
         if p.source is not None:
-            b.AddDomainIntegrator(
-                mfem.DomainLFIntegrator(self.scalar_coefficient(p.source)), self.domain
-            )
+            source = self.scalar_coefficient(p.source, f"{p.physics}/source")
+            b.AddDomainIntegrator(mfem.DomainLFIntegrator(source), self.domain)
         T = mfem.GridFunction(self.scalar)
         T.Assign(0.0)
         values = T.GetDataArray()
@@ -393,15 +406,18 @@ class Solver:
             elif condition.type == "heat_flux":
                 assert condition.value is not None
                 b.AddBoundaryIntegrator(
-                    mfem.BoundaryLFIntegrator(self.scalar_coefficient(condition.value)),
+                    mfem.BoundaryLFIntegrator(
+                        self.scalar_coefficient(condition.value, f"{condition.pointer}/value")
+                    ),
                     self.boundary(condition.tag),
                 )
             else:  # convection: h (T_ambient - T) into the domain
                 assert condition.coefficient is not None and condition.ambient is not None
                 h = condition.coefficient
                 dofs = self.essential(self.scalar, condition.tag)
-                self.temperature(condition.ambient, dofs, f"{condition.pointer}/ambient")
-                ambient = scaled(point_function(condition.ambient), h)
+                pointer = f"{condition.pointer}/ambient"
+                self.temperature(condition.ambient, dofs, pointer)
+                ambient = scaled(point_function(condition.ambient, pointer), h)
                 a.AddBoundaryIntegrator(
                     mfem.BoundaryMassIntegrator(self.constant(h)), self.boundary(condition.tag)
                 )
@@ -452,7 +468,11 @@ class Solver:
         b = mfem.LinearForm(space)
         if elasticity.body_force:
             b.AddDomainIntegrator(
-                mfem.VectorDomainLFIntegrator(self.vector_coefficient(elasticity.body_force)),
+                mfem.VectorDomainLFIntegrator(
+                    self.vector_coefficient(
+                        elasticity.body_force, f"{self.problem.physics}/body_force"
+                    )
+                ),
                 self.domain,
             )
         u = mfem.GridFunction(space)
@@ -471,12 +491,15 @@ class Solver:
                     fixed.append((condition.pointer, component, dofs))
             elif condition.type == "traction":
                 b.AddBoundaryIntegrator(
-                    mfem.VectorBoundaryLFIntegrator(self.vector_coefficient(condition.components)),
+                    mfem.VectorBoundaryLFIntegrator(
+                        self.vector_coefficient(condition.components, f"{condition.pointer}/value")
+                    ),
                     self.boundary(condition.tag),
                 )
             else:  # a pressure pushes against the outward normal: traction -p n
                 assert condition.pressure is not None
-                pushing = scaled(point_function(condition.pressure), -1.0)
+                pressure = point_function(condition.pressure, f"{condition.pointer}/value")
+                pushing = scaled(pressure, -1.0)
                 b.AddBoundaryIntegrator(
                     mfem.VectorBoundaryFluxLFIntegrator(self.keep_alive(PointCoefficient(pushing))),
                     self.boundary(condition.tag),
@@ -540,17 +563,18 @@ class Solver:
         """Return a constant coefficient."""
         return self.keep_alive(mfem.ConstantCoefficient(value))
 
-    def scalar_coefficient(self, value: Value) -> Any:
+    def scalar_coefficient(self, value: Value, pointer: str) -> Any:
         """Return a value in SI as a coefficient."""
         if isinstance(value, float):
             return self.constant(value)
-        return self.keep_alive(PointCoefficient(point_function(value)))
+        return self.keep_alive(PointCoefficient(point_function(value, pointer)))
 
-    def vector_coefficient(self, components: dict[Axis, Value]) -> Any:
+    def vector_coefficient(self, components: dict[Axis, Value], pointer: str) -> Any:
         """Return a vector of the mesh's dimension from components by axis; 0 where left out."""
+        axes: tuple[Axis, ...] = ("x", "y", "z")
         functions = [
-            point_function(components[axis]) if axis in components else point_function(0.0)
-            for axis in ("x", "y", "z")[: self.dimension]
+            point_function(components.get(axis, 0.0), f"{pointer}/{axis}")
+            for axis in axes[: self.dimension]
         ]
         return self.keep_alive(VectorPointCoefficient(functions))
 
@@ -571,13 +595,8 @@ class Solver:
 
     def at_nodes(self, value: Value, nodes: np.ndarray, pointer: str) -> np.ndarray:
         """Return a value at scalar-space nodes, as Lagrange interpolation needs it."""
-        function = point_function(value)
-        try:
-            found = np.array([function(*self.points[n]) for n in nodes], dtype=float)
-        except (ArithmeticError, ValueError, TypeError):  # sqrt(-1), 1/0, (-1)^0.5
-            raise CaseIssue(not_finite(pointer, "the value at a mesh node")) from None
-        self.require_finite(found, pointer, "the value at a mesh node")
-        return found
+        function = point_function(value, pointer)
+        return np.array([function(*self.points[n]) for n in nodes], dtype=float)
 
     # --- output -----------------------------------------------------------------------------
 

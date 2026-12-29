@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from test_interfaces import run_steps, si_case, square_mesh
 
+import omsys.pipeline.internal.runner as runner_module
+from omsys.model.errors import Issue
 from omsys.pipeline.interfaces import Backend, Manifest, Resources
 from omsys.pipeline.internal.runner import (
     STEP_ARGUMENTS,
@@ -125,6 +127,35 @@ def test_wall_time_limit_stops_the_run(tmp_path: Path) -> None:
         backend.run(native, Resources(wall_time=1.0))
     assert failed.value.issue.code == "runner.timeout"
     assert failed.value.record.exit_code is None
+    assert failed.value.record.seconds < 30
+
+
+def test_stopping_a_step_lets_the_backend_stop_its_engine(tmp_path: Path) -> None:
+    # The engine is in a session of its own, which killing the worker's group leaves running.
+    pid = tmp_path / "native" / "engine.pid"
+
+    def watch() -> Issue | None:
+        return Issue("limits.disk_exceeded", "", "stop") if pid.is_file() else None
+
+    runner = SubprocessRunner(ENVIRONMENT, tmp_path / "steps", watch=watch)
+    backend = RemoteBackend("fake_backend:EngineBackend", runner)
+    native = backend.translate(si_case(), square_mesh(tmp_path), tmp_path / "native")
+    with pytest.raises(StepFailed) as failed:
+        backend.run(native, Resources())
+    assert failed.value.issue.code == "limits.disk_exceeded"
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text("utf-8")), 0)
+
+
+def test_a_worker_that_does_not_end_is_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner_module, "STOP_GRACE", 0.5)
+    backend, _ = remote("StubbornBackend", tmp_path, grace=0.0)
+    native = backend.translate(si_case(), square_mesh(tmp_path), tmp_path / "native")
+    with pytest.raises(StepFailed) as failed:
+        backend.run(native, Resources(wall_time=3.0))
+    assert failed.value.issue.code == "runner.timeout"
     assert failed.value.record.seconds < 30
 
 

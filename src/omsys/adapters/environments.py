@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ def environment_python(name: str, variable: str) -> list[str]:
     """
     explicit = os.environ.get(variable)
     if explicit:
-        return explicit.split()
+        return shlex.split(explicit)
     for parent in Path(__file__).resolve().parents:
         candidate = parent / ".pixi" / "envs" / name / "bin" / "python"
         if candidate.exists():

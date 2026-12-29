@@ -76,6 +76,15 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- Fixed: a run stopped by the disk limit or an interrupt left its solver running and writing; it is now stopped with the run (ADR 0081).
+- Fixed: a case with physics on one of several named domains gave 0 K in the others with an iterative solver; it is now refused with `mesh.domain_without_physics` (ADR 0081).
+- Fixed: `0100`, `1:30` and `1_000` in a case file were read as 64, 90 and 1000. Numbers now follow YAML 1.2, so `0100` is 100 and the other two are text (ADR 0081).
+- Fixed: impossible dates, very large integers, deep nesting and very long sums stopped `omsys check` or the run with a Python exception, and `"1e999 m"` was accepted as infinity; each now gives a coded issue (ADR 0081).
+- Fixed: `omsys check` accepted a mesh size of 0 or less and a shape without extent (ADR 0081).
+- Fixed: expressions without a finite value, such as `1/0`, could give `backend.run_failed`; both backends now report `backend.non_finite_value` with a pointer to the value (ADR 0081).
+- Fixed: with `--backend auto`, one installed backend with an invalid manifest stopped the run; it is now recorded as unavailable.
+- Fixed: when the wall time ran out between two attempts of `--retry-alternatives`, the record could name the next backend for the last attempt's results.
+- `OMSYS_<NAME>_PYTHON` variables are split as a shell does, so a path with spaces can be quoted.
 - Fixed: the energy balance failed a correct iterative solve with fixed temperatures only, since it did not allow the residual the solver leaves. The residual is now allowed while it is small against the terms. Where it is not, a balance that a direct solve's allowance would not pass, but that the residual may explain, is reported as not checked (`check.not_checked`), since it cannot be told from the residual; one off by more still fails. The checks also read the solver settings that ran rather than the case's. New benchmark `fixed_temperature_iterative` (ADR 0080).
 
 - Every convergence record's residual is now the true relative residual ‖b − A x‖ / ‖b‖ of the assembled system, computed by both backends after every solve. FEniCSx used to record PETSc's norm, 0 for a direct solve and the preconditioned norm for conjugate gradients; MFEM recorded an absolute or preconditioned norm (ADR 0076).

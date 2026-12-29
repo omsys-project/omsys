@@ -9,9 +9,11 @@ response. It exits with status 0 when a response was written, whatever it says.
 from __future__ import annotations
 
 import importlib
+import signal
 import sys
 import traceback
 from pathlib import Path
+from types import FrameType
 
 from omsys.pipeline.interfaces import Message
 from omsys.pipeline.internal.runner import (
@@ -46,8 +48,15 @@ def handle(request: StepRequest) -> StepResponse:
         )
 
 
+def _terminated(number: int, frame: FrameType | None) -> None:
+    """End the worker by an exception, so the step stops the engine it started."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # once: nothing interrupts the clean-up
+    raise SystemExit(128 + number)
+
+
 def main(argv: list[str]) -> int:
     """Read the request file, run the step, write the response file."""
+    signal.signal(signal.SIGTERM, _terminated)
     request_path, response_path = (Path(arg) for arg in argv)
     request = StepRequest.from_json(request_path.read_bytes())
     response = handle(request)

@@ -316,6 +316,11 @@ register(
         "Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`.",
     ),
     _e(
+        "mesh.empty_shape",
+        "A built-in shape has no extent: `max` is not greater than `min` in every direction.",
+        "Swap or correct the coordinates.",
+    ),
+    _e(
         "reference.unknown_region",
         "A region name is not defined.",
         "Use a defined region (see `alternatives`) or define it under `regions`.",

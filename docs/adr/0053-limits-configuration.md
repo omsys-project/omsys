@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Refines: [0028](0028-resource-limits-and-no-command-execution.md)
-- Refined by: [0065](0065-trusted-input-files-and-whole-run-limits.md)
+- Refined by: [0065](0065-trusted-input-files-and-whole-run-limits.md), [0081](0081-stopping-engines-and-malformed-input.md)
 
 ## Context
 

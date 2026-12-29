@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Refines: [0047](0047-physics-section-and-heat-transfer.md)
+- Amended by: [0081](0081-stopping-engines-and-malformed-input.md) (the tree's height is limited)
 - Amends: [0051](0051-backend-contract-v1.md) (expression entries carry the formula and tree)
 
 ## Context
