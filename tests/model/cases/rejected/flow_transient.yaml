@@ -1,0 +1,25 @@
+# issue: model.unsupported_analysis "/solver/time"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.05
+materials:
+  fluid: { density: 1 kg/m^3, dynamic_viscosity: 0.01 Pa*s }
+physics:
+  cavity:
+    type: incompressible_flow
+    region: domain
+    material: fluid
+    boundary_conditions:
+      - { boundary: xmin, type: velocity, value: { x: 0 m/s } }
+      - { boundary: xmax, type: velocity, value: { x: 0 m/s } }
+      - { boundary: ymin, type: velocity, value: { x: 0 m/s } }
+      - { boundary: ymax, type: velocity, value: { x: 1 m/s } }
+solver:
+  time: { end: 1 s, step: 0.1 s }

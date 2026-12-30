@@ -284,6 +284,11 @@ register(
         "Keep one of them, or put them on boundaries that share nothing.",
     ),
     _e(
+        "model.boundary_without_condition",
+        "A physics that needs a condition on every boundary has a boundary without one.",
+        "Give each boundary a condition; a wall at rest is a `velocity` of 0 m/s.",
+    ),
+    _e(
         "model.invalid_time_range",
         "The end time is not after the start time.",
         "Make `solver.time.end` greater than `solver.time.start`.",

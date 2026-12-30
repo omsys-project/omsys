@@ -179,6 +179,7 @@ SWEEP = {
     "parameters.yaml": ("succeeded", ["backend.setting_not_used"]),
     "unit_square.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
+    "lid_driven_cavity.yaml": ("refused", ["backend.unsupported_physics"]),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
     "elastic_plate.yaml": ("succeeded", []),
     "elastic_cube.yaml": ("succeeded", []),

@@ -75,6 +75,7 @@ returns this list.
 | `mfem.preconditioner_not_available` | error | The case asks for a preconditioner PyMFEM's serial build does not have. | Use `jacobi`, `ilu` or `none`, or another backend. |
 | `mfem.unknown_option` | error | `solver.backend_options.mfem` is given, but the MFEM backend has no options. | Remove it. |
 | `mfem.unsupported_element` | error | The mesh has elements other than triangles and tetrahedra, or of order 3 or more, which the MFEM backend does not solve on. | Mesh with triangles or tetrahedra of order 1 or 2. |
+| `model.boundary_without_condition` | error | A physics that needs a condition on every boundary has a boundary without one. | Give each boundary a condition; a wall at rest is a `velocity` of 0 m/s. |
 | `model.component_out_of_plane` | error | A vector has a z component, but the mesh is two-dimensional. | Remove the `z` component. |
 | `model.conflicting_conditions` | error | Two boundary conditions fix the same quantity on the same boundary, so one of them would have no effect. | Keep one of them, or put them on boundaries that share nothing. |
 | `model.conflicting_solver_settings` | error | Solver settings contradict each other, e.g. a preconditioner for a direct solver. | Remove one of the two settings. |

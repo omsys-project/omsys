@@ -175,6 +175,49 @@ def test_check_reports_elasticity_codes(
     assert [(i["code"], i["pointer"]) for i in document["issues"]] == expected
 
 
+FLOW = [
+    (
+        "flow_boundary_without_condition.yaml",
+        [("model.boundary_without_condition", "/physics/cavity/boundary_conditions")],
+    ),
+    (
+        "flow_conflicting_velocities.yaml",
+        [("model.conflicting_conditions", "/physics/cavity/boundary_conditions/4")],
+    ),
+    ("flow_transient.yaml", [("model.unsupported_analysis", "/solver/time")]),
+]
+
+
+@pytest.mark.parametrize(("name", "expected"), FLOW)
+def test_check_reports_flow_codes(
+    capsys: pytest.CaptureFixture[str], name: str, expected: list[tuple[str, str]]
+) -> None:
+    path = Path(__file__).parent / "model" / "cases" / "rejected" / name
+    code, document = call(capsys, "check", str(path))
+    assert code == 1
+    assert [(i["code"], i["pointer"]) for i in document["issues"]] == expected
+
+
+def test_a_backend_without_flow_refuses_it(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = Path(__file__).parent / "model" / "cases" / "valid" / "lid_driven_cavity.yaml"
+    assert call(capsys, "check", str(path))[0] == 0
+    code, document = call(capsys, "check", str(path), "--backend", "fake")
+    assert code == 1
+    assert "backend.unsupported_physics" in codes(document)
+    (issue,) = [i for i in document["issues"] if i["code"] == "backend.unsupported_physics"]
+    assert issue["pointer"] == "/physics/cavity/type"
+    code, document = call(capsys, "run", str(path), "--backend", "fake", "--output", "out")
+    assert code == 1
+    assert document["result"]["status"] == "refused"
+    assert "backend.unsupported_physics" in codes(document)
+    record = json.loads((fakes / "out" / "run.json").read_text("utf-8"))
+    Draft202012Validator(commands.SCHEMAS["run"]()).validate(record)
+    assert (fakes / "out" / "report.md").exists()
+    code, document = call(capsys, "dry-run", str(path), "--backend", "fake")
+    assert code == 1
+    assert "backend.unsupported_physics" in codes(document)
+
+
 def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
     for name in ("case", "run", "output", "benchmark", "manifest"):
         code, document = call(capsys, "schema", name)
@@ -201,16 +244,24 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == 0
     assert [e["name"] for e in document["result"]["entries"]] == [
         "heat_transfer",
+        "incompressible_flow",
         "linear_elasticity",
     ]
     code, document = call(capsys, "catalog", "heat_transfer")
     assert code == 0
     assert document["result"]["entry"]["name"] == "heat_transfer"
     assert document["result"]["documentation"].startswith("# `heat_transfer`")
+    code, document = call(capsys, "catalog", "incompressible_flow")
+    assert code == 0  # an entry with no parameters and no balance follows the schema too
+    assert "## Parameters" not in document["result"]["documentation"]
     code, document = call(capsys, "catalog", "heat")
     assert code == 1
     assert codes(document) == ["cli.unknown_physics"]
-    assert document["issues"][0]["alternatives"] == ["heat_transfer", "linear_elasticity"]
+    assert document["issues"][0]["alternatives"] == [
+        "heat_transfer",
+        "incompressible_flow",
+        "linear_elasticity",
+    ]
 
 
 def test_backends_command(fakes: Path, capsys: pytest.CaptureFixture[str]) -> None:

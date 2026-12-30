@@ -363,7 +363,11 @@
     "physics_block": {
       "title": "PhysicsBlock",
       "description": "One physics from the catalog, selected by `type`.",
-      "oneOf": [{ "$ref": "#/$defs/heat_transfer" }, { "$ref": "#/$defs/linear_elasticity" }]
+      "oneOf": [
+        { "$ref": "#/$defs/heat_transfer" },
+        { "$ref": "#/$defs/linear_elasticity" },
+        { "$ref": "#/$defs/incompressible_flow" }
+      ]
     },
     "heat_transfer": {
       "title": "HeatTransfer",
@@ -735,6 +739,126 @@
           "description": "Pressure pushing on the boundary; negative pulls outward.",
           "$ref": "#/$defs/scalar_field",
           "x-omsys-dimension": "stress"
+        }
+      }
+    },
+    "incompressible_flow": {
+      "title": "IncompressibleFlow",
+      "description": "Steady laminar flow of an incompressible Newtonian fluid (catalog entry `incompressible_flow`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "region", "material", "boundary_conditions"],
+      "properties": {
+        "type": { "const": "incompressible_flow" },
+        "region": {
+          "description": "The domain region the physics applies to.",
+          "$ref": "#/$defs/name"
+        },
+        "material": {
+          "description": "Name of a material in `materials`.",
+          "$ref": "#/$defs/name"
+        },
+        "boundary_conditions": {
+          "description": "Conditions on boundary regions. Every boundary needs one; there is no default.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/incompressible_flow_bc" }
+        }
+      },
+      "examples": [
+        {
+          "type": "incompressible_flow",
+          "region": "domain",
+          "material": "fluid",
+          "boundary_conditions": [
+            { "boundary": "xmin", "type": "velocity", "value": { "x": "0 m/s" } },
+            { "boundary": "xmax", "type": "velocity", "value": { "x": "0 m/s" } },
+            { "boundary": "ymin", "type": "velocity", "value": { "x": "0 m/s" } },
+            { "boundary": "ymax", "type": "velocity", "value": { "x": "1 m/s" } }
+          ]
+        }
+      ],
+      "x-omsys-catalog": {
+        "name": "incompressible_flow",
+        "summary": "Steady laminar flow of an incompressible Newtonian fluid.",
+        "equation": "ρ (u·∇)u = −∇p + μ ∇²u,  ∇·u = 0",
+        "assumptions": [
+          "Incompressible: the density is constant, so the velocity is free of divergence and the flow through the whole boundary adds up to zero.",
+          "Newtonian fluid with a constant viscosity.",
+          "Laminar: no turbulence model.",
+          "Steady: omsys/v0.1 has no transient flow.",
+          "The velocity is given on the whole boundary, which leaves the pressure free by a constant; its mean over the domain is taken as 0.",
+          "On a two-dimensional mesh, nothing varies or flows across the plane.",
+          "No body force, and material properties constant (omsys/v0.1)."
+        ],
+        "parameters": [],
+        "material_properties": [
+          {
+            "name": "density",
+            "symbol": "ρ",
+            "dimension": "density",
+            "required_for": ["steady"],
+            "range": { "exclusive_minimum": 0 }
+          },
+          {
+            "name": "dynamic_viscosity",
+            "symbol": "μ",
+            "dimension": "dynamic_viscosity",
+            "required_for": ["steady"],
+            "range": { "exclusive_minimum": 0 }
+          }
+        ],
+        "boundary_conditions": [
+          {
+            "type": "velocity",
+            "condition": "u = value",
+            "description": "Prescribed velocity, by component; components left out are 0 (Dirichlet). A wall at rest is `x: 0 m/s`. Every boundary needs a condition."
+          }
+        ],
+        "fields": [
+          {
+            "name": "velocity",
+            "symbol": "u",
+            "dimension": "velocity",
+            "rank": "vector",
+            "description": "Primary unknown."
+          },
+          {
+            "name": "pressure",
+            "symbol": "p",
+            "dimension": "stress",
+            "rank": "scalar",
+            "description": "Pressure, with a mean of 0 over the domain."
+          }
+        ],
+        "coupling_fields": ["velocity", "pressure"],
+        "character": {
+          "steady": {
+            "linearity": "nonlinear",
+            "symmetric": false,
+            "definiteness": "indefinite",
+            "type": "elliptic",
+            "notes": "A saddle point: the pressure enforces ∇·u = 0. Convection makes it nonlinear, and more so as the Reynolds number grows."
+          }
+        }
+      }
+    },
+    "incompressible_flow_bc": {
+      "title": "IncompressibleFlowBoundaryCondition",
+      "oneOf": [{ "$ref": "#/$defs/incompressible_flow_velocity" }]
+    },
+    "incompressible_flow_velocity": {
+      "title": "VelocityCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "value"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "velocity" },
+        "value": {
+          "description": "Prescribed velocity, by component; components left out are 0.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "velocity"
         }
       }
     },

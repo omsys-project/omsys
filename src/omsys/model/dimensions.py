@@ -36,6 +36,8 @@ DIMENSIONS: dict[str, Dimension] = {
     "power_density": Dimension("[mass] / [length] / [time] ** 3", "W/m^3"),
     "stress": Dimension("[mass] / [length] / [time] ** 2", "Pa"),
     "force_density": Dimension("[mass] / [length] ** 2 / [time] ** 2", "N/m^3"),
+    "velocity": Dimension("[length] / [time]", "m/s"),
+    "dynamic_viscosity": Dimension("[mass] / [length] / [time]", "Pa*s"),
     "dimensionless": Dimension("dimensionless", "1"),
 }
 """Dimension names and their meaning. ``temperature`` is an absolute temperature;

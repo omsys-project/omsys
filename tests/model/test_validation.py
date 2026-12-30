@@ -264,3 +264,13 @@ physics:
         "/physics/plate/boundary_conditions/1",
         "xmin",
     )
+
+
+def test_a_face_may_be_covered_by_a_region_of_another_name() -> None:
+    """Only the mesh tells what a named region covers, so validation does not guess."""
+    data = parse_case_text((CASES / "valid" / "lid_driven_cavity.yaml").read_text("utf-8"))
+    data["regions"] = {
+        "lid": {"dim": "boundary", "select": {"plane": {"point": [0, 1], "normal": [0, 1]}}}
+    }
+    data["physics"]["cavity"]["boundary_conditions"][3]["boundary"] = "lid"
+    assert validate_case(data).issues == []

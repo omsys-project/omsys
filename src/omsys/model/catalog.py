@@ -54,6 +54,24 @@ def _options(options: list[dict[str, Any]]) -> list[str]:
     return ["## Options", "", *_table(["Key", "Values", "Description"], rows), ""]
 
 
+def _parameters(parameters: list[dict[str, Any]]) -> list[str]:
+    """Render the parameters of an entry: keys of the physics block that are quantities."""
+    if not parameters:
+        return []
+    rows = [
+        [
+            f"`{p['name']}`",
+            p["symbol"],
+            _unit(p["dimension"]),
+            ", ".join(p["required_for"]) or "optional",
+            p["description"],
+        ]
+        for p in parameters
+    ]
+    header = ["Key", "Symbol", "SI unit", "Needed for", "Description"]
+    return ["## Parameters", "", *_table(header, rows), ""]
+
+
 def range_text(limits: dict[str, float] | None) -> str:
     """Render the range a material property must lie in, as in ``-1 < value < 0.5``."""
     if not limits:
@@ -120,22 +138,7 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
             ],
         ),
         "",
-        "## Parameters",
-        "",
-        *_table(
-            ["Key", "Symbol", "SI unit", "Needed for", "Description"],
-            [
-                [
-                    f"`{p['name']}`",
-                    p["symbol"],
-                    _unit(p["dimension"]),
-                    ", ".join(p["required_for"]) or "optional",
-                    p["description"],
-                ]
-                for p in entry["parameters"]
-            ],
-        ),
-        "",
+        *_parameters(entry["parameters"]),
         "## Boundary conditions",
         "",
         *_table(

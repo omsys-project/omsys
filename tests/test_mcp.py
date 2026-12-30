@@ -174,6 +174,27 @@ def test_check_reports_elasticity_codes() -> None:
     ]
 
 
+def test_check_reports_flow_codes(fakes: Path) -> None:
+    cases = Path(__file__).parent / "model" / "cases"
+    unfinished = str(cases / "rejected" / "flow_boundary_without_condition.yaml")
+    cavity = str(cases / "valid" / "lid_driven_cavity.yaml")
+    _, documents = session(
+        [
+            ("check", {"case": unfinished}),
+            ("check", {"case": cavity}),
+            ("check", {"case": cavity, "backend": "fake"}),
+            ("catalog", {"name": "incompressible_flow"}),
+        ]
+    )
+    for document in documents:
+        Draft202012Validator(output_schema()).validate(document)
+    assert documents[3]["ok"] is True
+    found = [[(i["code"], i["pointer"]) for i in d["issues"]] for d in documents]
+    assert found[0] == [("model.boundary_without_condition", "/physics/cavity/boundary_conditions")]
+    assert found[1] == []
+    assert ("backend.unsupported_physics", "/physics/cavity/type") in found[2]
+
+
 def test_check_reads_material_files_beside_the_case(fakes: Path) -> None:
     text = (fakes / "case.yaml").read_text("utf-8")
     materials = [line for line in text.splitlines() if line.startswith("materials:")]
