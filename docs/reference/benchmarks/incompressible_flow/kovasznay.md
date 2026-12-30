@@ -107,7 +107,7 @@ Every quantity in it, as written and in SI. Materials come last; a value set by 
 
 ## Levels
 
-The case runs once per value of `/mesh/size`: `0.1`, `0.05`, `0.025`.
+The case runs once per value of `/mesh/size`: `0.05`, `0.025`, `0.0125`.
 
 ## Rules
 
