@@ -17,6 +17,8 @@ The [square benchmark](benchmarks/heat_transfer/manufactured_square.md) is also 
 
 [NAFEMS LE1](benchmarks/linear_elasticity/nafems_le1.md) is the acceptance case of milestone M2. [`tests/acceptance/test_same_model_two_engines.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_same_model_two_engines.py) compares it on FEniCSx and MFEM with `omsys compare`, then asks MFEM to run the same case on 4 processes, which it must refuse, suggesting FEniCSx. It does both through the command line and through a scripted MCP session.
 
+The [lid-driven cavity](benchmarks/incompressible_flow/ghia_cavity.md) is the acceptance case of milestone M4. [`tests/acceptance/test_lid_driven_cavity.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_lid_driven_cavity.py) asks FEniCSx and MFEM to check it, which they must refuse, suggesting OpenFOAM, then verifies it on OpenFOAM against Ghia et al. It also dry-runs, runs and queries the case with `--backend auto`, which must choose OpenFOAM. It does all of this through the command line and through a scripted MCP session.
+
 ## Benchmark files
 
 A benchmark file follows the schema `omsys-benchmark/v1`, which `omsys schema benchmark` prints:

@@ -1,17 +1,16 @@
 """What only the OpenFOAM backend does: its container, refusals and residuals (ADR 0084).
 
-Its results are checked by the benchmarks, in ``tests/adapters/test_benchmarks.py``.
+Its results are checked by the benchmarks, in ``tests/adapters/test_benchmarks.py``, and it is
+used through the command line and MCP in ``tests/acceptance/test_lid_driven_cavity.py``.
 """
 
 import json
 import os
 import signal
 import subprocess
-import sys
 import time
 import tomllib
 from pathlib import Path
-from typing import Any
 
 import pytest
 from engines import ROOT, VALID, backend, case_from, mesh_of, require, run_on, solve
@@ -272,72 +271,3 @@ def test_the_container_stops_when_the_solver_process_is_killed(tmp_path: Path) -
         finally:
             os.kill(process.pid, signal.SIGKILL)  # it cannot clean up after itself
     wait_for(False, native.directory)
-
-
-# --- through the command line and MCP ---------------------------------------------------------
-
-
-def environment(tmp_path: Path) -> dict[str, str]:
-    require("openfoam", "gmsh", "fenicsx")
-    return {
-        "OMSYS_CONFIG": str(tmp_path / "no-config.toml"),
-        "XDG_STATE_HOME": str(tmp_path / "state"),
-    }
-
-
-def assert_flow_loop(check: dict[str, Any], run: dict[str, Any], history: dict[str, Any]) -> None:
-    """FEniCSx refuses the flow and names OpenFOAM; ``auto`` chooses it, and it converges."""
-    issues = {i["code"]: i for i in check["issues"]}
-    assert issues["backend.cannot_run"]["alternatives"] == ["openfoam"]
-    assert run["ok"] is True, run["issues"]
-    assert run["result"]["backend"] == "openfoam"
-    assert {r["measure"] for r in history["result"]["history"]} == {"nonlinear"}
-
-
-def test_a_flow_runs_through_the_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from omsys.cli import main
-    from omsys.cli.commands import output_schema
-
-    for variable, value in environment(tmp_path).items():
-        monkeypatch.setenv(variable, value)
-    case, output = str(VALID / "lid_driven_cavity.yaml"), str(tmp_path / "run")
-    documents = []
-    for command in (
-        ["check", case, "--backend", "fenicsx"],
-        ["run", case, "--backend", "auto", "--output", output],
-        ["query", output, "convergence"],
-    ):
-        main([*command, "--json"])
-        documents.append(json.loads(capsys.readouterr().out))
-        Draft202012Validator(output_schema()).validate(documents[-1])
-    assert_flow_loop(*documents)
-
-
-def test_a_flow_runs_through_mcp(tmp_path: Path) -> None:
-    import anyio
-    from mcp import Client, StdioServerParameters
-
-    server = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "omsys.cli", "mcp"],
-        cwd=str(tmp_path),
-        env={**os.environ, **environment(tmp_path)},
-    )
-    case, output = str(VALID / "lid_driven_cavity.yaml"), str(tmp_path / "run")
-
-    async def session() -> list[dict[str, Any]]:
-        async with Client(server, read_timeout_seconds=600) as client:
-            documents = []
-            for tool, arguments in (
-                ("check", {"case": case, "backend": "fenicsx"}),
-                ("run", {"case": case, "backend": "auto", "output": output}),
-                ("query", {"run": output, "kind": "convergence"}),
-            ):
-                result = await client.call_tool(tool, arguments)
-                assert result.structured_content is not None
-                documents.append(result.structured_content)
-            return documents
-
-    assert_flow_loop(*anyio.run(session))

@@ -46,6 +46,8 @@ SIMPLE solves the equations in turn until they agree. It stops when the residual
 
 The run record holds both residuals of the last iteration, with `measure: nonlinear`.
 
+omsys has no balance for this physics yet, so after every run `check.not_checked` warns of it, and `omsys query RUN checks` gives `passed: false` with convergence `passed` and the balance `not_checked`. No check failed: a failed one would fail the run.
+
 ## Results at the nodes
 
 OpenFOAM computes one value per cell. The backend interpolates them to the mesh nodes, with a linear function fitted to the cells around each node, and the run record says so in `backend.settings.node_values`.

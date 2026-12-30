@@ -1,6 +1,6 @@
 # omsys architecture
 
-**Status:** early development: the acceptance cases of milestones M1, the first solve, M2, the same model on two engines, and M3, the agent loop, pass in CI. Decisions are recorded in [docs/adr](adr/README.md); this page is the overview and links to them.
+**Status:** early development: the acceptance cases of milestones M1, the first solve, M2, the same model on two engines, M3, the agent loop, and M4, a second method, pass in CI. Decisions are recorded in [docs/adr](adr/README.md); this page is the overview and links to them.
 
 ## What omsys is
 
