@@ -104,6 +104,7 @@ def assert_chosen_automatically(ran: dict[str, Any], counted: dict[str, Any]) ->
     assert [(c["name"], c["status"], c["rule"]) for c in selection["candidates"]] == [
         ("fenicsx", "chosen", None),
         ("mfem", "refused", "manifest"),
+        ("openfoam", "refused", "manifest"),
     ]
     run = Path(result["directory"])
     record = json.loads((run / "run.json").read_text("utf-8"))

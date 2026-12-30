@@ -520,6 +520,30 @@ class UnconvergedBackend(ReactingBackend):
     RESIDUAL = 1e-4
 
 
+class SegregatedBackend(ReactingBackend):
+    """Reports the nonlinear residual of a segregated solver, 1e-5, and its tolerance."""
+
+    TOLERANCE = 1e-5
+
+    def translate(self, case: SICase, mesh: Mesh, directory: Path) -> NativeCase:
+        native = super().translate(case, mesh, directory)
+        settings = {"nonlinear_solver": {"relative_tolerance": self.TOLERANCE}}
+        return native.model_copy(update={"settings": settings})
+
+    def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
+        found = super().diagnostics(native, outcome)
+        record = ConvergenceRecord(
+            iteration=40, residual=1e-5, system="temperature", measure="nonlinear"
+        )
+        return found.model_copy(update={"convergence": [record]})
+
+
+class StricterSegregatedBackend(SegregatedBackend):
+    """The same residual, against a tolerance of 1e-8."""
+
+    TOLERANCE = 1e-8
+
+
 class OffsetFieldBackend(FieldBackend):
     """FieldBackend's values plus 0.25 everywhere: a second backend that differs."""
 

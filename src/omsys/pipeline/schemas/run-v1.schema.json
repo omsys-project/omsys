@@ -323,8 +323,9 @@
             "additionalProperties": false,
             "required": ["iteration", "residual"],
             "properties": {
-              "iteration": { "description": "Iterations of an iterative solver; 1 for a direct solve.", "type": "integer", "minimum": 0 },
-              "residual": { "description": "The true relative residual ‖b − A x‖ / ‖b‖ of the assembled system after the solve, or ‖b − A x‖ when b is zero (ADR 0076). Null when not a finite number.", "type": ["number", "null"] },
+              "measure": { "description": "What `residual` is. linear: the true relative residual of an assembled linear system after its solve (ADR 0076). nonlinear: for a segregated solver, the residual of the system's equation at the start of the last nonlinear iteration, as the engine normalises it (ADR 0084). A record without it is linear.", "enum": ["linear", "nonlinear"] },
+              "iteration": { "description": "Iterations of an iterative solver, 1 for a direct solve; the nonlinear iterations when `measure` is nonlinear.", "type": "integer", "minimum": 0 },
+              "residual": { "description": "For `measure` linear, the true relative residual ‖b − A x‖ / ‖b‖ of the assembled system after the solve, or ‖b − A x‖ when b is zero (ADR 0076). Null when not a finite number.", "type": ["number", "null"] },
               "time": { "type": ["number", "null"] },
               "system": { "description": "The field the system solves for, such as `temperature`, or `stress` for a projection; null when the backend does not say.", "type": ["string", "null"] }
             }
@@ -365,9 +366,9 @@
         "physics": { "description": "The physics block a balance is of; null for convergence.", "type": ["string", "null"] },
         "status": { "enum": ["passed", "failed", "not_checked"] },
         "reason": { "type": "string" },
-        "bound": { "description": "Convergence: the largest true relative residual that passes.", "type": "number" },
+        "bound": { "description": "Convergence: the largest residual of the worst solve's `measure` that passes.", "type": "number" },
         "solves": { "type": "integer", "minimum": 0 },
-        "worst": { "description": "Convergence: the solve with the largest residual, as in `diagnostics.convergence`.", "type": ["object", "null"] },
+        "worst": { "description": "Convergence: the solve whose residual is largest against its bound, as in `diagnostics.convergence`.", "type": ["object", "null"] },
         "quantity": { "description": "Balance: what is conserved, from the catalog, such as energy or force.", "type": "string" },
         "unit": { "description": "Balance: the SI unit of the terms; per metre of thickness in 2D.", "type": "string" },
         "tolerance": { "description": "Balance: the largest relative imbalance that passes.", "type": "number" },

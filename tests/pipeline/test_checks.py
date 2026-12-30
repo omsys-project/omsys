@@ -160,6 +160,23 @@ def test_an_iterative_solve_is_held_to_its_own_tolerance(tmp_path: Path) -> None
     assert verdicts(record)[0] == ("convergence", None, "passed")
 
 
+def test_a_nonlinear_residual_is_held_to_the_tolerance_of_its_iteration(tmp_path: Path) -> None:
+    """ADR 0084: 1e-6, or what the run's own tolerance allows; never the linear bound."""
+    for name, status, bound in (
+        ("SegregatedBackend", "passed", 1e-5),
+        ("StricterSegregatedBackend", "failed", 1e-6),
+    ):
+        (tmp_path / name).mkdir()
+        result, record = run(tmp_path / name, name)
+        check = record["post_solve"][0]
+        assert (check["status"], check["bound"]) == (status, bound)
+        assert "nonlinear residual of temperature" in check["reason"] or status == "passed"
+        assert record["diagnostics"]["convergence"][0]["measure"] == "nonlinear"
+        report = (result.directory / "report.md").read_text("utf-8")
+        assert "one equation of a segregated solver" in report
+        assert "one linear solve" not in report
+
+
 def test_a_backend_that_does_not_say_is_judged_by_its_residuals(tmp_path: Path) -> None:
     result, record = run(tmp_path, "UnsureBackend")
     assert record["status"] == "succeeded", result.issues

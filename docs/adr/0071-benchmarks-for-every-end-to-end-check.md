@@ -4,6 +4,7 @@
 - Date: 2026-12-15
 - Refines: [0010](0010-verification-suite-gates-adapters.md), [0062](0062-verification-harness.md)
 - Refined by: [0072](0072-published-benchmark-values.md)
+- Amended by: [0084](0084-openfoam-backend.md) (the L2 norm measures vectors)
 
 ## Context
 

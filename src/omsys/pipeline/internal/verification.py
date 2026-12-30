@@ -238,14 +238,6 @@ def _rule_issues(
                 fix=f"add it under `exact` or use one of: {', '.join(exact)}",
             )
         ]
-    if rule["norm"] == "l2" and not isinstance(exact[rule["field"]], str):
-        return [
-            _invalid(
-                f"/rules/{index}/norm",
-                f"the L2 norm measures scalar fields, and {rule['field']!r} has components",
-                fix="use `max_error` with `norm: nodal`",
-            )
-        ]
     if rule["rule"] in RATES and "refinement" not in data:
         return [
             _invalid(
@@ -451,7 +443,7 @@ def _measure(
     def measure(file: Path) -> Measurement:
         if rule["norm"] == "nodal":
             return nodal_error(file, field_name, exact, time)
-        return l2_error(file, field_name, exact[0], time)
+        return l2_error(file, field_name, exact, time)
 
     return _per_level(index, field_name, "field", runs, issues, measure)
 

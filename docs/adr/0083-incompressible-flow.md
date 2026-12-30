@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-29
+- Refined by: [0084](0084-openfoam-backend.md) (the backend, and the checks left to it)
 - Refines: [0047](0047-physics-section-and-heat-transfer.md), [0074](0074-no-condition-is-dropped.md)
 
 ## Context

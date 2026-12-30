@@ -21,6 +21,8 @@ from omsys.adapters.fenicsx import (
 )
 from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
 from omsys.adapters.mfem import MFEM_BACKEND, mfem_environment_python
+from omsys.adapters.openfoam import OPENFOAM_BACKEND, openfoam_environment_python
+from omsys.adapters.openfoam.container import unavailable
 from omsys.model.case_text import parse_case_text
 from omsys.model.validation import validate_case
 from omsys.pipeline.interfaces import Backend, Mesh, SICase
@@ -43,11 +45,21 @@ ENGINES = {
         Environment("fenicsx", python=tuple(fenicsx_environment_python())),
     ),
     "mfem": (MFEM_BACKEND, Environment("mfem", python=tuple(mfem_environment_python()))),
+    "openfoam": (
+        OPENFOAM_BACKEND,
+        Environment("openfoam", python=tuple(openfoam_environment_python())),
+    ),
 }
 """Each engine's backend factory and environment."""
 VTK = Environment("vtk", python=(str(ROOT / ".pixi" / "envs" / "vtk" / "bin" / "python"), "-I"))
 """VTK alone, to open result files with the reader ParaView uses (ADR 0058)."""
-MODULES = {"fenicsx": "dolfinx", "mfem": "mfem", "gmsh": "gmsh", "vtk": "vtkmodules"}
+MODULES = {
+    "fenicsx": "dolfinx",
+    "mfem": "mfem",
+    "openfoam": "gmsh, h5py",
+    "gmsh": "gmsh",
+    "vtk": "vtkmodules",
+}
 
 
 def _import_error(environment: Environment, module: str) -> str | None:
@@ -71,6 +83,10 @@ def require(*names: str) -> None:
         if name not in _CHECKED:
             environment = {"gmsh": GMSH, "vtk": VTK}.get(name) or ENGINES[name][1]
             _CHECKED[name] = _import_error(environment, MODULES[name])
+            if name == "openfoam" and _CHECKED[name] is None:  # its engine is in an image
+                missing_container = unavailable()
+                if missing_container is not None:
+                    _CHECKED[name] = f"{missing_container.message}; {missing_container.fix}"
     missing = [error for name in names if (error := _CHECKED[name]) is not None]
     if not missing:
         return

@@ -2,7 +2,7 @@
 
 The question: an aluminium plate, 20 cm by 10 cm, generates 2·10⁵ W/m³. Its left edge is held at 20 °C and its right edge loses heat to air at 20 °C with a film coefficient of 25 W/(m² K); the other edges are insulated. What is the hottest temperature in the plate, and where? The agent below writes the case, fixes it from what `check` reports, lets omsys choose the engine, and reads the answer from the run only once the run's checks have passed.
 
-Recorded on 2026-12-18 with omsys 0.0.0 (fenicsx: dolfinx 0.10.0; mfem: PyMFEM 4.10.0.3) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
+Recorded on 2026-12-29 with omsys 0.0.0 (fenicsx: dolfinx 0.10.0; mfem: PyMFEM 4.10.0.3; openfoam: OpenFOAM v2512) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
 
 The agent writes its first draft. It calls the left edge `left`, but the rectangle names its edges itself.
 
@@ -186,7 +186,7 @@ Returns:
     "selection": {
       "chosen": "fenicsx",
       "decided_by": "name",
-      "reason": "fenicsx: the backends that accept the case, fenicsx, mfem, have as few warnings, and its name comes first, an order that only makes the choice stable",
+      "reason": "fenicsx: the backends that accept the case, fenicsx, mfem, have as few warnings, and its name comes first, an order that only makes the choice stable; openfoam fails the rule manifest",
       "candidates": [
         {
           "name": "fenicsx",
@@ -198,6 +198,12 @@ Returns:
           "name": "mfem",
           "status": "accepted",
           "rule": "name",
+          "warnings": 0
+        },
+        {
+          "name": "openfoam",
+          "status": "refused",
+          "rule": "manifest",
           "warnings": 0
         }
       ]
@@ -243,7 +249,7 @@ Returns:
     "selection": {
       "chosen": "fenicsx",
       "decided_by": "name",
-      "reason": "fenicsx: the backends that accept the case, fenicsx, mfem, have as few warnings, and its name comes first, an order that only makes the choice stable",
+      "reason": "fenicsx: the backends that accept the case, fenicsx, mfem, have as few warnings, and its name comes first, an order that only makes the choice stable; openfoam fails the rule manifest",
       "candidates": [
         {
           "name": "fenicsx",
@@ -255,6 +261,12 @@ Returns:
           "name": "mfem",
           "status": "accepted",
           "rule": "name",
+          "warnings": 0
+        },
+        {
+          "name": "openfoam",
+          "status": "refused",
+          "rule": "manifest",
           "warnings": 0
         }
       ]
@@ -311,7 +323,7 @@ Returns:
     "selection": {
       "chosen": "fenicsx",
       "decided_by": "name",
-      "reason": "fenicsx: the backends that accept the case, fenicsx, mfem, have as few warnings, and its name comes first, an order that only makes the choice stable",
+      "reason": "fenicsx: the backends that accept the case, fenicsx, mfem, have as few warnings, and its name comes first, an order that only makes the choice stable; openfoam fails the rule manifest",
       "candidates": [
         {
           "name": "fenicsx",
@@ -323,6 +335,12 @@ Returns:
           "name": "mfem",
           "status": "accepted",
           "rule": "name",
+          "warnings": 0
+        },
+        {
+          "name": "openfoam",
+          "status": "refused",
+          "rule": "manifest",
           "warnings": 0
         }
       ]
@@ -372,7 +390,8 @@ Returns:
           "iteration": 1,
           "residual": 3.909755582240995e-15,
           "time": null,
-          "system": "temperature"
+          "system": "temperature",
+          "measure": "linear"
         }
       },
       {

@@ -37,6 +37,7 @@ Source = "https://github.com/omsys-project/omsys"
 [project.entry-points."omsys.backends"]
 fenicsx = "omsys.adapters.fenicsx:FenicsxBackend"
 mfem = "omsys.adapters.mfem:MfemBackend"
+openfoam = "omsys.adapters.openfoam:OpenfoamBackend"
 
 [project.scripts]
 omsys = "omsys.cli:main"
@@ -129,8 +130,9 @@ forbidden_modules = ["omsys.pipeline.internal"]
 
 [[tool.importlinter.contracts]]
 # Gmsh is GPL with a linking exception: it runs only in its own environment,
-# imported inside the Gmsh adapter's methods (ADR 0033, ADR 0054).
-name = "Only the Gmsh adapter imports gmsh"
+# and in the solver processes of backends that read its meshes (ADR 0033, ADR 0054,
+# ADR 0084). The core and the CLI never import it.
+name = "Only adapters import gmsh"
 type = "forbidden"
 source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli"]
 forbidden_modules = ["gmsh"]
@@ -141,7 +143,7 @@ allow_indirect_imports = true
 # backend starts (ADR 0057).
 name = "Only the FEniCSx adapter imports FEniCSx, MPI and PETSc"
 type = "forbidden"
-source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh", "omsys.adapters.mfem", "omsys.adapters.native"]
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh", "omsys.adapters.mfem", "omsys.adapters.openfoam", "omsys.adapters.native"]
 forbidden_modules = ["dolfinx", "ufl", "basix", "mpi4py", "petsc4py"]
 allow_indirect_imports = true
 
@@ -150,7 +152,7 @@ allow_indirect_imports = true
 # starts (ADR 0026, ADR 0070); SciPy factorises its matrices there.
 name = "Only the MFEM adapter imports MFEM and SciPy"
 type = "forbidden"
-source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh", "omsys.adapters.fenicsx", "omsys.adapters.native"]
+source_modules = ["omsys.model", "omsys.pipeline", "omsys.cli", "omsys.adapters.gmsh", "omsys.adapters.fenicsx", "omsys.adapters.openfoam", "omsys.adapters.native"]
 forbidden_modules = ["mfem", "scipy"]
 allow_indirect_imports = true
 

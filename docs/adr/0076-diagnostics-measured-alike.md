@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
+- Amended by: [0084](0084-openfoam-backend.md) (a segregated solver reports a nonlinear residual)
 - Refines: [0039](0039-run-report-and-diagnostics.md), [0051](0051-backend-contract-v1.md), [0058](0058-run-directory-and-record.md)
 
 ## Context

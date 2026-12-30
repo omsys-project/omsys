@@ -47,7 +47,8 @@ class EnvironmentRecord(BaseModel):
 
     name: str
     kind: Literal["packages"] = "packages"
-    """How the environment is identified; container images will add ``image``."""
+    """How the environment is identified. The container image an engine runs in is recorded
+    by its backend, in ``backend.settings`` (ADR 0084)."""
     python: str
     platform: str
     packages: int

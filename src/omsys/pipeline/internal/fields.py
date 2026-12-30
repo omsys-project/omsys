@@ -261,15 +261,26 @@ def _exact(path: Path, node: ExpressionNode, points: Any, t: float) -> Any:
 
 
 def l2_error(
-    path: Path, field: str, exact: ExpressionNode, time: float | None = None
+    path: Path,
+    field: str,
+    exact: ExpressionNode | list[ExpressionNode],
+    time: float | None = None,
 ) -> Measurement:
-    """Return the L2 norm of ``field`` minus ``exact`` at the step at ``time`` (the last)."""
+    """Return the L2 norm of ``field`` minus ``exact`` at the step at ``time`` (the last).
+
+    ``exact`` has one expression per component the file holds; the squares of the
+    components' differences are added (ADR 0084).
+    """
     np, _ = modules()
     read = read_field(path, field, time)
     points, types, offsets = read.points, read.types, read.offsets
-    if read.values.shape[1] != 1:
-        raise _unsupported(path, f"{field!r} is not a scalar field")
-    values = read.values[:, 0]
+    components = exact if isinstance(exact, list) else [exact]
+    if read.values.shape[1] != len(components):
+        raise _unsupported(
+            path,
+            f"{field!r} has {read.values.shape[1]} components and the exact solution "
+            f"{len(components)}",
+        )
     kinds = {LINEAR_SIMPLICES.get(int(k)) for k in np.unique(types)}
     if len(kinds) != 1 or None in kinds:
         names = ", ".join(str(int(k)) for k in np.unique(types))
@@ -285,9 +296,12 @@ def l2_error(
     jacobian = corners[:, 1:, :dimension] - corners[:, :1, :dimension]
     volume = np.abs(np.linalg.det(jacobian))  # 1/dimension! of it is the cell's measure
     at = np.einsum("qn,cnk->cqk", bary, corners)  # quadrature points, cells x q x 3
-    approximate = np.einsum("qn,cn->cq", bary, values[cells])
-    reference = _exact(path, exact, at.reshape(-1, 3), read.time).reshape(approximate.shape)
-    squared = float(np.sum(volume * ((approximate - reference) ** 2 @ weights)))
+    squared = 0.0
+    for values, component in zip(read.values.T, components, strict=True):
+        approximate = np.einsum("qn,cn->cq", bary, values[cells])
+        reference = _exact(path, component, at.reshape(-1, 3), read.time)
+        difference = approximate - reference.reshape(approximate.shape)
+        squared += float(np.sum(volume * (difference**2 @ weights)))
     return Measurement(
         error=math.sqrt(max(squared, 0.0)),  # some weights are negative: no -1e-28
         dimension=dimension,

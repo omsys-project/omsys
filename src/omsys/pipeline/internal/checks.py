@@ -1,7 +1,8 @@
 """Checks after the solve: the solver converged, and the solution keeps its balance (ADR 0077).
 
 The convergence check reads the diagnostics the backend reported: every linear solve
-converged, and its true relative residual is small. The balance check adds up what
+converged, and its true relative residual is small; or, from a segregated solver, that the
+residual of the nonlinear equations is (ADR 0084). The balance check adds up what
 flows into the body, the conserved quantity named by the physics' catalog entry:
 energy for heat transfer, force for linear elasticity. The loads of the case are
 integrated by omsys on the cells of the run's mesh; what a fixed boundary condition
@@ -31,7 +32,8 @@ from .query import FieldOf, QueryError, Read, Region, _times, fields_of, read, r
 
 RESIDUAL = 1e-6
 """The largest true relative residual of a linear solve that passes, unless the case
-asks an iterative solver for less (ADR 0077)."""
+asks an iterative solver for less (ADR 0077). The largest nonlinear residual too, unless
+the case gives the nonlinear iteration a looser tolerance (ADR 0084)."""
 
 LOOSER = 100.0
 """An iterative solve passes with a true residual up to this many times the relative
@@ -133,7 +135,7 @@ def applied(record: dict[str, Any], key: str) -> dict[str, Any] | None:
 
 
 def convergence(si: SICase, record: dict[str, Any]) -> Check:
-    """Check that every linear solve converged with a small true residual."""
+    """Check that every solve converged with a small residual, of the kind it reports."""
     diagnostics = record.get("diagnostics")
     if diagnostics is None:
         return Check("convergence", "not_checked", "the backend reported no diagnostics")
@@ -145,6 +147,10 @@ def convergence(si: SICase, record: dict[str, Any]) -> Check:
         tolerance = linear.get("relative_tolerance")
         if isinstance(tolerance, int | float) and tolerance > 0:
             bound = max(RESIDUAL, LOOSER * float(tolerance))
+    bounds = {"linear": bound, "nonlinear": RESIDUAL}
+    tolerance = (applied(record, "nonlinear_solver") or {}).get("relative_tolerance")
+    if isinstance(tolerance, int | float):  # the residual itself is held to it
+        bounds["nonlinear"] = max(RESIDUAL, float(tolerance))
     records = diagnostics.get("convergence") or []
     details: dict[str, Any] = {"bound": bound, "solves": len(records), "worst": None}
     if diagnostics.get("converged") is False:
@@ -156,14 +162,13 @@ def convergence(si: SICase, record: dict[str, Any]) -> Check:
             details,
         )
     if not records:
-        return Check(
-            "convergence", "not_checked", "the backend reported no linear solves", None, details
-        )
+        return Check("convergence", "not_checked", "the backend reported no solves", None, details)
     worst = None
     for record in records:
         residual = record.get("residual")
+        bound = bounds[record.get("measure", "linear")]
         if residual is None or not math.isfinite(residual):
-            details["worst"] = record
+            details.update(worst=record, bound=bound)
             return Check(
                 "convergence",
                 "failed",
@@ -171,16 +176,19 @@ def convergence(si: SICase, record: dict[str, Any]) -> Check:
                 None,
                 details,
             )
-        if worst is None or residual > worst["residual"]:
+        if worst is None or residual / bound > worst["residual"] / details["bound"]:
             worst = record
+            details.update(worst=record, bound=bound)
     assert worst is not None
-    details["worst"] = worst
+    bound = details["bound"]
+    nonlinear = worst.get("measure") == "nonlinear"
+    residual_of = "nonlinear residual" if nonlinear else "true relative residual"
     what = worst.get("system") or "the system"
     if worst["residual"] > bound:
         return Check(
             "convergence",
             "failed",
-            f"the true relative residual of {what}, {worst['residual']:.3g}, is above {bound:g}",
+            f"the {residual_of} of {what}, {worst['residual']:.3g}, is above {bound:g}",
             None,
             details,
         )
@@ -192,7 +200,7 @@ def convergence(si: SICase, record: dict[str, Any]) -> Check:
             if diagnostics.get("converged")
             else f"the backend does not say whether its {len(records)} solves converged"
         )
-        + f"; the largest true relative residual is {worst['residual']:.3g}, of {what}",
+        + f"; the largest {residual_of} is {worst['residual']:.3g}, of {what}",
         None,
         details,
     )

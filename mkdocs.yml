@@ -69,6 +69,7 @@ nav:
           - reference/benchmarks/heat_transfer/time_order_bdf2.md
           - reference/benchmarks/heat_transfer/time_order_crank_nicolson.md
           - reference/benchmarks/heat_transfer/time_order_implicit_euler.md
+          - reference/benchmarks/incompressible_flow/kovasznay.md
           - reference/benchmarks/linear_elasticity/constant_expressions.md
           - reference/benchmarks/linear_elasticity/cube_tension.md
           - reference/benchmarks/linear_elasticity/nafems_le1.md
@@ -81,6 +82,7 @@ nav:
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
           - MFEM: reference/backends/mfem.md
+          - OpenFOAM: reference/backends/openfoam.md
       - Error codes: reference/errors.md
       - Configuration: reference/configuration.md
   - Decisions: adr/README.md

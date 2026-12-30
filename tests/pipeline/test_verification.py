@@ -154,6 +154,15 @@ def test_the_error_is_the_l2_norm(tmp_path: Path) -> None:
     assert l2_error(file, "temperature", parse_expression("t")).error == pytest.approx(0.5)
 
 
+def test_the_l2_norm_adds_the_components_of_a_vector(tmp_path: Path) -> None:
+    # A zero vector against (x, 0, 1) on the unit square: sqrt(1/3 + 1) (ADR 0084).
+    file = write_result(tmp_path / "vector.h5", SQUARE, [[0.0, 0.0, 0.0]] * 4)
+    exact = [parse_expression(e) for e in ("x", "0", "1")]
+    assert l2_error(file, "temperature", exact).error == pytest.approx(math.sqrt(4 / 3))
+    with pytest.raises(UnsupportedResult, match="3 components and the exact solution 1"):
+        l2_error(file, "temperature", exact[0])
+
+
 def test_unmeasurable_results_are_refused(tmp_path: Path) -> None:
     zero = [0.0] * 4
     exact = parse_expression("x")
@@ -366,7 +375,6 @@ EXPERIMENTAL = {
         ),
         ({"exact": None, "experimental": EXPERIMENTAL}, "/experimental/data", "cannot be read"),
         ({"exact": {"temperature": ["x", "y", "+"]}}, "/exact/temperature/2", "does not parse"),
-        ({"exact": {"temperature": ["x", "y", "z"]}}, "/rules/0/norm", "scalar fields"),
         ({"refinement": None}, "/rules/0", "needs levels to compare"),
     ],
 )

@@ -210,6 +210,16 @@ def number(value: Any) -> str:
     return str(value)
 
 
+_MEASURED = {
+    "linear": "Each row is one linear solve. Its residual is the relative residual "
+    "‖b - A x‖ / ‖b‖ of the assembled system after the solve.",
+    "nonlinear": "Each row is one equation of a segregated solver, which solves them in turn "
+    "until they agree. Its residual is the equation's at the start of the last iteration, "
+    "before it was solved again, as the engine normalises it.",
+}
+"""What the residuals of a convergence history are, by their ``measure`` (ADR 0084)."""
+
+
 def _residual(value: Any) -> str:
     return "not finite" if value is None else number(value)
 
@@ -590,13 +600,9 @@ def _convergence(record: dict[str, Any]) -> list[Block]:
     if not history:
         blocks.append(Paragraph(("The backend recorded no convergence history.",)))
     else:
-        blocks.append(
-            Paragraph(
-                (
-                    "Each row is one linear solve. Its residual is the relative residual "
-                    "‖b - A x‖ / ‖b‖ of the assembled system after the solve.",
-                )
-            )
+        blocks.extend(
+            Paragraph((_MEASURED[measure],))
+            for measure in dict.fromkeys(row.get("measure", "linear") for row in history)
         )
         timed = any(row.get("time") is not None for row in history)
         named = any(row.get("system") is not None for row in history)

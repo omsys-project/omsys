@@ -12,11 +12,12 @@ returns this list.
 | `backend.boundary_not_in_mesh` | error | A boundary condition's region has no facets in the mesh the engine read. | Check the region's selector and the mesh; the condition would have no effect. |
 | `backend.cannot_run` | error | The backend cannot run the case, for the reasons the other issues give; `alternatives` lists the installed backends that can. | Choose a backend from `alternatives`, or change the case. |
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
+| `backend.net_boundary_flow` | error | The velocities prescribed let more flow into the domain than out of it, or less, which no incompressible flow can. | Change the velocities so that as much flows in as out. |
 | `backend.non_finite_value` | error | A value the solver used or computed is not a finite number, so there is no result. | Check the expressions the case gives, such as a square root or a logarithm of a negative number, where they are evaluated. |
 | `backend.not_well_posed` | error | The problem as written has no unique solution, so it cannot be solved. | Add the condition the issue names. |
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
-| `backend.solver_failed` | error | The engine's solver stopped without converging. | Use the direct linear solver, or raise the solver's iteration limit. |
+| `backend.solver_failed` | error | The engine's solver stopped without converging. | Raise the solver's iteration limit or, where the backend has one, use the direct linear solver. |
 | `backend.timed_out` | error | The run passed its wall-time limit and was stopped. | Coarsen the mesh, lengthen the time step, or ask for a longer wall time. |
 | `backend.unsupported_analysis` | error | The backend cannot run this physics steady or transient, as the case asks. | Choose another backend. |
 | `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
@@ -88,6 +89,14 @@ returns this list.
 | `model.plane_not_allowed` | error | `plane` is given, but the mesh is three-dimensional. | Remove `plane`. |
 | `model.plane_required` | error | A two-dimensional mesh needs `plane`: plane stress or plane strain. | Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long body. |
 | `model.unsupported_analysis` | error | The case asks for a transient run of a physics that has only a steady form, or the other way round. | Remove `solver.time` for a steady run, or choose a physics with a transient form. |
+| `openfoam.boundary_inside` | error | A velocity is prescribed on facets inside the domain. | Prescribe it on the boundary of the domain. |
+| `openfoam.container_failed` | error | The container ended before OpenFOAM solved anything. | Read the engine log; Docker may not share the run's folder. |
+| `openfoam.docker_unavailable` | error | OpenFOAM runs in a container, and Docker is not installed or does not answer. | Install and start Docker, or name its command in `OMSYS_DOCKER`. |
+| `openfoam.image_missing` | error | The OpenFOAM container image is not on this machine; a run never downloads it. | Run the `docker pull` command the message gives. |
+| `openfoam.setting_not_available` | error | The case gives a solver setting that OpenFOAM's segregated solver cannot apply. | Remove it, or use `solver.nonlinear` as the message says. |
+| `openfoam.two_dimensions_only` | error | The case is three-dimensional, and the OpenFOAM backend solves flow in 2D only. | Pose the flow in a plane. |
+| `openfoam.unknown_option` | error | `solver.backend_options.openfoam` is given, but the backend has no options. | Remove it. |
+| `openfoam.unsupported_element` | error | The mesh has elements other than triangles of order 1. | Mesh with triangles of order 1. |
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
