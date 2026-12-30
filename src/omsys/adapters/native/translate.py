@@ -58,6 +58,8 @@ def physics_issues(case: SICase) -> list[Issue]:
         if isinstance(physics, LinearElasticity):
             issues += _elasticity_issues(plain(name), physics, known_dimension(case))
             continue
+        if not isinstance(physics, HeatTransfer):
+            continue  # no native problem: refused by the manifest check
         types = {plain(entry).type for entry in physics.boundary_conditions or []}
         if case.analysis == "steady" and not types & {"temperature", "convection"}:
             issues.append(

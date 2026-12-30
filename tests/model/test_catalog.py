@@ -32,7 +32,7 @@ def resolve(schema: dict[str, Any], node: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_catalog_entries() -> None:
-    assert list(catalog_entries()) == ["heat_transfer", "linear_elasticity"]
+    assert list(catalog_entries()) == ["heat_transfer", "incompressible_flow", "linear_elasticity"]
 
 
 def test_physics_block_branches_are_exactly_the_catalog_entries() -> None:

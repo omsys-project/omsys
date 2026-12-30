@@ -1,0 +1,20 @@
+# expect: oneOf "/physics/cavity"
+# issue: schema.missing_key "/physics/cavity"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 0.05
+materials:
+  fluid: { density: 1 kg/m^3, dynamic_viscosity: 0.01 Pa*s }
+physics:
+  cavity:
+    type: incompressible_flow
+    region: domain
+    material: fluid
+

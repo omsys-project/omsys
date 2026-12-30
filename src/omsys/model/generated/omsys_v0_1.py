@@ -479,6 +479,18 @@ class PressureCondition(BaseModel):
     """
 
 
+class VelocityCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["velocity"]
+    value: Annotated[VectorField, Field(json_schema_extra={"x-omsys-dimension": "velocity"})]
+    """
+    Prescribed velocity, by component; components left out are 0.
+    """
+
+
 class TimeStepping(BaseModel):
     """Time stepping for a transient run, with a fixed step."""
 
@@ -538,6 +550,10 @@ class LinearElasticityBc(RootModel[DisplacementCondition | TractionCondition | P
         DisplacementCondition | TractionCondition | PressureCondition,
         Field(title="LinearElasticityBoundaryCondition"),
     ]
+
+
+class IncompressibleFlowBc(RootModel[VelocityCondition]):
+    root: Annotated[VelocityCondition, Field(title="IncompressibleFlowBoundaryCondition")]
 
 
 class Solver(BaseModel):
@@ -630,8 +646,31 @@ class LinearElasticity(BaseModel):
     """
 
 
-class PhysicsBlock(RootModel[HeatTransfer | LinearElasticity]):
-    root: Annotated[HeatTransfer | LinearElasticity, Field(title="PhysicsBlock")]
+class IncompressibleFlow(BaseModel):
+    """Steady laminar flow of an incompressible Newtonian fluid (catalog entry `incompressible_flow`)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["incompressible_flow"]
+    region: Name
+    """
+    The domain region the physics applies to.
+    """
+    material: Name
+    """
+    Name of a material in `materials`.
+    """
+    boundary_conditions: Annotated[list[IncompressibleFlowBc], Field(min_length=1)]
+    """
+    Conditions on boundary regions. Every boundary needs one; there is no default.
+    """
+
+
+class PhysicsBlock(RootModel[HeatTransfer | LinearElasticity | IncompressibleFlow]):
+    root: Annotated[
+        HeatTransfer | LinearElasticity | IncompressibleFlow, Field(title="PhysicsBlock")
+    ]
     """
     One physics from the catalog, selected by `type`.
     """

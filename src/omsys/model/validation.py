@@ -702,6 +702,7 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
     if dimension is not None:
         issues += mesh_dimension_issues(data, dimension)
     issues += conflicting_condition_issues(data)
+    issues += _uncovered_face_issues(data)
     for name, block in data["physics"].items():
         base = f"/physics/{escape(name)}"
         character = entries[block["type"]][CATALOG_KEY]["character"]
@@ -864,6 +865,8 @@ def conflicting_condition_issues(
                 fixed = {"temperature"}
             elif condition["type"] == "displacement":
                 fixed = {"x", "y", "z"} & set(condition)
+            elif condition["type"] == "velocity":
+                fixed = {"velocity"}  # the whole vector: components left out are 0
             else:
                 continue
             boundary = condition["boundary"]
@@ -871,7 +874,7 @@ def conflicting_condition_issues(
                 first = held.setdefault((group(boundary), quantity), (n, boundary))
                 if first[0] == n:
                     continue
-                what = "temperature" if quantity == "temperature" else f"{quantity} displacement"
+                what = f"{quantity} displacement" if quantity in ("x", "y", "z") else quantity
                 issues.append(
                     Issue(
                         "model.conflicting_conditions",
@@ -882,6 +885,38 @@ def conflicting_condition_issues(
                         fix="keep one of the two conditions",
                     )
                 )
+    return issues
+
+
+def _uncovered_face_issues(data: dict[str, Any]) -> list[Issue]:
+    """Return the flow blocks that leave a face of a built-in shape without a condition.
+
+    Flow has no default condition (ADR 0083). A region of another name may cover a face,
+    which only the mesh tells, so nothing is reported when a condition uses one.
+    """
+    dimension = _geometry_dimension(data)
+    if dimension is None:
+        return []
+    faces = _BOX_BOUNDARIES[: 2 * dimension]
+    issues: list[Issue] = []
+    for name, block in data["physics"].items():
+        if block["type"] != "incompressible_flow":
+            continue
+        covered = {c["boundary"] for c in block["boundary_conditions"]}
+        missing = [face for face in faces if face not in covered]
+        if missing and covered <= set(faces):
+            issues.append(
+                Issue(
+                    "model.boundary_without_condition",
+                    f"/physics/{escape(name)}/boundary_conditions",
+                    f"{block['type']} needs a condition on every boundary; without one: "
+                    + ", ".join(missing),
+                    expected=", ".join(faces),
+                    found=", ".join(sorted(covered)),
+                    fix=f"add a `velocity` condition on {', '.join(missing)}; "
+                    "a wall at rest is `value: { x: 0 m/s }`",
+                )
+            )
     return issues
 
 
