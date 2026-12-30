@@ -72,7 +72,7 @@ def assert_chosen(selection: dict[str, Any] | None) -> str:
     chosen = selection["chosen"]
     assert chosen in {"fenicsx", "mfem"} and selection["reason"].startswith(f"{chosen}:")
     statuses = {c["name"]: c["status"] for c in selection["candidates"]}
-    assert statuses[chosen] == "chosen" and set(statuses) == {"fenicsx", "mfem"}
+    assert statuses[chosen] == "chosen" and set(statuses) == {"fenicsx", "mfem", "openfoam"}
     name: str = chosen
     return name
 

@@ -289,6 +289,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.run_failed",
         # Produced by a backend; asserted in tests/adapters.
         "backend.boundary_not_in_mesh",
+        "backend.net_boundary_flow",
         "backend.non_finite_value",
         "backend.not_well_posed",
         "backend.setting_not_used",

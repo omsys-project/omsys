@@ -154,6 +154,15 @@ def test_the_error_is_the_l2_norm(tmp_path: Path) -> None:
     assert l2_error(file, "temperature", parse_expression("t")).error == pytest.approx(0.5)
 
 
+def test_the_l2_norm_adds_the_components_of_a_vector(tmp_path: Path) -> None:
+    # A zero vector against (x, 0, 1) on the unit square: sqrt(1/3 + 1) (ADR 0084).
+    file = write_result(tmp_path / "vector.h5", SQUARE, [[0.0, 0.0, 0.0]] * 4)
+    exact = [parse_expression(e) for e in ("x", "0", "1")]
+    assert l2_error(file, "temperature", exact).error == pytest.approx(math.sqrt(4 / 3))
+    with pytest.raises(UnsupportedResult, match="3 components and the exact solution 1"):
+        l2_error(file, "temperature", exact[0])
+
+
 def test_unmeasurable_results_are_refused(tmp_path: Path) -> None:
     zero = [0.0] * 4
     exact = parse_expression("x")
@@ -366,7 +375,6 @@ EXPERIMENTAL = {
         ),
         ({"exact": None, "experimental": EXPERIMENTAL}, "/experimental/data", "cannot be read"),
         ({"exact": {"temperature": ["x", "y", "+"]}}, "/exact/temperature/2", "does not parse"),
-        ({"exact": {"temperature": ["x", "y", "z"]}}, "/rules/0/norm", "scalar fields"),
         ({"refinement": None}, "/rules/0", "needs levels to compare"),
     ],
 )
@@ -648,7 +656,7 @@ def test_a_published_point_off_the_mesh_cannot_be_measured(tmp_path: Path) -> No
         (
             {"exact": None, "published": PUBLISHED, "rules": [max_error()]},
             "/rules/0/rule",
-            "checked by point_value rules",
+            "checked by point_value and profile rules",
         ),
         (
             {"exact": None, "published": PUBLISHED, "rules": [point_value(value="other")]},
@@ -740,3 +748,133 @@ def test_numbers_that_are_not_finite_are_refused(
     loaded, issues = load_benchmark(path)
     assert loaded is None
     assert [(i.pointer, i.message) for i in issues] == [(pointer, "must be a finite number")]
+
+
+PROFILE: dict[str, Any] = {
+    "source": PUBLISHED["source"],
+    "profiles": [
+        {
+            "name": "t_along_x",
+            "field": "temperature",
+            "points": [[0.1, 0.3, 0], [0.25, 0.3, 0], [1, 0.3, 0]],
+            "values": [1.1, 1.25, 2.0],
+            "location": "Table 1",
+        }
+    ],
+}
+"""T = 1 + x along a line, at points between the nodes."""
+
+
+def along(**changes: Any) -> dict[str, Any]:
+    return {**PROFILE, "profiles": [{**PROFILE["profiles"][0], **changes}]}
+
+
+def profile(**changes: Any) -> dict[str, Any]:
+    rule = {"rule": "profile", "profile": "t_along_x", "tolerance": 1e-12, "reason": "a test"}
+    return {**rule, **changes}
+
+
+def verify_profile(tmp_path: Path, published: dict[str, Any], **changes: Any) -> Any:
+    path = benchmark(tmp_path, exact=None, published=published, rules=[profile(**changes)])
+    done = verify_benchmark(path, tmp_path / "runs", mesher=MESHER, backend=FIELD)
+    assert done.result is not None, done.issues
+    conforms(done.result)
+    return done
+
+
+def test_a_published_profile_is_interpolated_between_nodes(tmp_path: Path) -> None:
+    done = verify_profile(tmp_path, PROFILE)
+    assert done.passed, done.issues
+    (rule,) = done.result["rules"]
+    assert rule["expected"] == [1.1, 1.25, 2.0]
+    assert rule["values"] == [pytest.approx([1.1, 1.25, 2.0], abs=1e-13)] * 2
+    assert rule["errors"] == pytest.approx([0, 0], abs=1e-13)
+
+
+def test_a_profile_fails_by_its_worst_point(tmp_path: Path) -> None:
+    done = verify_profile(tmp_path, along(values=[1.1, 1.35, 1.96]), tolerance=0.05)
+    assert not done.passed
+    (issue,) = done.issues
+    assert (issue.code, issue.pointer) == ("verify.rule_failed", "/rules/0")
+    assert "at every point of t_along_x must be within 0.05" in issue.message
+    assert "0.1 at (0.25, 0.3, 0)" in issue.message
+    (rule,) = done.result["rules"]
+    assert rule["errors"] == pytest.approx([0.1, 0.1])
+    assert rule["worst"] == [[0.25, 0.3, 0]] * 2
+
+
+@pytest.mark.parametrize(
+    ("published", "changes", "words"),
+    [
+        (along(points=[[0.1, 0.3, 0], [0.2, 0, 0], [3, 0, 0]]), {}, "(3, 0, 0) is not in the mesh"),
+        (along(component=1), {}, "no component 1"),
+        (PROFILE, {"time": 7}, "no step at t = 7 s"),
+    ],
+)
+def test_a_profile_that_cannot_be_measured(
+    published: dict[str, Any], changes: dict[str, Any], words: str, tmp_path: Path
+) -> None:
+    done = verify_profile(tmp_path, published, **changes)
+    assert not done.passed
+    assert {i.code for i in done.issues} == {"verify.unsupported_result", "verify.rule_failed"}
+    assert words in done.issues[0].message
+    (rule,) = done.result["rules"]
+    assert (rule["values"], rule["errors"], rule["worst"]) == ([None] * 2,) * 3
+
+
+@pytest.mark.parametrize(
+    ("changes", "pointer", "words"),
+    [
+        ({"rules": [profile()]}, "/rules/0/rule", "compares with a published value"),
+        (
+            {"exact": None, "published": PROFILE, "rules": [profile(profile="other")]},
+            "/rules/0/profile",
+            "no published profile is named 'other'",
+        ),
+        (
+            {"exact": None, "published": PROFILE, "rules": [point_value(value="t_along_x")]},
+            "/rules/0/value",
+            "no published value is named 't_along_x'",
+        ),
+        (
+            {"exact": None, "published": along(values=[1.0, 2.0]), "rules": [profile()]},
+            "/published/profiles/0/values",
+            "3 points and 2 values",
+        ),
+        (
+            {
+                "exact": None,
+                "published": {**PROFILE, "profiles": PROFILE["profiles"] * 2},
+                "rules": [profile()],
+            },
+            "/published/profiles/1/name",
+            "two published profiles",
+        ),
+        (
+            {"exact": None, "published": {"source": SOURCE}, "rules": [profile()]},
+            "/published",
+            "",
+        ),
+    ],
+)
+def test_invalid_published_profiles_are_reported(
+    changes: dict[str, Any], pointer: str, words: str, tmp_path: Path
+) -> None:
+    loaded, issues = load_benchmark(benchmark(tmp_path, **changes))
+    assert loaded is None
+    assert [(i.code, i.pointer) for i in issues] == [("verify.invalid_benchmark", pointer)]
+    assert words in issues[0].message
+
+
+def test_profile_numbers_must_be_finite(tmp_path: Path) -> None:
+    text = yaml.safe_dump(
+        json.loads(
+            benchmark(tmp_path, exact=None, published=PROFILE, rules=[profile()]).read_text("utf-8")
+        ),
+        default_flow_style=None,
+    )
+    path = tmp_path / "benchmark.yaml"
+    path.write_text(text.replace("[1.1, 1.25, 2.0]", "[1.1, .nan, 2.0]"), "utf-8")
+    loaded, issues = load_benchmark(path)
+    assert loaded is None
+    assert [i.pointer for i in issues] == ["/published/profiles/0/values/1"]

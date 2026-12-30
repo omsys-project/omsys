@@ -22,6 +22,8 @@ omsys uses [pixi](https://pixi.sh) for environments and lockfiles ([ADR 0034](do
 pixi install
 pixi install -e gmsh   # the mesher's own environment, for the Gmsh tests
 pixi install -e fenicsx  # the FEniCSx backend's own environment, for its tests
+pixi install -e openfoam # the OpenFOAM backend's, whose tests also need Docker and:
+pixi run openfoam-image  # the OpenFOAM container image
 pixi install -e vtk      # VTK alone, to open result files in tests
 pixi run pre-commit install
 ```
@@ -50,6 +52,7 @@ Nobody pushes to `main` directly, maintainers included ([ADR 0041](docs/adr/0041
 2. Commit with sign-off (`git commit -s`) and run `pixi run check` before pushing.
 3. If the change is visible to users, add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md), and update `README.md` and the docs wherever they no longer match.
 4. Open a pull request. It can merge once the required checks pass (CI and DCO sign-off), the branch is up to date with `main`, and review threads are resolved.
+   Each night CI also runs every test on macOS and the benchmarks on the newest version of each engine ([ADR 0086](docs/adr/0086-nightly-ci.md)). A pull request that changes `.github/workflows/nightly.yml` runs that tier too.
 5. Pull requests are squash-merged: the title becomes the commit title on `main`, so write it as a clear summary. The branch is deleted automatically.
 
 ## Releases

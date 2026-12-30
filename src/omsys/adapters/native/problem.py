@@ -8,7 +8,7 @@ solver reads it; no source code is generated. Each backend adds its own fields.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import Field
 
@@ -140,7 +140,14 @@ def not_finite(pointer: str, what: str) -> Issue:
     return Issue("backend.non_finite_value", pointer, f"{what} is not a finite number")
 
 
-def boundary_not_in_mesh(condition: Condition | ElasticCondition) -> Issue:
+class Placed(Protocol):
+    """A condition of any physics: where it is in the case, and its region."""
+
+    pointer: str
+    region: str
+
+
+def boundary_not_in_mesh(condition: Placed) -> Issue:
     """Return the issue of a condition that would be dropped: its region has no facets."""
     return Issue(
         "backend.boundary_not_in_mesh",

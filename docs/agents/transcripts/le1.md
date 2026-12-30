@@ -2,7 +2,7 @@
 
 The NAFEMS LE1 benchmark, an elliptic membrane under outward pressure, asked for on 4 processes. The agent first names MFEM, which runs one process only; omsys refuses before meshing and names the backend that can. The agent then has omsys choose, reads the stress at the benchmark's point D, and verifies the benchmark against its published value.
 
-Recorded on 2026-12-18 with omsys 0.0.0 (fenicsx: dolfinx 0.10.0; mfem: PyMFEM 4.10.0.3) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
+Recorded on 2026-12-29 with omsys 0.0.0 (fenicsx: dolfinx 0.10.0; mfem: PyMFEM 4.10.0.3; openfoam: OpenFOAM v2512) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
 
 `le1.yaml`:
 
@@ -180,7 +180,7 @@ Returns:
     "selection": {
       "chosen": "fenicsx",
       "decided_by": "manifest",
-      "reason": "fenicsx: the only backend that accepts the case; mfem fails the rule manifest",
+      "reason": "fenicsx: the only backend that accepts the case; mfem fails the rule manifest, openfoam fails the rule manifest",
       "candidates": [
         {
           "name": "fenicsx",
@@ -190,6 +190,12 @@ Returns:
         },
         {
           "name": "mfem",
+          "status": "refused",
+          "rule": "manifest",
+          "warnings": 0
+        },
+        {
+          "name": "openfoam",
           "status": "refused",
           "rule": "manifest",
           "warnings": 0
@@ -239,9 +245,10 @@ Returns:
         "solves": 3,
         "worst": {
           "iteration": 1,
-          "residual": 1.604751292077708e-12,
+          "residual": 1.6028090278347164e-12,
           "time": null,
-          "system": "displacement"
+          "system": "displacement",
+          "measure": "linear"
         }
       },
       {
@@ -289,8 +296,8 @@ Returns:
         "scale": 102573465.91481024,
         "relative": 6.640533279067236e-14,
         "roundoff": 0.24460302833061953,
-        "residual": 3.925270257596819,
-        "allowed": 10261.51646476695
+        "residual": 3.9205194204402787,
+        "allowed": 10261.511713929794
       }
     ]
   },
@@ -352,7 +359,7 @@ Returns:
     "values": [
       {
         "component": "xx",
-        "value": 41921.01442633203
+        "value": 41921.014426332666
       },
       {
         "component": "xy",
@@ -364,11 +371,11 @@ Returns:
       },
       {
         "component": "yx",
-        "value": -266217.74556822533
+        "value": -266217.74556822405
       },
       {
         "component": "yy",
-        "value": 92241011.64707555
+        "value": 92241011.64707553
       },
       {
         "component": "yz",

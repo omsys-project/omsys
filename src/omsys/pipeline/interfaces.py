@@ -390,7 +390,7 @@ class Results(Message):
 
 
 class ConvergenceRecord(Message):
-    """One linear solve: its iterations and its true residual (ADR 0076)."""
+    """One solve: its iterations and its residual (ADR 0076, ADR 0084)."""
 
     iteration: int = Field(ge=0)
     """Iterations of an iterative solver; 1 for a direct solve."""
@@ -403,6 +403,11 @@ class ConvergenceRecord(Message):
     system: str | None = None
     """The field the system solves for, such as ``temperature``, or ``stress`` for a
     projection; None when the backend does not say."""
+    measure: Literal["linear", "nonlinear"] = "linear"
+    """What ``residual`` is. ``linear``: the above. ``nonlinear``: for a segregated solver,
+    which solves its linear systems only roughly and many times over, the residual of the
+    system's equation at the start of its last iteration, before it is solved again, as the
+    engine normalises it; ``iteration`` counts the nonlinear iterations (ADR 0084)."""
 
 
 class Reaction(Message):
@@ -624,7 +629,8 @@ register(
         "backend.solver_failed",
         "error",
         "The engine's solver stopped without converging.",
-        "Use the direct linear solver, or raise the solver's iteration limit.",
+        "Raise the solver's iteration limit or, where the backend has one, use the direct "
+        "linear solver.",
     ),
     ErrorCode(
         "backend.non_finite_value",
@@ -638,6 +644,13 @@ register(
         "error",
         "A boundary condition's region has no facets in the mesh the engine read.",
         "Check the region's selector and the mesh; the condition would have no effect.",
+    ),
+    ErrorCode(
+        "backend.net_boundary_flow",
+        "error",
+        "The velocities prescribed let more flow into the domain than out of it, or less, "
+        "which no incompressible flow can.",
+        "Change the velocities so that as much flows in as out.",
     ),
     ErrorCode(
         "backend.timed_out",

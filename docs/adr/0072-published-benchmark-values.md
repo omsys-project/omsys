@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
+- Refined by: [0085](0085-published-profiles.md) (profiles, at points that are not nodes)
 - Refines: [0032](0032-benchmark-tolerances.md), [0071](0071-benchmarks-for-every-end-to-end-check.md)
 
 ## Context

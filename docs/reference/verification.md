@@ -17,6 +17,8 @@ The [square benchmark](benchmarks/heat_transfer/manufactured_square.md) is also 
 
 [NAFEMS LE1](benchmarks/linear_elasticity/nafems_le1.md) is the acceptance case of milestone M2. [`tests/acceptance/test_same_model_two_engines.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_same_model_two_engines.py) compares it on FEniCSx and MFEM with `omsys compare`, then asks MFEM to run the same case on 4 processes, which it must refuse, suggesting FEniCSx. It does both through the command line and through a scripted MCP session.
 
+The [lid-driven cavity](benchmarks/incompressible_flow/ghia_cavity.md) is the acceptance case of milestone M4. [`tests/acceptance/test_lid_driven_cavity.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_lid_driven_cavity.py) asks FEniCSx and MFEM to check it, which they must refuse, suggesting OpenFOAM, then verifies it on OpenFOAM against Ghia et al. It also dry-runs, runs and queries the case with `--backend auto`, which must choose OpenFOAM. It does all of this through the command line and through a scripted MCP session.
+
 ## Benchmark files
 
 A benchmark file follows the schema `omsys-benchmark/v1`, which `omsys schema benchmark` prints:
@@ -50,7 +52,7 @@ rules:
 - **A reference, exactly one of:**
     - **`exact`:** the exact solution of each result field, closed-form or manufactured, as an [expression](expressions.md) of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature). A field with several components takes a list, one expression per component as the result file holds them: 3 for a vector and 9 for a tensor, in 2D as in 3D. It is evaluated at the time of the step measured.
     - **`experimental`:** measured data in a file next to the benchmark (`data`), with its `source` (`authors`, `title`, `publication`, `year`, and a `doi` or a `url`), its `location` in the source (a table or a figure), its `uncertainty` and its `licence`, which must allow the data to be redistributed in the repository. The schema refuses an experimental reference without them. The rule comparing results with data at measured points does not exist yet, so an experimental benchmark is valid against the schema but cannot be verified.
-    - **`published`:** the target values a standard benchmark publishes, such as NAFEMS LE1. It gives the `source` (`authors`, `title`, `publication`, `year`, and a `doi` or `url` when there is one) and the `values`: each with a `name`, its `field`, the `component` as the result file holds them (left out for a field of one component), the `point` in metres, which must be a node of the mesh, the `value` in the field's SI unit (not 0) and its `location` in the source ([ADR 0072](../adr/0072-published-benchmark-values.md)).
+    - **`published`:** the target values a standard benchmark publishes, such as NAFEMS LE1. It gives the `source` (`authors`, `title`, `publication`, `year`, and a `doi` or `url` when there is one) and the `values`: each with a `name`, its `field`, the `component` as the result file holds them (left out for a field of one component), the `point` in metres, which must be a node of the mesh, the `value` in the field's SI unit (not 0) and its `location` in the source ([ADR 0072](../adr/0072-published-benchmark-values.md)). It gives `profiles` as well, or instead: each with a `name`, `field`, `component` and `location`, its `points`, which need not be nodes, and one of the `values` per point, 0 allowed ([ADR 0085](../adr/0085-published-profiles.md)).
 - **`refinement`, optional:** the JSON pointer of a value the case sets, and the values to run it with, one run each. Without it, the case runs once as written.
 - **`rules`:** each with its tolerance and the reason for it. Changing a tolerance needs review ([ADR 0032](../adr/0032-benchmark-tolerances.md)).
 - **`source`:** where the reference and the expected behaviour come from.
@@ -63,6 +65,7 @@ rules:
 | `temporal_rate` | The L2 error at the last step falls at `expected` ± `tolerance` between every two consecutive levels, against the time step |
 | `max_error` | At every level, the error is at most `tolerance`, in the field's SI unit |
 | `point_value` | At every level, the field at a published value's point differs from it by at most `tolerance`, relative to it |
+| `profile` | At every level, the field at every point of a published profile differs from the value there by at most `tolerance`, in the field's SI unit |
 
 The rate between two consecutive levels is
 
@@ -78,11 +81,13 @@ rate = log(e1 / e2) / log(h1 / h2)
 - **`nodal`:** the largest difference over all nodes and components. It reads cells of any order.
 - **`l2`:** the L2 norm, in the field's unit times m^(dimension/2).
 
-`point_value` names a published `value`, and takes an optional `time` like `max_error`. It reads the value written at the node at the point, without interpolating, and refuses a result with no node there. A benchmark with a `published` reference has only `point_value` rules, and one with `exact` none. Its tolerance cites where it comes from: the band the source allows, or, where the source states none, the errors measured on the engines at that mesh.
+`point_value` names a published `value`, and takes an optional `time` like `max_error`. It reads the value written at the node at the point, without interpolating, and refuses a result with no node there. A benchmark with a `published` reference has only `point_value` and `profile` rules, and one with `exact` neither. Its tolerance cites where it comes from: the band the source allows, or, where the source states none, the errors measured on the engines at that mesh.
+
+`profile` names a published `profile`, and takes an optional `time` too. It interpolates the result in the cell that holds each point, as `omsys query RUN probe` does, and refuses a point outside the mesh. Its tolerance is not relative, since a profile may cross 0; its reason cites where it comes from, as for `point_value`.
 
 To check that several rank counts give the right answer, refine over `/resources/ranks` and give a `max_error` rule: every rank count must meet it.
 
-The L2 norm is the integral of the squared difference over the domain, on the result as written: values at the nodes of linear triangles or tetrahedra, interpolated linearly in each cell, for a field with one component. Other results are refused with `verify.unsupported_result`, as is a file without a step at the `time` asked for.
+The L2 norm is the integral of the squared difference over the domain, on the result as written: values at the nodes of linear triangles or tetrahedra, interpolated linearly in each cell, over all components of the field. Other results are refused with `verify.unsupported_result`, as is a file without a step at the `time` asked for.
 
 ## Results
 
@@ -90,7 +95,7 @@ The L2 norm is the integral of the squared difference over the domain, on the re
 
 - **`status`:** `passed` when every rule passed and no error was found, otherwise `failed`, with exit code 1.
 - **`levels`:** each level's value (null when the benchmark runs once), run directory, run status, dimension, cells and nodes.
-- **`rules`:** each rule's status and the error at every level (null where it could not be measured). The rate rules add the rate between each two levels; `max_error` adds the `time` it measured at (null for the last step).
+- **`rules`:** each rule's status and the error at every level (null where it could not be measured). The rate rules add the rate between each two levels; `max_error` adds the `time` it measured at (null for the last step). `profile` adds the value at each point and, in `worst`, the point with the largest difference.
 
 A rule that cannot be evaluated fails: a level whose run failed (`verify.level_failed`), levels that do not refine (`verify.not_refined`) or a result that cannot be measured (`verify.unsupported_result`) each fail the benchmark, with a `verify.rule_failed` issue for every rule they affect. See [error codes](errors.md).
 

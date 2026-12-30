@@ -78,7 +78,7 @@ Acceptance: a scripted MCP session writes an LE1 case, checks it, dry-runs it, r
 
 ## M4 — Second method
 
-Acceptance: lid-driven cavity on OpenFOAM matches Ghia et al. within tolerance.
+Acceptance: lid-driven cavity on OpenFOAM matches Ghia et al. within tolerance, through the CLI and MCP. Tested by [`tests/acceptance/test_lid_driven_cavity.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_lid_driven_cavity.py), which runs the shipped benchmark both ways in CI.
 
 | # | Task | Labels | Done when |
 |---|---|---|---|

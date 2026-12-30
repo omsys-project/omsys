@@ -23,10 +23,15 @@ NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark
 
 ONE_PROCESS = "backend.unsupported_resources"  # MFEM runs on one process (ADR 0070)
 STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
+NO_FLOW = NO_SOLIDS = "backend.unsupported_physics"  # one solves solids, the other flow
+FLOWS = [name for name in NAMES if name.startswith("incompressible_flow/")]
 REFUSED = {
     # engine: benchmarks it refuses, with the code its manifest refuses them with.
     # Every other pair must pass.
+    "fenicsx": {name: NO_FLOW for name in FLOWS},
+    "openfoam": {name: NO_SOLIDS for name in NAMES if name not in FLOWS},
     "mfem": {
+        **{name: NO_FLOW for name in FLOWS},
         "heat_transfer/linear_two_ranks": ONE_PROCESS,
         "heat_transfer/manufactured_two_ranks": ONE_PROCESS,
         "heat_transfer/moving_boundary": STEADY_ONLY,

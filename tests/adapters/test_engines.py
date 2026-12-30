@@ -42,7 +42,7 @@ from omsys.pipeline.internal.runner import RemoteBackend, StepFailed, Subprocess
 
 SQUARE = ROOT / "benchmarks" / "heat_transfer" / "manufactured_square.yaml"
 
-pytestmark = pytest.mark.parametrize("engine", sorted(ENGINES))
+pytestmark = pytest.mark.parametrize("engine", ["fenicsx", "mfem"])  # the solids
 
 
 # --- heat conduction -----------------------------------------------------------------------

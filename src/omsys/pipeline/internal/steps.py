@@ -28,6 +28,7 @@ from omsys.pipeline.interfaces import (
     RunOutcome,
     SICase,
 )
+from omsys.pipeline.internal.boundaries import uncovered_boundary_issues
 from omsys.pipeline.internal.limits import Limits, check_disk, check_resources
 from omsys.pipeline.internal.supports import support_issues
 
@@ -177,7 +178,8 @@ def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
 
     Two names may be one boundary, which only the mesh tells, so conflicting conditions
     are looked for again by tag. The mesh also tells whether the supports of an elastic
-    body hold it against every rigid motion (ADR 0082).
+    body hold it against every rigid motion (ADR 0082), and whether every boundary of a
+    flow has a condition (ADR 0084).
     """
     if mesh.format in manifest.mesh_formats:
         data = case.case.model_dump(mode="json", by_alias=True, exclude_unset=True)
@@ -187,6 +189,7 @@ def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
                 data, lambda name: mesh.regions[name].tag if name in mesh.regions else name
             )
             + support_issues(data, mesh)
+            + uncovered_boundary_issues(data, mesh)
         )
     return [
         Issue(

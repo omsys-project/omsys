@@ -31,7 +31,7 @@ from omsys.pipeline.internal.report import (
     to_markdown,
 )
 from omsys.pipeline.internal.run import Component, claim
-from omsys.pipeline.internal.verification import load_benchmark, verify_benchmark
+from omsys.pipeline.internal.verification import PUBLISHED_RULES, load_benchmark, verify_benchmark
 
 FILES = ("comparison.json", "comparison.md", "comparison.html")
 MEASURED = {
@@ -40,6 +40,7 @@ MEASURED = {
     "temporal_rate": ("rates", "rate"),
     "max_error": ("errors", "error"),
     "point_value": ("values", "value"),
+    "profile": ("errors", "largest difference"),
 }
 
 
@@ -173,12 +174,12 @@ def _rules(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rules.append(
             {
                 "rule": rule["rule"],
-                "subject": rule["value"] if rule["rule"] == "point_value" else rule["field"],
+                "subject": rule[PUBLISHED_RULES.get(rule["rule"], "field")],
                 "norm": rule.get("norm"),
                 "component": rule.get("component"),
                 "time": rule.get("time"),
                 "measured": key,
-                "expected": rule.get("expected"),
+                "expected": None if rule["rule"] == "profile" else rule.get("expected"),
                 "by_backend": measured,
                 "spread": spread,
             }

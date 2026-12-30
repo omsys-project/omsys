@@ -77,7 +77,7 @@ def test_report_covers_the_run(succeeded: dict[str, Any]) -> None:
     assert "| `chosen_by` | `default` |" in markdown
     # The fake backend reports no solves, so its checks after the solve are not made.
     assert "### After the solve" in markdown
-    assert "| convergence | — | not checked | the backend reported no linear solves |" in markdown
+    assert "| convergence | — | not checked | the backend reported no solves |" in markdown
 
 
 def test_same_record_gives_the_same_bytes(succeeded: dict[str, Any]) -> None:

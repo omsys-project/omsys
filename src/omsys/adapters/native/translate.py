@@ -125,7 +125,7 @@ def value(case: SICase, pointer: str, given: Any) -> Value | None:
     return float(plain(given))
 
 
-def _components(case: SICase, pointer: str, vector: Any) -> dict[Axis, Value]:
+def vector_components(case: SICase, pointer: str, vector: Any) -> dict[Axis, Value]:
     """Return the components a vector gives, by axis, in SI."""
     found: dict[Axis, Value] = {}
     for axis in ("x", "y", "z"):
@@ -236,12 +236,12 @@ def _elasticity(
         boundary = plain(condition.boundary)
         common = {"pointer": pointer, "region": boundary, "tag": mesh.regions[boundary].tag}
         if isinstance(condition, DisplacementCondition):
-            components = _components(case, pointer, condition)
+            components = vector_components(case, pointer, condition)
             conditions.append(
                 ElasticCondition(type="displacement", components=components, **common)
             )
         elif condition.type == "traction":
-            components = _components(case, f"{pointer}/value", condition.value)
+            components = vector_components(case, f"{pointer}/value", condition.value)
             conditions.append(ElasticCondition(type="traction", components=components, **common))
         else:
             pressure = value(case, f"{pointer}/value", condition.value)
@@ -250,7 +250,7 @@ def _elasticity(
         youngs_modulus=float(plain(material["youngs_modulus"])),
         poisson_ratio=float(plain(material["poisson_ratio"])),
         plane=plain(physics.plane),
-        body_force=_components(case, f"{base}/body_force", physics.body_force),
+        body_force=vector_components(case, f"{base}/body_force", physics.body_force),
         conditions=conditions,
     )
 

@@ -1,5 +1,4 @@
-# Per-pull-request CI tier (ADR 0031). The nightly tier is added once there are
-# engines and benchmarks to run.
+# Per-pull-request CI tier (ADR 0031). The nightly tier is nightly.yml (ADR 0086).
 name: CI
 
 on:
@@ -24,7 +23,7 @@ jobs:
         with:
           locked: true
           # gmsh: the mesher's own environment, used by the mesher tests (ADR 0054).
-          environments: default gmsh fenicsx vtk mfem
+          environments: default gmsh fenicsx vtk mfem openfoam
       - name: Lint and format check
         run: pixi run lint
       - name: Type check
@@ -33,6 +32,8 @@ jobs:
         run: pixi run imports
       - name: Generated classes up to date
         run: pixi run codegen-check
+      - name: OpenFOAM container image
+        run: pixi run openfoam-image
       - name: Tests
         run: pixi run test
       - name: Documentation build

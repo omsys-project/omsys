@@ -59,7 +59,7 @@ omsys run case.yaml --backend auto --retry-alternatives
 
 `omsys verify` runs a [verification benchmark](verification.md) once, or once per refinement level, into `runs/<benchmark name>-<n>` unless `--output` names a new directory, and reports each rule as passed or failed.
 
-`omsys compare` runs a benchmark on each backend named with `--backend`, two or more, or on every installed backend when none is named. Each backend's runs go to a folder of its own in the output directory, and each is judged by the benchmark's rules, as `verify` judges it. The directory then holds `comparison.json`, the command's result, and its report, `comparison.md` and `comparison.html`: what each backend measured for each rule, side by side, and the spread between them. The spread is reported, never judged: the command fails only when a backend fails the benchmark's rules or refuses the case ([verification benchmarks](verification.md#comparing-backends)).
+`omsys compare` runs a benchmark on each backend named with `--backend`, two or more, or on every installed backend when none is named. A backend that refuses the benchmark fails the comparison, and OpenFOAM solves only flow while FEniCSx and MFEM solve only solids, so name the backends. Each backend's runs go to a folder of its own in the output directory, and each is judged by the benchmark's rules, as `verify` judges it. The directory then holds `comparison.json`, the command's result, and its report, `comparison.md` and `comparison.html`: what each backend measured for each rule, side by side, and the spread between them. The spread is reported, never judged: the command fails only when a backend fails the benchmark's rules or refuses the case ([verification benchmarks](verification.md#comparing-backends)).
 
 ```bash
 omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --backend mfem
@@ -75,7 +75,7 @@ omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --b
 | `stats FIELD` | Per component, and a vector's magnitude: the minimum and maximum at the nodes, with where they are, and the mean |
 | `probe FIELD --point X Y [Z]` | Each component at a point, in metres, interpolated in the cell that holds it |
 | `integral FIELD` | The integral of each component, and the length, area or volume integrated over |
-| `convergence` | The unknowns of each system solved, one record per linear solve with its true relative residual, and the engine messages, also for a run that failed |
+| `convergence` | The unknowns of each system solved, one record per linear solve with its true relative residual, or per equation of a segregated solver with its nonlinear residual (`measure` says which), and the engine messages, also for a run that failed |
 | `checks` | The checks after the solve: convergence, and the energy or force balance of each physics block with its terms, each passed, failed or not checked with its reason ([ADR 0077](../adr/0077-checks-after-the-solve.md)) |
 
 `--region` names a region or a boundary of the mesh; without it, a query covers the whole mesh. `--time` names a written step, in seconds; without it, the last. Components are named `value` for a scalar, `x` to `z` for a vector and `xx` to `zz`, row by row, for a tensor. In 2D an integral is per metre of thickness.
@@ -93,7 +93,7 @@ The field is evaluated with the shape functions of its own cells, curved quadrat
 
 When the backend's capability manifest refuses the case, `check` and `run` add a `backend.cannot_run` issue whose `alternatives` lists the installed backends that can run it, for example a parallel backend for a case asking for several MPI ranks. Its `fix` names the first one. A backend whose environment does not start is not listed.
 
-When `--backend` is left out and only one backend is installed, that backend is used. When several are registered, as FEniCSx and MFEM are, name one, even if only one of them is installed: otherwise the command stops with `cli.backend_required`, listing them.
+When `--backend` is left out and only one backend is installed, that backend is used. When several are registered, as FEniCSx, MFEM and OpenFOAM are, name one, even if only one of them is installed: otherwise the command stops with `cli.backend_required`, listing them.
 
 ## Trusted input
 

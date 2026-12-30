@@ -25,6 +25,7 @@ RULE_NAMES = {
     "temporal_rate": "Convergence rate in the time step",
     "max_error": "Maximum error",
     "point_value": "Published value",
+    "profile": "Published profile",
 }
 NORMS = {"l2": "L2", "nodal": "nodal"}
 
@@ -131,7 +132,7 @@ def _render(root: Path, file: Path) -> tuple[str, str, str]:
         "",
         "| Rule | Field | Norm | Expected | Tolerance | Reason |",
         "|---|---|---|---|---|---|",
-        *(_rule(rule) for rule in data["rules"]),
+        *(_rule(rule, _profile_fields(data)) for rule in data["rules"]),
         "",
         f"Changing a tolerance needs review ([ADR 0032]({up}adr/0032-benchmark-tolerances.md)).",
         "",
@@ -140,8 +141,14 @@ def _render(root: Path, file: Path) -> tuple[str, str, str]:
         data["source"].strip(),
         "",
     ]
-    summary = "; ".join(_summary(rule) for rule in data["rules"])
+    summary = "; ".join(_summary(rule, _profile_fields(data)) for rule in data["rules"])
     return "\n".join(lines), data["title"], summary
+
+
+def _profile_fields(data: dict[str, Any]) -> dict[str, str]:
+    """Return the field of each published profile, by the profile's name."""
+    profiles = data.get("published", {}).get("profiles", [])
+    return {profile["name"]: profile["field"] for profile in profiles}
 
 
 def _reference(data: dict[str, Any]) -> list[str]:
@@ -174,19 +181,40 @@ def _published(published: dict[str, Any]) -> list[str]:
         f"Published: {', '.join(source['authors'])}, {title}, {source['publication']},"
         f" {source['year']}. The values, in SI units:",
         "",
-        "| Name | Field | Component | Point (m) | Value | Where in the source |",
-        "|---|---|---|---|---|---|",
     ]
-    for value in published["values"]:
+    if "values" in published:
+        lines += [
+            "| Name | Field | Component | Point (m) | Value | Where in the source |",
+            "|---|---|---|---|---|---|",
+        ]
+    for value in published.get("values", []):
         component = "" if "component" not in value else str(value["component"])
-        point = ", ".join(f"{c:g}" for c in value["point"])
         unit = field_units().get(value["field"], "")
         lines.append(
-            f"| {_code(value['name'])} | {_code(value['field'])} | {component} | ({point}) |"
-            f" {_with_unit(value['value'], unit)} |"
+            f"| {_code(value['name'])} | {_code(value['field'])} | {component} |"
+            f" {_point(value['point'])} | {_with_unit(value['value'], unit)} |"
             f" {_cell(value['location'])} |"
         )
+    for profile in published.get("profiles", []):
+        component = f", component {profile['component']}" if "component" in profile else ""
+        unit = field_units().get(profile["field"], "")
+        lines += [
+            *([] if lines[-1] == "" else [""]),
+            f"Profile {_code(profile['name'])}: {_code(profile['field'])}{component}, from"
+            f" {_cell(profile['location'])}.",
+            "",
+            "| Point (m) | Value |",
+            "|---|---|",
+        ]
+        lines += [
+            f"| {_point(point)} | {_with_unit(value, unit)} |"
+            for point, value in zip(profile["points"], profile["values"], strict=True)
+        ]
     return lines
+
+
+def _point(point: list[float]) -> str:
+    return f"({', '.join(f'{c:g}' for c in point)})"
 
 
 def _inputs(case_file: Path) -> list[str]:
@@ -250,20 +278,27 @@ def _levels(data: dict[str, Any]) -> list[str]:
     ]
 
 
-def _tolerance(rule: dict[str, Any]) -> str:
+def _tolerance(rule: dict[str, Any], field: str | None = None) -> str:
+    """Return the rule's bound; ``field`` is the field of a rule that does not name one."""
     if rule["rule"] == "point_value":
         at = f" at t = {rule['time']:g} s" if "time" in rule else ""
         return f"≤ {rule['tolerance']:.3g} relative{at}"
-    if rule["rule"] != "max_error":
+    if rule["rule"] not in ("max_error", "profile"):
         return f"± {rule['tolerance']:g}"
-    unit = field_units().get(rule["field"], "")
-    if rule["norm"] == "l2" and unit:
+    unit = field_units().get(field or rule["field"], "")
+    if rule.get("norm") == "l2" and unit:
         unit += "·m^(d/2)"
     at = f"at t = {rule['time']:g} s" if "time" in rule else ""
     return " ".join(filter(None, [f"≤ {rule['tolerance']:g}", unit, at]))
 
 
-def _rule(rule: dict[str, Any]) -> str:
+def _rule(rule: dict[str, Any], fields: dict[str, str]) -> str:
+    if rule["rule"] == "profile":
+        return (
+            f"| {RULE_NAMES['profile']} | {_code(rule['profile'])} | largest difference at its"
+            f" points | the published values | {_tolerance(rule, fields[rule['profile']])} |"
+            f" {_cell(rule['reason'])} |"
+        )
     if rule["rule"] == "point_value":
         return (
             f"| {RULE_NAMES['point_value']} | {_code(rule['value'])} | at its point |"
@@ -276,7 +311,9 @@ def _rule(rule: dict[str, Any]) -> str:
     )
 
 
-def _summary(rule: dict[str, Any]) -> str:
+def _summary(rule: dict[str, Any], fields: dict[str, str]) -> str:
+    if rule["rule"] == "profile":
+        return f"{rule['profile']} {_tolerance(rule, fields[rule['profile']])}"
     if rule["rule"] == "point_value":
         return f"{rule['value']} {_tolerance(rule)}"
     if rule["rule"] == "max_error":

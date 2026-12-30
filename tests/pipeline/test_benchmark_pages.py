@@ -160,8 +160,20 @@ physics:
                     "location": "Table 1",
                 }
             ],
+            "profiles": [
+                {
+                    "name": "t_along_x",
+                    "field": "temperature",
+                    "points": [[0, 0, 0], [0.5, 0, 0]],
+                    "values": [300, 0],
+                    "location": "Table 2",
+                }
+            ],
         },
-        "rules": [{"rule": "point_value", "value": "t_at_a", "tolerance": 0.01, "reason": "r"}],
+        "rules": [
+            {"rule": "point_value", "value": "t_at_a", "tolerance": 0.01, "reason": "r"},
+            {"rule": "profile", "profile": "t_along_x", "tolerance": 0.5, "reason": "r"},
+        ],
     }
     (root / "solid" / "plate.yaml").write_text(yaml.safe_dump(benchmark), "utf-8")
     pages = render_benchmark_pages(root)
@@ -176,4 +188,10 @@ physics:
         "| Published value | `t_at_a` | at its point | the published value | ≤ 0.01 relative |"
         in page
     )
-    assert "t_at_a ≤ 0.01 relative" in pages["index.md"]
+    assert "Profile `t_along_x`: `temperature`, from Table 2." in page
+    assert "| (0, 0, 0) | 300 K |\n| (0.5, 0, 0) | 0 K |" in page
+    assert (
+        "| Published profile | `t_along_x` | largest difference at its points |"
+        " the published values | ≤ 0.5 K |" in page
+    )
+    assert "t_at_a ≤ 0.01 relative; t_along_x ≤ 0.5 K" in pages["index.md"]

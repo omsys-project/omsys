@@ -55,6 +55,14 @@ h5py = "*"
 [feature.mfem.pypi-dependencies]
 mfem = "==4.10.0.3"
 
+# The OpenFOAM backend's Python: it writes the case, reads the fields back and writes the
+# VTKHDF files. OpenFOAM itself runs in its official container image (ADR 0084).
+# python-gmsh is here only to read .msh files, as in the fenicsx environment.
+[feature.openfoam.dependencies]
+python-gmsh = "*"
+numpy = ">=2"
+h5py = "*"
+
 # VTK alone, to open result files with the reader ParaView uses (tests only; ADR 0058).
 [feature.vtk.dependencies]
 vtk-base = "*"
@@ -76,6 +84,9 @@ codegen = "datamodel-codegen"
 codegen-check = { cmd = "datamodel-codegen --check", description = "Fail if the generated classes are out of date" }
 check = { depends-on = ["lint", "typecheck", "imports", "codegen-check", "test"] }
 
+# The image the OpenFOAM backend runs, by the digest in omsys.adapters.openfoam.container.
+openfoam-image = { cmd = "docker pull opencfd/openfoam-run@sha256:707421ab7d1e5201d86723945a6649490e292a0c46ed03d36982449e6b3b7243", description = "Download the OpenFOAM container image (ADR 0084)" }
+
 [feature.docs.tasks]
 docs = "mkdocs build --strict"
 docs-serve = "mkdocs serve"
@@ -94,3 +105,4 @@ gmsh = { features = ["gmsh"], no-default-feature = false }
 fenicsx = { features = ["fenicsx"], no-default-feature = false }
 vtk = { features = ["vtk"], no-default-feature = false }
 mfem = { features = ["mfem"], no-default-feature = false }
+openfoam = { features = ["openfoam"], no-default-feature = false }
