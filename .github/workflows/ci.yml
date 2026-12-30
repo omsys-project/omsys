@@ -1,5 +1,4 @@
-# Per-pull-request CI tier (ADR 0031). The nightly tier is added once there are
-# engines and benchmarks to run.
+# Per-pull-request CI tier (ADR 0031). The nightly tier is nightly.yml (ADR 0086).
 name: CI
 
 on:

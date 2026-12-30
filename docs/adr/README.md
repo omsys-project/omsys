@@ -92,3 +92,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0083](0083-incompressible-flow.md) | The `incompressible_flow` catalog entry | Accepted |
 | [0084](0084-openfoam-backend.md) | The OpenFOAM backend | Accepted |
 | [0085](0085-published-profiles.md) | Published profiles, and the lid-driven cavity | Accepted |
+| [0086](0086-nightly-ci.md) | The nightly CI tier | Accepted |

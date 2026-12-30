@@ -18,7 +18,13 @@ from engines import ROOT, VALID, backend, case_from, mesh_of, require, run_on, s
 from jsonschema import Draft202012Validator
 
 from omsys.adapters.openfoam.backend import OpenfoamBackend, validate_case
-from omsys.adapters.openfoam.container import DOCKER_VARIABLE, IMAGE, LABEL, docker_command
+from omsys.adapters.openfoam.container import (
+    DOCKER_VARIABLE,
+    IMAGE,
+    LABEL,
+    OPENFOAM_VERSION,
+    docker_command,
+)
 from omsys.pipeline.interfaces import Resources, manifest_schema
 
 CAVITY = (VALID / "lid_driven_cavity.yaml").read_text("utf-8")
@@ -30,7 +36,7 @@ def test_capabilities_need_no_docker(monkeypatch: pytest.MonkeyPatch) -> None:
     manifest = OpenfoamBackend().capabilities()
     assert (manifest.name, manifest.engine, manifest.methods) == (
         "openfoam",
-        "OpenFOAM v2512",
+        f"OpenFOAM {OPENFOAM_VERSION}",
         ["fvm"],
     )
     assert {name: s.analyses for name, s in manifest.physics.items()} == {

@@ -9,7 +9,7 @@
 
 Milestone task M4-2 adds the backend that solves the [`incompressible_flow`](0083-incompressible-flow.md) entry with finite volumes. [0083](0083-incompressible-flow.md) left it the checks that need a mesh, a convergence criterion for a segregated solver, and what to do with `solver.linear`.
 
-OpenFOAM's current release has no conda package for macOS or for Linux on ARM: conda-forge has an older one, for Linux x86_64 only. OpenCFD publishes a run-time container image of each release for both processors. The image has no Python, so omsys's worker cannot run in it.
+OpenFOAM's current release has no conda package for macOS or for Linux on ARM: conda-forge has an older one, for Linux x86_64 only. OpenCFD publishes a run-time container image of each release for both processors. The image's `latest` tag names v2512; v2606 is published too, and the nightly tier tries it ([0086](0086-nightly-ci.md)). The image has no Python, so omsys's worker cannot run in it.
 
 Tried on that image before this was written:
 

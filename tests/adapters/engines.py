@@ -1,7 +1,9 @@
 """Helpers for tests that mesh with Gmsh and solve with a real engine (ADR 0010).
 
 Each engine runs in its own environment through the isolated runner. A test that
-needs an environment which is not installed is skipped locally; in CI it fails.
+needs an environment which is not installed is skipped locally; in CI it fails, unless
+the job names the environment in ``OMSYS_TESTS_WITHOUT`` as one its machine cannot have
+(ADR 0086).
 """
 
 from __future__ import annotations
@@ -79,6 +81,12 @@ _CHECKED: dict[str, str | None] = {}
 
 def require(*names: str) -> None:
     """Skip the test unless the named environments are installed; in CI, fail instead."""
+    without = set(os.environ.get("OMSYS_TESTS_WITHOUT", "").split())
+    unknown = without - set(MODULES)
+    if unknown:
+        raise RuntimeError(f"OMSYS_TESTS_WITHOUT names no environment: {sorted(unknown)}")
+    if without & set(names):
+        pytest.skip(f"OMSYS_TESTS_WITHOUT: {', '.join(sorted(without & set(names)))}")
     for name in names:
         if name not in _CHECKED:
             environment = {"gmsh": GMSH, "vtk": VTK}.get(name) or ENGINES[name][1]

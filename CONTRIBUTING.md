@@ -52,6 +52,7 @@ Nobody pushes to `main` directly, maintainers included ([ADR 0041](docs/adr/0041
 2. Commit with sign-off (`git commit -s`) and run `pixi run check` before pushing.
 3. If the change is visible to users, add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md), and update `README.md` and the docs wherever they no longer match.
 4. Open a pull request. It can merge once the required checks pass (CI and DCO sign-off), the branch is up to date with `main`, and review threads are resolved.
+   Each night CI also runs every test on macOS and the benchmarks on the newest version of each engine ([ADR 0086](docs/adr/0086-nightly-ci.md)). A pull request that changes `.github/workflows/nightly.yml` runs that tier too.
 5. Pull requests are squash-merged: the title becomes the commit title on `main`, so write it as a clear summary. The branch is deleted automatically.
 
 ## Releases
