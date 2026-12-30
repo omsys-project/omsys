@@ -510,12 +510,29 @@ TRANSIENT = (
 )
 
 
+PROFILE = """\
+benchmark: omsys-benchmark/v1
+title: published profile
+problem: a test
+source: a test
+case: case.yaml
+published:
+  source: {authors: [A. Author], title: Values, publication: J. Tests 1, year: 2000}
+  profiles:
+    - {name: t_along_x, field: temperature, points: [[0.5, 0, 0], [1, 0, 0]],
+       values: [1.5, 2.25], location: Table 1}
+rules:
+  - {rule: profile, profile: t_along_x, tolerance: 0.5, reason: a test}
+"""
+
+
 def write_rule_benchmarks(directory: Path) -> None:
-    """Write SINGLE_RUN, TEMPORAL and PUBLISHED, with their cases, into ``directory``."""
+    """Write SINGLE_RUN, TEMPORAL, PUBLISHED and PROFILE, with their cases, into ``directory``."""
     (directory / "single.yaml").write_text(SINGLE_RUN, encoding="utf-8")
     (directory / "temporal.yaml").write_text(TEMPORAL, encoding="utf-8")
     (directory / "transient.yaml").write_text(TRANSIENT, encoding="utf-8")
     (directory / "published.yaml").write_text(PUBLISHED, encoding="utf-8")
+    (directory / "profile.yaml").write_text(PROFILE, encoding="utf-8")
 
 
 def test_verify_reports_every_kind_of_rule(
@@ -554,6 +571,13 @@ def test_verify_reports_every_kind_of_rule(
     assert (rule["rule"], rule["values"], rule["errors"]) == ("point_value", [2.0], [0.0])
     assert main(["verify", "published.yaml", "-o", "runs/text-3"]) == 0
     assert "passed: temperature at t_at_b, 2 within 1e-12 relative: 2" in capsys.readouterr().out
+
+    code, document = call(capsys, "verify", "profile.yaml")
+    assert code == 0, document["issues"]
+    (rule,) = document["result"]["rules"]
+    assert (rule["rule"], rule["values"], rule["errors"]) == ("profile", [[1.5, 2.0]], [0.25])
+    assert main(["verify", "profile.yaml", "-o", "runs/text-4"]) == 0
+    assert "passed: temperature along t_along_x ≤ 0.5: 0.25" in capsys.readouterr().out
 
 
 def test_check_resolves_parameters(capsys: pytest.CaptureFixture[str]) -> None:

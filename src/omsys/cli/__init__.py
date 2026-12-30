@@ -168,6 +168,14 @@ def _text_verify(result: dict[str, Any]) -> None:
                 f" within {rule['tolerance']:.3g} relative: {values}"
             )
             continue
+        if rule["rule"] == "profile":
+            at = "" if rule["time"] is None else f" at t = {rule['time']:g} s"
+            errors = ", ".join("-" if e is None else f"{e:.3g}" for e in rule["errors"])
+            print(
+                f"  {rule['status']}: {rule['field']} along {rule['profile']}{at}"
+                f" ≤ {rule['tolerance']:g}: {errors}"
+            )
+            continue
         if rule["rule"] == "max_error":
             at = "" if rule["time"] is None else f" at t = {rule['time']:g} s"
             errors = ", ".join("-" if e is None else f"{e:.3g}" for e in rule["errors"])

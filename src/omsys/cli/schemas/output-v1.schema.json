@@ -1156,6 +1156,113 @@
                     }
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rule",
+                  "profile",
+                  "field",
+                  "component",
+                  "points",
+                  "expected",
+                  "tolerance",
+                  "time",
+                  "status",
+                  "values",
+                  "errors",
+                  "worst"
+                ],
+                "properties": {
+                  "rule": {
+                    "const": "profile"
+                  },
+                  "profile": {
+                    "description": "The name of the published profile.",
+                    "type": "string"
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "component": {
+                    "description": "The component compared, counted from 0; null for a field of one component.",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "points": {
+                    "description": "Where the values are published, in metres.",
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  "expected": {
+                    "description": "The published value at each point, in the field's SI unit.",
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "tolerance": {
+                    "description": "The largest difference, in the field's SI unit.",
+                    "type": "number"
+                  },
+                  "time": {
+                    "description": "The time of the measured step, in seconds; null for the last step.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed"
+                    ]
+                  },
+                  "values": {
+                    "description": "At each level, the field interpolated at each point, in its SI unit; null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  "errors": {
+                    "description": "At each level, the largest difference over the points, in the field's SI unit; null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "worst": {
+                    "description": "At each level, the point with the largest difference; null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -1257,22 +1364,23 @@
                   "convergence_rate",
                   "temporal_rate",
                   "max_error",
-                  "point_value"
+                  "point_value",
+                  "profile"
                 ]
               },
               "subject": {
-                "description": "The rule's field, or the published value's name.",
+                "description": "The rule's field, or the name of the published value or profile.",
                 "type": "string"
               },
               "norm": {
-                "description": "The rule's norm; null for point_value.",
+                "description": "The rule's norm; null for point_value and profile.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "component": {
-                "description": "The published value's component; null otherwise.",
+                "description": "The component of the published value or profile; null otherwise.",
                 "type": [
                   "integer",
                   "null"
@@ -1294,7 +1402,7 @@
                 ]
               },
               "expected": {
-                "description": "The rule's expected rate, or the published value in SI; null for max_error.",
+                "description": "The rule's expected rate, or the published value in SI; null for max_error and profile.",
                 "type": [
                   "number",
                   "null"

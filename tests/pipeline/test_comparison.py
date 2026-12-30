@@ -111,6 +111,29 @@ def test_a_backend_failing_the_rules_fails_the_comparison(tmp_path: Path) -> Non
     assert [(i.code, i.message.split(":")[0]) for i in done.issues] == [("verify.rule_failed", "b")]
 
 
+def test_the_largest_differences_from_a_profile_are_compared(tmp_path: Path) -> None:
+    along = {"name": "t_along_x", "field": "temperature", "location": "Table 1"}
+    source = {"authors": ["A"], "title": "T", "publication": "J", "year": 2000}
+    rule = {"rule": "profile", "profile": "t_along_x", "tolerance": 0.3, "reason": "r"}
+    path = benchmark(
+        tmp_path,
+        [rule],
+        published={
+            "source": source,
+            "profiles": [{**along, "points": [[0, 0, 0], [0.5, 0, 0]], "values": [1, 1.5]}],
+        },
+    )
+    done = compare_benchmark(
+        path, tmp_path / "runs", mesher=MESHER, backends={"a": FIELD, "b": OFFSET}
+    )
+    assert done.passed, done.issues
+    assert done.result is not None
+    conforms(done.result)
+    (found,) = done.result["rules"]
+    assert (found["subject"], found["measured"], found["expected"]) == ("t_along_x", "errors", None)
+    assert found["by_backend"] == {"a": [0.0], "b": [0.25]} and found["spread"] == [0.25]
+
+
 def test_rates_are_compared_between_levels(tmp_path: Path) -> None:
     rule = {"rule": "max_error", "field": "temperature", "norm": "nodal", "tolerance": 1}
     path = benchmark(

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://omsys-project.github.io/omsys/schemas/benchmark-v1.schema.json",
   "title": "OmsysBenchmark",
-  "description": "A verification benchmark (ADR 0010, ADR 0032, ADR 0062, ADR 0071, ADR 0072): a case file, the problem it poses, the reference it is checked against, the values that vary it, and the pass/fail rules with their tolerances. Paths are relative to the benchmark file.",
+  "description": "A verification benchmark (ADR 0010, ADR 0032, ADR 0062, ADR 0071, ADR 0072, ADR 0085): a case file, the problem it poses, the reference it is checked against, the values that vary it, and the pass/fail rules with their tolerances. Paths are relative to the benchmark file.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -115,7 +115,8 @@
               "convergence_rate",
               "temporal_rate",
               "max_error",
-              "point_value"
+              "point_value",
+              "profile"
             ]
           }
         },
@@ -178,6 +179,21 @@
             },
             "then": {
               "$ref": "#/$defs/point_value"
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "rule"
+              ],
+              "properties": {
+                "rule": {
+                  "const": "profile"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/profile"
             }
           }
         ]
@@ -399,12 +415,11 @@
       }
     },
     "published": {
-      "description": "The published reference: values a standard benchmark publishes as its target results, at points of the domain (ADR 0072).",
+      "description": "The published reference: values a standard benchmark publishes as its target results, at points of the domain, one by one (ADR 0072) or as profiles (ADR 0085).",
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "source",
-        "values"
+        "source"
       ],
       "properties": {
         "source": {
@@ -502,8 +517,78 @@
               }
             }
           }
+        },
+        "profiles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "field",
+              "points",
+              "values",
+              "location"
+            ],
+            "properties": {
+              "name": {
+                "description": "The name rules use for this profile.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "field": {
+                "description": "The result field.",
+                "type": "string",
+                "minLength": 1
+              },
+              "component": {
+                "description": "The component, counted from 0, as the result file holds them: x, y, z for vectors and xx, xy, xz, yx, ... for tensors (4 is yy). Left out for a field of one component.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "points": {
+                "description": "Where the values are published, in metres: x, y and z of each. They need not be nodes: the result is interpolated in the cell that holds each point.",
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "values": {
+                "description": "The published value at each point, in the field's SI unit; 0 is allowed.",
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "location": {
+                "description": "Where in the source the value is given: a test, table or figure.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
         }
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "values"
+          ]
+        },
+        {
+          "required": [
+            "profiles"
+          ]
+        }
+      ]
     },
     "point_value": {
       "description": "At every level, the field at the published value's point must differ from it by at most `tolerance`, relative to the published value.",
@@ -526,6 +611,42 @@
         },
         "tolerance": {
           "description": "The largest relative difference, such as 0.01 for 1 %.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "time": {
+          "description": "The time of the step to measure, in seconds; the last step when left out.",
+          "type": "number",
+          "minimum": 0
+        },
+        "reason": {
+          "description": "Why this tolerance holds, with its source.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "profile": {
+      "description": "At every level, the field at every point of a published profile must differ from the value there by at most `tolerance`, in the field's SI unit (ADR 0085).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "profile",
+        "tolerance",
+        "reason"
+      ],
+      "properties": {
+        "rule": {
+          "const": "profile"
+        },
+        "profile": {
+          "description": "The name of a profile under `published`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "tolerance": {
+          "description": "The largest difference, in the field's SI unit; not relative, since a profile may cross 0.",
           "type": "number",
           "exclusiveMinimum": 0
         },

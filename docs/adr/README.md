@@ -91,3 +91,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0082](0082-supports-checked-on-the-mesh.md) | The supports of an elastic body are checked on the mesh | Accepted |
 | [0083](0083-incompressible-flow.md) | The `incompressible_flow` catalog entry | Accepted |
 | [0084](0084-openfoam-backend.md) | The OpenFOAM backend | Accepted |
+| [0085](0085-published-profiles.md) | Published profiles, and the lid-driven cavity | Accepted |

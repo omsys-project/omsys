@@ -208,11 +208,14 @@ def _step(path: Path, time: float | None) -> float | None:
 
 def read(field: FieldOf, time: float | None) -> Read:
     """Read one step of ``field`` and group its cells by kind."""
+    return read_file(field.file, field.name, time)
+
+
+def read_file(file: Path, name: str, time: float | None) -> Read:
+    """Read one step of the field ``name`` in ``file`` and group its cells by kind."""
     np, _ = _modules()
     try:
-        raw = read_field(
-            field.file, field.name, _step(field.file, time), "query.unsupported_result"
-        )
+        raw = read_field(file, name, _step(file, time), "query.unsupported_result")
     except UnsupportedResult as err:
         raise QueryError(err.issue) from err
     offsets = np.asarray(raw.offsets)
@@ -223,14 +226,14 @@ def read(field: FieldOf, time: float | None) -> Read:
     for kind in np.unique(types):
         if int(kind) not in VTK_CELLS:
             raise _unsupported(
-                f"{field.file.name} has cells of VTK type {int(kind)}; a query reads lines, "
+                f"{file.name} has cells of VTK type {int(kind)}; a query reads lines, "
                 "triangles and tetrahedra of order 1 or 2"
             )
     for (kind, count), _ in _groups(types, counts):
         d = VTK_CELLS[kind]
         if (d, count) not in EDGES:
             raise _unsupported(
-                f"{field.file.name} has cells of VTK type {kind} with {count} nodes; "
+                f"{file.name} has cells of VTK type {kind} with {count} nodes; "
                 "a query reads Lagrange simplices of order 1 or 2"
             )
         chosen = np.flatnonzero((types == kind) & (counts == count))
@@ -580,8 +583,8 @@ def probe(
             found=", ".join(str(c) for c in point),
         )
     p = np.asarray([*point, 0.0][:3], dtype=float)
-    found = _locate(data, p)
-    if found is None:
+    values = interpolate(data, p)
+    if values is None:
         distances = np.linalg.norm(data.points - p, axis=1)
         where = ", ".join(f"{c:.10g}" for c in p)
         raise _error(
@@ -590,9 +593,6 @@ def probe(
             f"{float(np.min(distances)):.3g} m away",
             fix="give a point inside the geometry, in metres",
         )
-    cells, index, bary = found
-    n, _ = shape(cells.dimension, cells.nodes.shape[1], bary[None, :])
-    values = n[0] @ data.values[cells.nodes[index]]
     names = _components(field, data)
     return {
         "query": "probe",
@@ -600,6 +600,16 @@ def probe(
         "point": [float(c) for c in p],
         "values": [{"component": c, "value": float(v)} for c, v in zip(names, values, strict=True)],
     }
+
+
+def interpolate(data: Read, p: Any) -> Any | None:
+    """Return the components at ``p``, interpolated in its cell; None outside the mesh."""
+    found = _locate(data, p)
+    if found is None:
+        return None
+    cells, index, bary = found
+    n, _ = shape(cells.dimension, cells.nodes.shape[1], bary[None, :])
+    return n[0] @ data.values[cells.nodes[index]]
 
 
 def _locate(data: Read, p: Any) -> tuple[Cells, int, Any] | None:

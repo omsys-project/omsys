@@ -38,6 +38,7 @@ from omsys.pipeline.internal.fields import (
     value_at,
 )
 from omsys.pipeline.internal.limits import Limits
+from omsys.pipeline.internal.query import QueryError, interpolate, read_file
 from omsys.pipeline.internal.run import Component, RunResult, claim, run_case
 
 T = TypeVar("T")
@@ -76,6 +77,8 @@ class _Benchmark:
     """One expression per component of each field."""
     published: dict[str, dict[str, Any]]
     """Each published value, by name."""
+    profiles: dict[str, dict[str, Any]]
+    """Each published profile, by name."""
 
 
 def _invalid(pointer: str, message: str, fix: str | None = None) -> Issue:
@@ -163,8 +166,25 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
                 )
             )
         published[value["name"]] = value
+    profiles: dict[str, dict[str, Any]] = {}
+    for i, profile in enumerate(data.get("published", {}).get("profiles", [])):
+        at = f"/published/profiles/{i}"
+        if profile["name"] in profiles:
+            issues.append(
+                _invalid(f"{at}/name", f"two published profiles are named {profile['name']!r}")
+            )
+        if len(profile["points"]) != len(profile["values"]):
+            issues.append(
+                _invalid(
+                    f"{at}/values",
+                    f"the profile has {len(profile['points'])} points and "
+                    f"{len(profile['values'])} values",
+                    fix="give one value per point, in the same order",
+                )
+            )
+        profiles[profile["name"]] = profile
     for i, rule in enumerate(data["rules"]):
-        issues.extend(_rule_issues(i, rule, data, published))
+        issues.extend(_rule_issues(i, rule, data, published, profiles))
     case_file = (path.parent / data["case"]).absolute()
     case: Any = None
     try:
@@ -183,7 +203,7 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
             )
     if issues:
         return None, issues
-    return _Benchmark(path.absolute(), data, case_file, case, exact, published), []
+    return _Benchmark(path.absolute(), data, case_file, case, exact, published, profiles), []
 
 
 def _numbers(data: dict[str, Any]) -> list[tuple[str, float]]:
@@ -192,6 +212,14 @@ def _numbers(data: dict[str, Any]) -> list[tuple[str, float]]:
     for i, value in enumerate(data.get("published", {}).get("values", [])):
         found.append((f"/published/values/{i}/value", value["value"]))
         found += [(f"/published/values/{i}/point/{k}", c) for k, c in enumerate(value["point"])]
+    for i, profile in enumerate(data.get("published", {}).get("profiles", [])):
+        at = f"/published/profiles/{i}"
+        found += [(f"{at}/values/{k}", v) for k, v in enumerate(profile["values"])]
+        found += [
+            (f"{at}/points/{k}/{m}", c)
+            for k, point in enumerate(profile["points"])
+            for m, c in enumerate(point)
+        ]
     for i, rule in enumerate(data["rules"]):
         found += [
             (f"/rules/{i}/{k}", rule[k]) for k in ("tolerance", "expected", "time") if k in rule
@@ -200,26 +228,37 @@ def _numbers(data: dict[str, Any]) -> list[tuple[str, float]]:
 
 
 def _rule_issues(
-    index: int, rule: dict[str, Any], data: dict[str, Any], published: dict[str, Any]
+    index: int,
+    rule: dict[str, Any],
+    data: dict[str, Any],
+    published: dict[str, Any],
+    profiles: dict[str, Any],
 ) -> list[Issue]:
     exact = data.get("exact", {})
-    if (rule["rule"] == "point_value") != ("published" in data):
+    if (rule["rule"] in PUBLISHED_RULES) != ("published" in data):
         return [
             _invalid(
                 f"/rules/{index}/rule",
-                "a point_value rule compares with a published value, and a published "
-                "reference is checked by point_value rules",
-                fix="use point_value rules with `published`, and the others with `exact`",
+                f"a {rule['rule']} rule compares with a published value or profile, and a "
+                "published reference is checked by point_value and profile rules"
+                if rule["rule"] in PUBLISHED_RULES
+                else "a published reference is checked by point_value and profile rules",
+                fix="use point_value and profile rules with `published`, and the others with "
+                "`exact`",
             )
         ]
-    if rule["rule"] == "point_value":
-        if rule["value"] in published:
+    if rule["rule"] in PUBLISHED_RULES:
+        key = PUBLISHED_RULES[rule["rule"]]
+        names = published if key == "value" else profiles
+        if rule[key] in names:
             return []
         return [
             _invalid(
-                f"/rules/{index}/value",
-                f"no published value is named {rule['value']!r}",
-                fix=f"use one of: {', '.join(published)}",
+                f"/rules/{index}/{key}",
+                f"no published {key} is named {rule[key]!r}",
+                fix=f"use one of: {', '.join(names)}"
+                if names
+                else f"add it under `published/{key}s`",
             )
         ]
     if "experimental" in data:
@@ -329,6 +368,8 @@ def verify_benchmark(
             rules.append(_max_error(i, rule, benchmark, runs, issues))
         elif rule["rule"] == "point_value":
             rules.append(_point_value(i, rule, benchmark, runs, issues))
+        elif rule["rule"] == "profile":
+            rules.append(_profile(i, rule, benchmark, runs, issues))
         else:
             ok = not_refined[rule["rule"]] is None
             rules.append(_rate(i, rule, benchmark, runs, ok, issues))
@@ -353,6 +394,10 @@ RATES = {
     "convergence_rate": "each level must have more cells than the one before",
     "temporal_rate": "each level must have a shorter time step than the one before",
 }
+
+
+PUBLISHED_RULES = {"point_value": "value", "profile": "profile"}
+"""The rules on a published reference, with the key that names what each compares with."""
 
 
 def _sizes(kind: str, runs: list[RunResult]) -> list[float | None]:
@@ -584,6 +629,107 @@ def _point_value(
     }
 
 
+def _profile(
+    index: int,
+    rule: dict[str, Any],
+    benchmark: _Benchmark,
+    runs: list[RunResult],
+    issues: list[Issue],
+) -> dict[str, Any]:
+    reference = benchmark.profiles[rule["profile"]]
+    field_name, component = reference["field"], reference.get("component")
+    points, expected, time = reference["points"], reference["values"], rule.get("time")
+    values = _per_level(
+        index,
+        field_name,
+        "profile",
+        runs,
+        issues,
+        lambda file: _along(file, field_name, component, points, time),
+    )
+    errors: list[float | None] = []
+    worst: list[list[float] | None] = []
+    for found in values:
+        if found is None:
+            errors.append(None)
+            worst.append(None)
+            continue
+        differences = [abs(v - e) for v, e in zip(found, expected, strict=True)]
+        errors.append(max(differences))
+        worst.append(points[differences.index(max(differences))])
+    if None in errors:
+        why = "the profile could not be measured at every level"
+    elif not all(e is not None and e <= rule["tolerance"] for e in errors):
+        why = "the largest differences are " + ", ".join(
+            f"{e:.3g} at ({', '.join(f'{c:g}' for c in p)})"
+            for e, p in zip(errors, worst, strict=True)
+            if e is not None and p is not None
+        )
+    else:
+        why = ""
+    if why:
+        what = field_name if component is None else f"component {component} of {field_name}"
+        at = "" if time is None else f" at t = {time:g} s"
+        issues.append(
+            Issue(
+                "verify.rule_failed",
+                f"/rules/{index}",
+                f"{what} at every point of {rule['profile']}{at} must be within "
+                f"{rule['tolerance']:.3g} of the published value; {why}",
+            )
+        )
+    return {
+        "rule": "profile",
+        "profile": rule["profile"],
+        "field": field_name,
+        "component": component,
+        "points": points,
+        "expected": expected,
+        "tolerance": rule["tolerance"],
+        "time": time,
+        "status": "failed" if why else "passed",
+        "values": values,
+        "errors": errors,
+        "worst": worst,
+    }
+
+
+def _along(
+    file: Path,
+    field_name: str,
+    component: int | None,
+    points: list[list[float]],
+    time: float | None,
+) -> list[float]:
+    """Return one component of the field at each point, interpolated as ``omsys query`` does."""
+    np, _ = modules()
+
+    def refused(why: str, fix: str | None = None) -> UnsupportedResult:
+        return UnsupportedResult(
+            Issue(
+                "verify.unsupported_result", "", f"{file.name} cannot be measured: {why}", fix=fix
+            )
+        )
+
+    try:
+        data = read_file(file, field_name, time)
+    except QueryError as err:
+        raise refused(err.issue.message, err.issue.fix) from err
+    count = data.values.shape[1]
+    if component is None and count != 1:
+        raise refused(f"{field_name!r} has {count} components, and none is named")
+    if component is not None and component >= count:
+        raise refused(f"{field_name!r} has {count} components, so no component {component}")
+    found = []
+    for point in points:
+        at = interpolate(data, np.asarray(point, dtype=float))
+        if at is None:
+            where = ", ".join(f"{c:.10g}" for c in point)
+            raise refused(f"the point ({where}) is not in the mesh")
+        found.append(float(at[component or 0]))
+    return found
+
+
 def _result_file(run: RunResult, field_name: str) -> Path | None:
     for result in run.record["results"]:
         if any(f["name"] == field_name for f in result["fields"]):
@@ -623,9 +769,9 @@ register(
         "verify.unsupported_result",
         "error",
         "A result cannot be measured: it lacks the field or the step asked for, is not in one "
-        "piece, holds non-finite values, has no node at a published value's point or not its "
-        "component, or, for the L2 norm, is not one component on linear triangles or "
-        "tetrahedra.",
+        "piece, holds non-finite values, has no node at a published value's point, does not "
+        "hold a published profile's points or component, or, for the L2 norm, is not on linear "
+        "triangles or tetrahedra.",
         "Measure a result the error measure reads (ADR 0062).",
     ),
     ErrorCode(
