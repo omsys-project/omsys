@@ -57,6 +57,7 @@ def test_the_openfoam_image_moves_in_both_places() -> None:
         "v2606",
         f"opencfd/openfoam-run@{digest}",
     )
+    assert "/openfoam2606/" in scope["_SCRIPT"]
     assert scope["IMAGE"] in TOOL.move_image(MANIFEST, "v2606", digest)
 
 

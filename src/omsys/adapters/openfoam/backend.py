@@ -275,6 +275,19 @@ register(
         "Pose the flow in a plane.",
     ),
     ErrorCode(
+        "openfoam.outside_xy_plane",
+        "error",
+        "The geometry is a surface that does not lie flat in the x-y plane.",
+        "Draw it in the x-y plane.",
+    ),
+    ErrorCode(
+        "openfoam.uniform_flow",
+        "error",
+        "The velocity is the same on the whole boundary, and OpenFOAM's residuals cannot tell "
+        "when such a flow has converged.",
+        "Prescribe a velocity that varies along the boundary.",
+    ),
+    ErrorCode(
         "openfoam.unsupported_element",
         "error",
         "The mesh has elements other than triangles of order 1.",

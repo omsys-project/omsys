@@ -26,7 +26,7 @@ Tried on that image before this was written:
 - **Python outside the container.** The backend's steps run in a small pixi environment, `openfoam`, with numpy, h5py and Gmsh's reader. The solver process that `run` starts writes the OpenFOAM case, runs the container, reads the fields back and writes the results. This is the same on macOS and on Linux. It reads the mesh with Gmsh's Python module, in that process and environment only, so the core still never loads Gmsh ([0033](0033-gmsh-out-of-process.md)).
 - **OpenCFD's own image, unmodified,** `opencfd/openfoam-run` for v2512, pinned by the digest of its multi-platform index. The digest is in `backend.settings.container_image` of `run.json`, and the platform that ran in an engine message. omsys ships no OpenFOAM and links none.
 - **A run never downloads the image.** Docker missing or stopped is `openfoam.docker_unavailable`, and an absent image `openfoam.image_missing`, both from `validate`, so `omsys check` says so with the command that fixes it. `capabilities` needs no Docker, since `--backend auto` asks every backend about every case. `OMSYS_DOCKER` names the `docker` command when it is not on the PATH.
-- **What the container may do.** It has no network, no capabilities, the user's own user and group, and one folder: the run's OpenFOAM case.
+- **What the container may do.** It has no network, no capabilities, the user's own user and group, and one folder: the run's OpenFOAM case. Under rootless Docker it runs as the container's root, which is the user.
 - **Stopping.** The container's script kills the solver when its standard input closes, so it ends with the process that started it, however that ends. `timeout` in the container stops it at the wall time in any event ([0081](0081-stopping-engines-and-malformed-input.md)).
 
 ### What it solves
@@ -41,6 +41,8 @@ Tried on that image before this was written:
 
 - **Every boundary facet needs a condition.** The core checks it after meshing, for every backend, and refuses the case with `model.boundary_without_condition`. The facets are those of one cell only: a facet in no named region is not in the mesh file.
 - **No net flow.** Velocities that let more in than out, beyond 1e-9 of the integral of the speed over the boundary, stop the run with `backend.net_boundary_flow`. The adapter checks it, on the averages it prescribes. A dry run makes the same check.
+- **Flat, and in one piece.** A surface that is not flat in x and y is `openfoam.outside_xy_plane`: the adapter would solve on its projection. A domain in pieces that share no edge is `backend.not_well_posed`, since each piece has a pressure level of its own and the entry fixes only one.
+- **Not a uniform velocity.** OpenFOAM normalises a residual by how much the field varies. With the same velocity on the whole boundary nothing varies, the residuals are round-off and stay near 0.4, so the case is refused with `openfoam.uniform_flow` rather than iterated to the limit.
 
 ### Convergence
 

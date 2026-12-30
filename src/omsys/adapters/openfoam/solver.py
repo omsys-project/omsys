@@ -48,12 +48,20 @@ TRIANGLE = 2
 """Gmsh's element type of a triangle of order 1; 1 is its edge."""
 VTK_LAGRANGE_TRIANGLE = 69
 
+FLAT = 1e-9
+"""The largest extent of the mesh along z, over its largest extent, taken as flat."""
+
 NET_FLOW = 1e-9
 """The largest net flow through the boundary, over the integral of the speed on it.
 OpenFOAM stops on a relative imbalance of 1e-8."""
 
 _ABSCISSAE, _WEIGHTS = np.polynomial.legendre.leggauss(8)
 """The rule a boundary velocity is averaged with over a face, exact to degree 15."""
+
+UNIFORM = 1e-9
+"""The largest variation of the boundary velocity, over its size, taken as none.
+OpenFOAM normalises residuals by how much the fields vary, so with none they are round-off
+divided by round-off, and never small."""
 
 RINGS = 6
 """The fewest cells a value at a node is fitted to; with fewer around it, their
@@ -96,11 +104,55 @@ class Solver:
         order = np.argsort(tags)
         places = order[np.searchsorted(tags, used, sorter=order)]
         points = np.asarray(coordinates, dtype=float).reshape(-1, 3)[places]
+        self.check_plane(points)
         a, b, c = (points[triangles[:, i], :2] for i in range(3))
         area = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
         triangles[area < 0] = triangles[area < 0][:, [0, 2, 1]]
         self.areas = np.abs(area) / 2
         return self.connect(points, triangles, used, edges)
+
+    def check_plane(self, points: np.ndarray) -> None:
+        """Refuse a surface that is not flat in x and y, the only axes solved for."""
+        extent = np.ptp(points, axis=0)
+        if extent[2] > FLAT * extent.max():
+            raise CaseIssue(
+                Issue(
+                    "openfoam.outside_xy_plane",
+                    "/geometry",
+                    "the OpenFOAM backend solves flow in the x-y plane, and the geometry spans "
+                    f"{extent[2]:.6g} m along z",
+                    expected="one value of z",
+                    found=f"{extent[2]:.6g} m",
+                    fix="draw the geometry in the x-y plane",
+                )
+            )
+
+    def check_one_piece(self, cells: int, internal: list[tuple[int, int, int, int]]) -> None:
+        """Refuse cells that do not all hang together: each piece has a pressure of its own.
+
+        Two pieces that share a corner only are apart, since nothing flows through a corner.
+        """
+        neighbours: list[list[int]] = [[] for _ in range(cells)]
+        for _, _, one, other in internal:
+            neighbours[one].append(other)
+            neighbours[other].append(one)
+        reached, waiting = {0}, [0]
+        while waiting:
+            for cell in neighbours[waiting.pop()]:
+                if cell not in reached:
+                    reached.add(cell)
+                    waiting.append(cell)
+        if len(reached) < cells:
+            raise CaseIssue(
+                Issue(
+                    "backend.not_well_posed",
+                    f"{self.problem.physics}/region",
+                    "the domain is in pieces that share no edge, so nothing sets the pressure in "
+                    "one against that in another",
+                    found=f"{len(reached)} of {cells} cells in the first piece",
+                    fix="solve each piece as a case of its own",
+                )
+            )
 
     def connect(
         self,
@@ -119,6 +171,7 @@ class Solver:
             for (a, b), cell in left.items()
             if (b, a) in left and cell < left[b, a]
         ]
+        self.check_one_piece(len(triangles), internal)
         outer = {edge: cell for edge, cell in left.items() if edge[::-1] not in left}
         boundaries: dict[int, np.ndarray] = {}
         owners: dict[int, np.ndarray] = {}
@@ -171,6 +224,19 @@ class Solver:
                     f"{'into' if net > 0 else 'out of'} it, which no incompressible flow can",
                     found=f"{net:.6g} m^2/s",
                     fix="change the velocities so that as much flows in as out",
+                )
+            )
+        given = np.concatenate(list(found.values()))
+        largest = float(np.abs(given).max())
+        if largest > 0 and float(np.ptp(given, axis=0).max()) <= UNIFORM * largest:
+            raise CaseIssue(
+                Issue(
+                    "openfoam.uniform_flow",
+                    f"{self.problem.physics}/boundary_conditions",
+                    "the velocity prescribed is the same on the whole boundary; OpenFOAM measures "
+                    "its residuals against how much the flow varies, so it cannot tell when such "
+                    "a flow has converged",
+                    fix="prescribe a velocity that varies along the boundary",
                 )
             )
         return found

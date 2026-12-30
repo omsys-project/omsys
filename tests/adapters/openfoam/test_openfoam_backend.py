@@ -23,6 +23,7 @@ from omsys.adapters.openfoam.container import (
     LABEL,
     OPENFOAM_VERSION,
     docker_command,
+    run_openfoam,
 )
 from omsys.pipeline.interfaces import Resources, manifest_schema
 
@@ -210,6 +211,75 @@ Physical Curve("ymax") = Curve In BoundingBox{-eps, 1 - eps, -eps, 1 + eps, 1 + 
 Physical Curve("middle") = Curve In BoundingBox{0.5 - eps, -eps, -eps, 0.5 + eps, 1 + eps, eps};
 """
 """A square cut in two by a line inside it."""
+
+
+TURNED = """SetFactory("OpenCASCADE");
+Rectangle(1) = {0, 0, 0, 1, 1};
+Rotate {{1, 0, 0}, {0, 0, 0}, Pi/2} { Surface{1}; }
+Physical Surface("domain") = {1};
+Physical Curve("lid") = {3};
+Physical Curve("walls") = {1, 2, 4};
+"""
+"""A square in the x-z plane."""
+APART = """SetFactory("OpenCASCADE");
+Rectangle(1) = {0, 0, 0, 1, 1};
+Rectangle(2) = {%s, 0, 1, 1};
+Coherence;
+eps = 1e-3;
+Physical Surface("domain") = Surface{:};
+Physical Curve("lid") = Curve In BoundingBox{-eps, 1 - eps, -eps, 1 + eps, 1 + eps, eps};
+all() = Curve{:};
+lid() = Curve In BoundingBox{-eps, 1 - eps, -eps, 1 + eps, 1 + eps, eps};
+all() -= lid();
+Physical Curve("walls") = {all()};
+"""
+"""Two squares, the second with its corner at the point given."""
+
+
+@pytest.mark.parametrize(
+    ("geo", "code", "pointer"),
+    [
+        (TURNED, "openfoam.outside_xy_plane", "/geometry"),
+        (APART % "2, 0", "backend.not_well_posed", "/physics/cavity/region"),
+        (APART % "1, 1", "backend.not_well_posed", "/physics/cavity/region"),  # at a corner
+    ],
+)
+def test_a_geometry_it_would_solve_wrongly_is_refused(
+    geo: str, code: str, pointer: str, tmp_path: Path
+) -> None:
+    (tmp_path / "shape.geo").write_text(geo, encoding="utf-8")
+    text = CAVITY.replace(geometry(CAVITY), "geometry: {file: shape.geo}")
+    text = f"""{text[: text.index("    boundary_conditions:")]}    boundary_conditions:
+      - {{boundary: walls, type: velocity, value: {{x: 0 m/s}}}}
+      - {{boundary: lid, type: velocity, value: {{x: 1 m/s}}}}
+"""
+    run = solve(case_from(text, base=tmp_path), tmp_path, "openfoam")
+    assert [(i.code, i.pointer) for i in run.issues] == [(code, pointer)]
+    assert run.results is None
+
+
+def test_a_uniform_flow_is_refused_before_it_iterates(tmp_path: Path) -> None:
+    text = CAVITY.replace("x: 0 m/s", "x: 1 m/s")
+    run = solve(case_from(text), tmp_path, "openfoam")
+    assert [(i.code, i.pointer) for i in run.issues] == [
+        ("openfoam.uniform_flow", "/physics/cavity/boundary_conditions")
+    ]
+    assert not (tmp_path / "native" / "openfoam" / "simpleFoam.log").exists()
+
+
+@pytest.mark.parametrize(("options", "as_user"), [("[]", True), ('["name=rootless"]', False)])
+def test_the_container_writes_as_the_user(
+    options: str, as_user: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker, given = tmp_path / "docker", tmp_path / "arguments"
+    docker.write_text(
+        f"#!/bin/sh\n[ \"$1\" = info ] && echo '{options}' || echo \"$@\" > '{given}'\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    monkeypatch.setenv(DOCKER_VARIABLE, str(docker))
+    assert run_openfoam(tmp_path, None) == 0
+    assert (f"--user={os.getuid()}:{os.getgid()}" in given.read_text("utf-8")) is as_user
 
 
 def test_a_container_that_solves_nothing_is_reported(

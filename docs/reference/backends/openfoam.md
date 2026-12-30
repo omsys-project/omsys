@@ -26,7 +26,7 @@ The container has no network and sees only the run's OpenFOAM case, `native/open
 |---|---|
 | Physics | `incompressible_flow`: velocity conditions, as constants or [expressions](../expressions.md) in x and y |
 | Analyses | steady only |
-| Mesh | Gmsh `.msh` 4.1 with physical groups; triangles of order 1, in 2D |
+| Mesh | Gmsh `.msh` 4.1 with physical groups; triangles of order 1, in the x-y plane, in one piece |
 | Schemes | second-order central differences, corrected for skewed and non-orthogonal faces |
 | Ranks | one: `parallel: false` |
 | Dry runs | yes: `omsys dry-run` counts the unknowns, two of `velocity` and one of `pressure` per cell; it needs Docker's image to be present, as `omsys check` does |
@@ -63,7 +63,9 @@ OpenFOAM computes one value per cell. The backend interpolates them to the mesh 
 - `backend.timed_out`: the run passed its wall time and was stopped.
 - `openfoam.docker_unavailable`, `openfoam.image_missing`: the container cannot start.
 - `openfoam.container_failed`: the container ended before solving; `native/engine.log` has what Docker said.
-- `openfoam.two_dimensions_only`, `openfoam.unsupported_element`, `openfoam.boundary_inside`: the mesh is not one the backend solves on.
+- `openfoam.two_dimensions_only`, `openfoam.outside_xy_plane`, `openfoam.unsupported_element`, `openfoam.boundary_inside`: the mesh is not one the backend solves on.
+- `backend.not_well_posed`: the domain is in pieces that share no edge, so nothing relates their pressures.
+- `openfoam.uniform_flow`: the velocity is the same on the whole boundary, and OpenFOAM's normalised residuals cannot confirm such a flow.
 - `openfoam.setting_not_available`, `openfoam.unknown_option`: a solver setting it cannot apply.
 
 See [error codes](../errors.md).

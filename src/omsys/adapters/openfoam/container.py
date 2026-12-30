@@ -36,8 +36,8 @@ LABEL = "omsys.openfoam"
 QUERY_TIMEOUT = 20.0
 """Seconds Docker has to answer a question about itself."""
 
-_SCRIPT = """
-source /usr/lib/openfoam/openfoam2512/etc/bashrc > /dev/null 2>&1
+_SCRIPT = f"""
+source /usr/lib/openfoam/openfoam{OPENFOAM_VERSION[1:]}/etc/bashrc > /dev/null 2>&1
 exec 3<&0
 ( checkMesh > checkMesh.log 2>&1; exec simpleFoam > simpleFoam.log 2>&1 ) < /dev/null &
 work=$!
@@ -113,6 +113,18 @@ def image_platform() -> str:
     return said if known else "unknown"
 
 
+def _user() -> list[str]:
+    """Return the option that makes the container write its files as this user.
+
+    Rootless Docker maps the container's root to this user, and any other user to one that
+    cannot write to the case.
+    """
+    known, said = _ask("info", "--format", "{{json .SecurityOptions}}")
+    if known and "name=rootless" in said:
+        return []
+    return [f"--user={os.getuid()}:{os.getgid()}"]
+
+
 def _mount(directory: Path) -> str:
     source = f"source={directory}".replace('"', '""')
     return f'type=bind,"{source}",target=/case'
@@ -129,7 +141,7 @@ def run_openfoam(directory: Path, wall_time: float | None) -> int:
     limit = [] if wall_time is None else ["timeout", "--signal=KILL", f"{wall_time:.3f}"]
     command = [docker, "run", "--rm", "--interactive", "--pull=never", "--network=none"]
     command += ["--cap-drop=ALL", "--security-opt=no-new-privileges"]
-    command += [f"--user={os.getuid()}:{os.getgid()}", f"--label={LABEL}={directory}"]
+    command += [*_user(), f"--label={LABEL}={directory}"]
     command += [f"--mount={_mount(directory)}", "--workdir=/case", "--entrypoint="]
     command += [IMAGE, *limit, "/bin/bash", "-c", _SCRIPT]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
