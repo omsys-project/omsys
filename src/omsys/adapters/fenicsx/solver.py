@@ -62,6 +62,10 @@ from omsys.model.expressions import (
 )
 from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
 
+RECURSION_LIMIT = 10_000
+"""UFL visits an expression by recursion, several calls for each level. Python's own limit
+of 1000 is too low for the tallest expression omsys accepts."""
+
 _UFL_FUNCTIONS: dict[str, Callable[[Any], Any]] = {
     "sin": ufl.sin,
     "cos": ufl.cos,
@@ -723,6 +727,7 @@ def main(argv: list[str]) -> int:
 
     With ``--count``, set up each system, report its unknowns and solve nothing.
     """
+    sys.setrecursionlimit(RECURSION_LIMIT)
     directory = Path(argv[0])
     counting = "--count" in argv[1:]
     comm = MPI.COMM_WORLD
