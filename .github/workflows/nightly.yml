@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.3
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           locked: true
           environments: default gmsh fenicsx vtk mfem openfoam
@@ -57,7 +57,7 @@ jobs:
       OMSYS_TESTS_WITHOUT: openfoam openfoam_precice
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.3
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           locked: true
           environments: default gmsh fenicsx vtk mfem
@@ -94,7 +94,7 @@ jobs:
           - { engine: gmsh, benchmarks: fenicsx }
     steps:
       - uses: actions/checkout@v7
-      - uses: prefix-dev/setup-pixi@v0.11.3
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           locked: true
           environments: default gmsh
