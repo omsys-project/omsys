@@ -1193,3 +1193,17 @@ def test_after_a_retry_moves_on_the_result_names_the_backend_that_ran(
         ("a_broken", "failed"),
         ("b_plain", "solved"),
     ]
+
+
+def test_a_coupled_case_is_valid_and_refused_before_meshing(
+    fakes: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    case = HERE / "model" / "cases" / "valid" / "coupled_plates.yaml"  # its geometry does not exist
+    code, document = call(capsys, "check", str(case))
+    assert code == 0 and document["result"]["physics"] == {
+        "plate": "heat_transfer",
+        "block": "heat_transfer",
+    }
+    for command in ("run", "dry-run"):
+        code, document = call(capsys, command, str(case))
+        assert code == 1 and "backend.unsupported_coupling" in codes(document)

@@ -577,6 +577,12 @@ register(
         "Choose another backend.",
     ),
     ErrorCode(
+        "backend.unsupported_coupling",
+        "error",
+        "The backend cannot take part in a coupled run.",
+        "Run each physics block as a case of its own, or choose a backend that can.",
+    ),
+    ErrorCode(
         "backend.cannot_run",
         "error",
         "The backend cannot run the case, for the reasons the other issues give; "

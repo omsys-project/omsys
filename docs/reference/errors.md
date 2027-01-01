@@ -22,6 +22,7 @@ returns this list.
 | `backend.unsupported_analysis` | error | The backend cannot run this physics steady or transient, as the case asks. | Choose another backend. |
 | `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
 | `backend.unsupported_character` | error | The backend cannot solve a problem of this mathematical character, such as a nonlinear or a hyperbolic one. | Choose another backend. |
+| `backend.unsupported_coupling` | error | The backend cannot take part in a coupled run. | Run each physics block as a case of its own, or choose a backend that can. |
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
 | `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
@@ -43,6 +44,14 @@ returns this list.
 | `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |
 | `config.invalid_value` | error | A setting in the omsys configuration file has an invalid value. | Give a value of the kind in `expected`. |
 | `config.unknown_key` | error | The omsys configuration file has a setting omsys does not know. | Remove it, or correct its name (see `alternatives`). |
+| `coupling.condition_on_interface` | error | A block has a thermal boundary condition where the coupling already gives it one. | Remove the block's own temperature, heat flux or convection on the interface. |
+| `coupling.invalid_exchange` | error | The fields exchanged do not fit the coupling's strength. | Exchange one field for `one_way`, and two, one from each block, for `two_way` and `strong`. |
+| `coupling.required` | error | The case has two physics blocks and does not say how they act on each other. | Add a `coupling` section, or run each block as a case of its own. |
+| `coupling.same_region` | error | The two coupled blocks are on the same region, so they share no interface. | Give each block a region of its own. |
+| `coupling.setting_not_used` | error | An advanced setting of a coupling would have no effect with its strength or its acceleration. | Remove the setting, or make the change `fix` names. |
+| `coupling.time_required` | error | A coupled case has no `solver.time`; a coupled run steps through time. | Add `solver.time`. A steady state is where a long enough run ends. |
+| `coupling.unknown_physics` | error | A coupling names a physics block that is not there, or not one it couples. | Use a name from `alternatives`. |
+| `coupling.unsupported_field` | error | A coupled block's physics does not have the field exchanged. | Exchange a field both blocks' catalog entries list as a coupling field. |
 | `expression.syntax_error` | error | An expression is not a valid formula. | Fix the formula at the column given; see the expression grammar in the schema. |
 | `expression.time_in_steady_run` | error | An expression uses the time t in a steady run. | Add `solver.time` for a transient run, or remove t from the formula. |
 | `expression.too_complex` | error | An expression is too long or nested too deeply. | Simplify the formula. |

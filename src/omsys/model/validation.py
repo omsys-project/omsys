@@ -761,6 +761,10 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                     )
                 )
 
+    issues += _coupling_issues(data)
+    for name, coupling in data.get("coupling", {}).items():
+        region(coupling["interface"], "boundary", f"/coupling/{escape(name)}/interface")
+
     linear = data.get("solver", {}).get("linear", {})
     if linear.get("method") == "direct" and "preconditioner" in linear:
         issues.append(
@@ -780,6 +784,162 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                 found=", ".join(sorted(data["solver"]["backend_options"])),
             )
         )
+    return issues
+
+
+THERMAL_CONDITIONS = frozenset({"temperature", "heat_flux", "convection"})
+"""The boundary conditions that say what the heat does, which a thermal coupling replaces.
+A flow through the same interface keeps its conditions on the velocity."""
+
+_ITERATED = ("relative_tolerance", "max_iterations", "acceleration", "relaxation")
+"""The advanced settings of a coupling that only a repeated time step uses."""
+
+
+def _coupling_issues(data: dict[str, Any]) -> list[Issue]:
+    """Check that two physics blocks are coupled, and that the coupling can be posed (ADR 0089)."""
+    blocks = data["physics"]
+    couplings = data.get("coupling", {})
+    if len(blocks) > 1 and not couplings:
+        return [
+            Issue(
+                "coupling.required",
+                "/physics",
+                "two physics blocks need a `coupling` section: how they act on each other",
+                expected="coupling",
+                found=", ".join(blocks),
+                fix="add `coupling`, or run each block as a case of its own",
+            )
+        ]
+    issues: list[Issue] = []
+    for name, coupling in couplings.items():
+        issues += _one_coupling(f"/coupling/{escape(name)}", coupling, data)
+    return issues
+
+
+def _one_coupling(base: str, coupling: dict[str, Any], data: dict[str, Any]) -> list[Issue]:
+    blocks, between = data["physics"], coupling["between"]
+    issues: list[Issue] = []
+    unknown = [(f"{base}/between/{n}", b, blocks) for n, b in enumerate(between)]
+    unknown += [
+        (f"{base}/exchange/{n}/from", e["from"], between)
+        for n, e in enumerate(coupling["exchange"])
+    ]
+    for pointer, block, known in unknown:
+        if block not in known:
+            issues.append(
+                Issue(
+                    "coupling.unknown_physics",
+                    pointer,
+                    f"{block!r} is not "
+                    + ("a physics block" if known is blocks else "one of the blocks in `between`"),
+                    found=block,
+                    alternatives=tuple(known),
+                )
+            )
+    if issues:
+        return issues
+    if analysis_of(data) == "steady":
+        issues.append(
+            Issue(
+                "coupling.time_required",
+                base,
+                "a coupled run steps through time, and the case has no `solver.time`",
+                expected="solver.time",
+                fix="add `solver.time`; a steady state is where a long enough run ends",
+            )
+        )
+    first, second = between
+    if blocks[first]["region"] == blocks[second]["region"]:
+        issues.append(
+            Issue(
+                "coupling.same_region",
+                f"{base}/between",
+                f"{first!r} and {second!r} are on the same region, so they share no interface",
+                found=blocks[first]["region"],
+                fix="give each block a region of its own, with the interface between them",
+            )
+        )
+    issues += _exchange_issues(base, coupling, data)
+    advanced = coupling.get("advanced", {})
+    unused = [k for k in _ITERATED if k in advanced]
+    if coupling["strength"] != "strong":
+        issues += [
+            Issue(
+                "coupling.setting_not_used",
+                f"{base}/advanced/{key}",
+                f"`{key}` is about repeating a time step, and a {coupling['strength']} "
+                "coupling computes each once",
+                found=coupling["strength"],
+                fix=f"remove `{key}`, or set `strength: strong`",
+            )
+            for key in unused
+        ]
+    elif "relaxation" in advanced and advanced.get("acceleration") == "none":
+        issues.append(
+            Issue(
+                "coupling.setting_not_used",
+                f"{base}/advanced/relaxation",
+                "`relaxation` is the share of a new value taken into the next guess, and "
+                "`acceleration: none` takes all of it",
+                found="none",
+                fix="remove `relaxation`, or choose an `acceleration`",
+            )
+        )
+    return issues
+
+
+def _exchange_issues(base: str, coupling: dict[str, Any], data: dict[str, Any]) -> list[Issue]:
+    """Check what is exchanged, and that no block has a condition of its own in its place."""
+    blocks, between = data["physics"], coupling["between"]
+    exchange, strength = coupling["exchange"], coupling["strength"]
+    entries = catalog_entries()
+    issues: list[Issue] = []
+    senders, fields = {e["from"] for e in exchange}, {e["field"] for e in exchange}
+    if strength == "one_way" and len(exchange) != 1:
+        expected = "one field"
+    elif strength != "one_way" and (len(senders) != 2 or len(fields) != 2):
+        expected = "two fields, one from each block"
+    else:
+        expected = ""
+    if expected:
+        issues.append(
+            Issue(
+                "coupling.invalid_exchange",
+                f"{base}/exchange",
+                f"a {strength} coupling exchanges {expected}",
+                expected=expected,
+                found=", ".join(f"{e['field']} from {e['from']}" for e in exchange),
+            )
+        )
+    for n, item in enumerate(exchange):
+        for block in between:
+            kind = blocks[block]["type"]
+            able = entries[kind][CATALOG_KEY]["coupling_fields"]
+            if item["field"] not in able:
+                issues.append(
+                    Issue(
+                        "coupling.unsupported_field",
+                        f"{base}/exchange/{n}/field",
+                        f"{block!r} is {kind}, which has no {item['field']} to exchange",
+                        found=item["field"],
+                        alternatives=tuple(able),
+                    )
+                )
+    receivers = [b for b in between if senders - {b}]
+    for block in receivers:
+        for n, condition in enumerate(blocks[block].get("boundary_conditions", [])):
+            on_it = condition["boundary"] == coupling["interface"]
+            if on_it and condition["type"] in THERMAL_CONDITIONS:
+                issues.append(
+                    Issue(
+                        "coupling.condition_on_interface",
+                        f"/physics/{escape(block)}/boundary_conditions/{n}",
+                        f"the coupling gives {block!r} its thermal condition on "
+                        f"{coupling['interface']!r}, so it can have no other there",
+                        found=condition["type"],
+                        fix="remove the condition",
+                    )
+                )
     return issues
 
 

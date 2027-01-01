@@ -168,6 +168,54 @@ class PlaneModel(RootModel[Literal["stress", "strain"]]):
     """
 
 
+class Exchange(BaseModel):
+    """One field one block gives the other on the interface."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: Literal["temperature", "heat_flux"]
+    """
+    `temperature`: that of the block it comes from. `heat_flux`: the heat leaving that block, which enters the other, per unit area.
+    """
+    from_: Annotated[Name, Field(alias="from")]
+    """
+    The physics block that computes it.
+    """
+
+
+class CouplingAdvanced(BaseModel):
+    """Settings omsys otherwise chooses, and records in the run record. The solution should not depend on them, only whether and how fast it is reached, and how values pass between meshes that do not match."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    scheme: Literal["serial", "parallel"] | None = None
+    """
+    `serial`: the blocks take turns, the second using what the first just computed. `parallel`: both compute at the same time, from each other's last values.
+    """
+    relative_tolerance: Annotated[StrictFloat | None, Field(gt=0.0, lt=1.0)] = None
+    """
+    `strong` only: a time step is done when the temperature exchanged changes by no more than this from one repeat to the next, relative to its norm in kelvin.
+    """
+    max_iterations: Annotated[StrictInt | None, Field(ge=1)] = None
+    """
+    `strong` only: the most times one time step is repeated. A step that needs more fails the run.
+    """
+    acceleration: Literal["none", "constant", "aitken", "quasi_newton"] | None = None
+    """
+    `strong` only: how the next guess is made from the last ones.
+    """
+    relaxation: Annotated[StrictFloat | None, Field(gt=0.0, le=1.0)] = None
+    """
+    `strong` only: the share of a new value taken into the next guess, for every step with `constant` and for the first with `aitken` and `quasi_newton`.
+    """
+    mapping: Literal["nearest_neighbor", "rbf"] | None = None
+    """
+    How a field passes between the two meshes on the interface: from the `nearest_neighbor`, or interpolated with radial basis functions (`rbf`).
+    """
+
+
 class Resources(BaseModel):
     """Resource hints for the run (ADR 0009). User-level limits are enforced separately (ADR 0028)."""
 
@@ -491,6 +539,31 @@ class VelocityCondition(BaseModel):
     """
 
 
+class Coupling(BaseModel):
+    """What two physics blocks exchange across an interface, and how strongly they are coupled."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    between: Annotated[list[Name], Field(max_length=2, min_length=2)]
+    """
+    The two physics blocks, by name.
+    """
+    interface: Name
+    """
+    The boundary region the two blocks' domains share.
+    """
+    exchange: Annotated[list[Exchange], Field(max_length=2, min_length=1)]
+    """
+    The fields exchanged, each with the block it comes from. The other block takes the field as its condition on the interface.
+    """
+    strength: Literal["one_way", "two_way", "strong"]
+    """
+    `one_way`: one block acts on the other, which does not act back. `two_way`: both act on each other, each computed once per time step. `strong`: both, repeated within each time step until the exchanged fields no longer change.
+    """
+    advanced: CouplingAdvanced | None = None
+
+
 class TimeStepping(BaseModel):
     """Time stepping for a transient run, with a fixed step."""
 
@@ -718,10 +791,21 @@ class CaseFile(BaseModel):
             Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
             PhysicsBlock,
         ],
-        Field(max_length=1, min_length=1),
+        Field(max_length=2, min_length=1),
     ]
     """
-    Physics from the catalog, by a name of your choice. Exactly one in omsys/v0.1; several come with coupling.
+    Physics from the catalog, by a name of your choice: one, or two joined by `coupling`.
+    """
+    coupling: Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Coupling,
+        ]
+        | None,
+        Field(max_length=1, min_length=1),
+    ] = None
+    """
+    How two physics blocks act on each other across a boundary they share, by a name of your choice (ADR 0089). Required with two physics blocks.
     """
     resources: Resources | None = None
     solver: Solver | None = None
