@@ -2,7 +2,7 @@
 
 The question: an aluminium plate, 20 cm by 10 cm, generates 2·10⁵ W/m³. Its left edge is held at 20 °C and its right edge loses heat to air at 20 °C with a film coefficient of 25 W/(m² K); the other edges are insulated. What is the hottest temperature in the plate, and where? The agent below writes the case, fixes it from what `check` reports, lets omsys choose the engine, and reads the answer from the run only once the run's checks have passed.
 
-Recorded on 2026-12-29 with omsys 0.0.0 (fenicsx: dolfinx 0.10.0; mfem: PyMFEM 4.10.0.3; openfoam: OpenFOAM v2512) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
+Recorded on 2027-01-01 with omsys 0.0.0 (fenicsx: dolfinx 0.11.0; mfem: PyMFEM 4.10.0.3; openfoam: OpenFOAM v2512) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
 
 The agent writes its first draft. It calls the left edge `left`, but the rectangle names its edges itself.
 
@@ -56,7 +56,8 @@ Returns:
     "physics": {},
     "values": [],
     "backend": null,
-    "selection": null
+    "selection": null,
+    "blocks": null
   },
   "issues": [
     {
@@ -207,7 +208,8 @@ Returns:
           "warnings": 0
         }
       ]
-    }
+    },
+    "blocks": null
   },
   "issues": []
 }
@@ -270,7 +272,8 @@ Returns:
           "warnings": 0
         }
       ]
-    }
+    },
+    "blocks": null
   },
   "issues": []
 }
@@ -345,7 +348,8 @@ Returns:
         }
       ]
     },
-    "attempts": null
+    "attempts": null,
+    "blocks": null
   },
   "issues": []
 }
@@ -388,7 +392,7 @@ Returns:
         "solves": 1,
         "worst": {
           "iteration": 1,
-          "residual": 3.909755582240995e-15,
+          "residual": 3.9131314468171445e-15,
           "time": null,
           "system": "temperature",
           "measure": "linear"
