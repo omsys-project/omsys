@@ -185,7 +185,12 @@ def over_limits(
     """Return the limits' refusals of the case, which no backend can change."""
     if limits is None:
         return []
-    _, issues = check_resources(resources_of(case), limits, requested_wall_time=requested_wall_time)
+    _, issues = check_resources(
+        resources_of(case),
+        limits,
+        requested_wall_time=requested_wall_time,
+        solvers=1 if case.coupling is None else 2,
+    )
     return [i for i in issues if i.severity == "error"]
 
 

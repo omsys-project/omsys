@@ -12,7 +12,7 @@ import json
 import math
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
@@ -25,18 +25,23 @@ from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
+from omsys.pipeline.internal import coupling
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
-from omsys.pipeline.internal.query import QueryError
+from omsys.pipeline.internal.query import QueryError, block_of
 from omsys.pipeline.internal.query import query as answer
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable, read_record
 from omsys.pipeline.internal.run import (
+    Backends,
+    Candidates,
     Component,
+    PerBlock,
     RunDirectoryNotEmpty,
     dry_run_case,
     run_case,
     run_record_schema,
     write_run_report,
+    wrong_blocks,
 )
 from omsys.pipeline.internal.runner import (
     RemoteBackend,
@@ -223,11 +228,47 @@ def _unavailable(name: str, err: Exception, severity: Severity) -> Issue:
     )
 
 
-def _backend(name: str | None) -> tuple[str, Component | dict[str, Component]] | Issue:
+def _backend(name: str | None) -> tuple[str, Backends] | Issue:
     """Return the backend named, or the only one installed when none is named.
 
     ``auto`` returns every installed backend, for omsys to choose among (ADR 0079).
+    ``BLOCK=NAME,BLOCK=NAME`` names one for each physics block of a coupled case, each
+    a backend or ``auto`` (ADR 0091).
     """
+    if name is not None and "=" in name:
+        return _backend_of_each(name)
+    return _one_backend(name)
+
+
+def _backend_of_each(text: str) -> tuple[str, PerBlock] | Issue:
+    chosen: dict[str, Candidates] = {}
+    alternatives = {}
+    for item in text.split(","):
+        block, _, name = (part.strip() for part in item.partition("="))
+        if not block or not name or block in chosen:
+            return Issue(
+                "cli.invalid_backend",
+                "",
+                f"{text!r} does not give each physics block one backend",
+                expected="BLOCK=BACKEND,BLOCK=BACKEND",
+                found=item.strip(),
+                fix="write each block of the case once, with its backend or `auto`",
+            )
+        found = _one_backend(name)
+        if isinstance(found, Issue):
+            return found
+        chosen[block] = found[1]
+        if name != AUTO:
+            alternatives[block] = _alternatives(name)
+    return text, PerBlock(chosen, alternatives)
+
+
+def _others(name: str, backend: Backends) -> Alternatives | None:
+    """Return the other backends to name when the one chosen for the whole case refuses."""
+    return _alternatives(name) if isinstance(backend, Component) else None
+
+
+def _one_backend(name: str | None) -> tuple[str, Candidates] | Issue:
     installed = components.backends()
     if name == AUTO:
         if not installed:
@@ -278,6 +319,7 @@ def check(
         "values": _values(validation),
         "backend": None,
         "selection": None,
+        "blocks": None,
     }
     outcome = Outcome(result, list(validation.issues))
     if not validation.ok:
@@ -297,22 +339,61 @@ def check(
     limits = _limits(outcome)
     if limits is None or not outcome.ok:
         return outcome
+    if not si.case.coupling:
+        if isinstance(component, PerBlock):
+            outcome.issues.append(wrong_blocks(component, si))
+            return outcome
+        answer = _check_backend(name, component, si, limits, requested)
+        outcome.issues += answer.issues
+        result["backend"], result["selection"] = answer.result
+        return outcome
+    parts = coupling.parts(si)
+    if not isinstance(component, PerBlock):
+        component = PerBlock(dict.fromkeys(parts, component))
+    elif set(component.backends) != set(parts):
+        outcome.issues.append(wrong_blocks(component, si))
+        return outcome
+    result["blocks"] = {}
+    for block, part in parts.items():
+        candidates = component.backends[block]
+        given = AUTO if not isinstance(candidates, Component) else _name_of(candidates)
+        answer = _check_backend(given, candidates, part, limits, requested)
+        # An answer to both blocks, such as on the limits, is reported once.
+        outcome.issues += [i for i in answer.issues if i not in outcome.issues]
+        backend_of, selection = answer.result
+        result["blocks"][block] = {"backend": backend_of, "selection": selection}
+    return outcome
+
+
+def _name_of(component: Component) -> str:
+    """Return the name ``--backend`` takes for an installed backend."""
+    return next(name for name, c in components.backends().items() if c == component)
+
+
+def _check_backend(
+    name: str,
+    component: Candidates,
+    si: SICase,
+    limits: Limits,
+    requested: float | None,
+) -> Outcome:
+    """Check a case of one physics against a backend, or choose one under ``auto``.
+
+    The outcome's result is the pair of ``backend`` and ``selection``.
+    """
     if not isinstance(component, Component):
         refused = over_limits(si, limits, requested)
         if refused:  # as for a named backend: no choice is made (ADR 0079)
-            outcome.issues += refused
-            return outcome
+            return Outcome((None, None), refused)
         selection, answers = _choose(component, si, limits, requested)
-        result["selection"] = _selection(selection.record)
+        summary = _selection(selection.record)
         if selection.chosen is None:
             assert selection.issue is not None
-            outcome.issues.append(selection.issue)
-            return outcome
+            return Outcome((None, summary), [selection.issue])
         answer = next(a for a in answers if a.name == selection.chosen)
         assert answer.preflight is not None
-        outcome.issues += answer.preflight.issues
-        result["backend"] = {"name": selection.chosen, "accepted": True}
-        return outcome
+        accepted = {"name": selection.chosen, "accepted": True}
+        return Outcome((accepted, summary), list(answer.preflight.issues))
     try:
         with tempfile.TemporaryDirectory(prefix="omsys-") as workdir:
             checked = preflight(
@@ -323,15 +404,12 @@ def check(
                 alternatives=_alternatives(name),
             )
     except (StepFailed, OSError, ValueError) as err:
-        outcome.issues.append(_unavailable(name, err, "error"))
-        return outcome
-    outcome.issues += checked.issues
-    result["backend"] = {"name": name, "accepted": checked.ok}
-    return outcome
+        return Outcome((None, None), [_unavailable(name, err, "error")])
+    return Outcome(({"name": name, "accepted": checked.ok}, None), list(checked.issues))
 
 
 def _choose(
-    candidates: dict[str, Component], si: SICase, limits: Limits, requested: float | None
+    candidates: Mapping[str, Component], si: SICase, limits: Limits, requested: float | None
 ) -> tuple[Selection, list[Answer]]:
     """Ask every candidate about the case and choose by the rules of ADR 0079."""
     answers = []
@@ -502,11 +580,23 @@ def run(
             backend=component,
             limits=limits,
             requested_wall_time=requested,
-            alternatives=None if name == AUTO else _alternatives(name),
+            alternatives=_others(name, component),
             retry_alternatives=retry_alternatives,
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
+    blocks = None
+    if done.record["blocks"] is not None:
+        blocks = {
+            block: {
+                "directory": run["directory"],
+                "status": run["status"],
+                "backend": run["backend"],
+                "checks": _checks(done.blocks[block]["post_solve"]),
+                "selection": _selection(done.blocks[block]["selection"]),
+            }
+            for block, run in done.record["blocks"].items()
+        }
     reports = all((done.directory / name).is_file() for name in REPORT_FILES)
     outcome.result = {
         "status": done.record["status"],
@@ -514,10 +604,13 @@ def run(
         "record": "run.json",
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
         "checks": _checks(done.record.get("post_solve")),
-        "backend": _ran(done.record)
+        "backend": None
+        if blocks is not None
+        else _ran(done.record)
         or (name if name != AUTO else (done.record["selection"] or {}).get("chosen")),
         "selection": _selection(done.record.get("selection")),
         "attempts": _attempts(done.record.get("attempts")),
+        "blocks": blocks,
     }
     outcome.issues = list(done.issues)
     return outcome
@@ -573,7 +666,7 @@ def dry_run(
         backend=component,
         limits=limits,
         requested_wall_time=requested,
-        alternatives=None if name == AUTO else _alternatives(name),
+        alternatives=_others(name, component),
     )
     outcome.result = {
         "status": done.status,
@@ -581,6 +674,9 @@ def dry_run(
         "mesh": done.mesh,
         "dofs": done.dofs,
         "selection": _selection(done.selection),
+        "blocks": None
+        if done.blocks is None
+        else {n: {**b, "selection": _selection(b["selection"])} for n, b in done.blocks.items()},
     }
     outcome.issues = list(done.issues)
     return outcome
@@ -627,6 +723,7 @@ def query(
     directory: Path,
     kind: str,
     *,
+    block: str | None = None,
     field: str | None = None,
     region: str | None = None,
     point: list[float] | None = None,
@@ -635,10 +732,15 @@ def query(
     """Answer a query on a run's results (ADR 0075).
 
     ``kind`` is ``contents``, ``stats``, ``probe``, ``integral`` or ``convergence``.
+    ``block`` names a physics block of a coupled run (ADR 0091).
     ``point`` is in metres and ``time`` in seconds; without ``time``, the last step.
     """
     try:
         record = read_record(directory, run_record_schema())
+        inside = block_of(record, kind, block)
+        if inside is not None:
+            directory = directory / inside
+            record = read_record(directory, run_record_schema())
         result = answer(
             directory.absolute(), record, kind, field=field, region=region, point=point, time=time
         )
@@ -911,6 +1013,12 @@ register(
         "error",
         "No installed backend has this name.",
         "Use a name `omsys backends` lists.",
+    ),
+    ErrorCode(
+        "cli.invalid_backend",
+        "error",
+        "The backends named for the blocks of a coupled case are not written as they must be.",
+        "Write BLOCK=BACKEND for each physics block, separated by commas.",
     ),
     ErrorCode(
         "cli.backend_required",

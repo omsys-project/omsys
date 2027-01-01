@@ -430,6 +430,7 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
         "backend": "fake",
         "selection": None,  # the backend was not chosen by omsys: it is the only one
         "attempts": None,  # no --retry-alternatives
+        "blocks": None,  # not a coupled case
     }
     record = json.loads((fakes / "runs" / "case-1" / "run.json").read_text("utf-8"))
     assert record["status"] == result["status"]
@@ -731,6 +732,7 @@ def test_every_cli_code_is_produced_by_a_test() -> None:
     tested = {
         "cli.file_not_found",
         "cli.unknown_backend",
+        "cli.invalid_backend",
         "cli.backend_required",
         "cli.backend_unavailable",
         "cli.unknown_physics",
@@ -1036,6 +1038,7 @@ def test_dry_run_counts_the_unknowns_and_leaves_no_run(
         "backend": "fake",
         "mesh": {"dimension": 2, "nodes": 4, "cells": 2},
         "dofs": {"temperature": 4},
+        "blocks": None,
         "selection": None,
     }
     assert not (fakes / "runs").exists()
@@ -1207,3 +1210,68 @@ def test_a_coupled_case_is_valid_and_refused_before_meshing(
     for command in ("run", "dry-run"):
         code, document = call(capsys, command, str(case))
         assert code == 1 and "backend.unsupported_coupling" in codes(document)
+
+
+def test_a_coupled_case_through_every_command(
+    fakes: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    case = str(HERE / "model" / "cases" / "valid" / "coupled_plates.yaml")
+    installed = {
+        "able": Component("fake_backend:CoupledBackend", FAKES),
+        "plain": Component("fake_backend:FakeBackend", FAKES),
+    }
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    mesher = Component("fake_backend:PlatesMesher", FAKES)
+    monkeypatch.setattr(components, "mesher", lambda: mesher)
+    each = "plate=able,block=auto"
+
+    code, document = call(capsys, "check", case, "--backend", each)
+    assert code == 0, document["issues"]
+    blocks = document["result"]["blocks"]
+    assert blocks["plate"] == {"backend": {"name": "able", "accepted": True}, "selection": None}
+    assert blocks["block"]["selection"]["chosen"] == "able"
+    assert document["result"]["backend"] is None
+
+    code, document = call(capsys, "dry-run", case, "--backend", each)
+    assert code == 0, document["issues"]
+    assert document["result"]["blocks"]["block"]["dofs"] == {"temperature": 4}
+
+    code, document = call(capsys, "run", case, "--backend", each, "--output", "out")
+    assert code == 0, document["issues"]
+    result = document["result"]
+    assert result["backend"] is result["checks"] is result["selection"] is None
+    assert result["blocks"]["plate"]["backend"] == "fake"  # its manifest's name
+    assert [c["check"] for c in result["blocks"]["plate"]["checks"]] == ["convergence", "balance"]
+
+    code, document = call(capsys, "query", "out", "contents")
+    assert code == 0
+    assert [(b["block"], b["fields"]) for b in document["result"]["blocks"]] == [
+        ("plate", ["temperature"]),
+        ("block", ["temperature"]),
+    ]
+    code, document = call(capsys, "query", "out", "checks", "--block", "plate")
+    assert code == 0 and document["result"]["directory"].endswith("out/blocks/plate")
+    code, document = call(capsys, "query", "out", "checks")
+    assert codes(document) == ["query.block_required"]
+    code, document = call(capsys, "query", "out", "checks", "--block", "lid")
+    assert codes(document) == ["query.unknown_block"]
+    for command in ("check", "run", "dry-run", "query"):  # the text for people
+        argv = ["out", "contents"] if command == "query" else [case, "--backend", each]
+        assert main([command, *argv]) == 0
+    assert "plate on fake" in capsys.readouterr().out
+
+
+def test_backends_named_for_blocks_that_do_not_fit_are_refused(
+    fakes: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    coupled = str(HERE / "model" / "cases" / "valid" / "coupled_plates.yaml")
+    for file, text, expected in (
+        (coupled, "plate=fake", "run.backend_for_each_block"),
+        ("case.yaml", "body=fake,lid=fake", "run.backend_for_each_block"),
+        (coupled, "plate=fake,plate=fake", "cli.invalid_backend"),
+        (coupled, "plate=fake,fake", "cli.invalid_backend"),
+        (coupled, "plate=fake,block=nope", "cli.unknown_backend"),
+    ):
+        for command in ("check", "run", "dry-run"):
+            code, document = call(capsys, command, file, "--backend", text)
+            assert (code, codes(document)) == (1, [expected])

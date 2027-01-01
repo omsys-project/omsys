@@ -177,18 +177,28 @@ def load_limits(path: Path | None = None) -> Limits:
 
 
 def check_resources(
-    requested: Resources, limits: Limits, *, requested_wall_time: float | None = None
+    requested: Resources,
+    limits: Limits,
+    *,
+    requested_wall_time: float | None = None,
+    solvers: int = 1,
 ) -> tuple[Resources, list[Issue]]:
-    """Check a run's resources against the limits; return what the run gets."""
+    """Check a run's resources against the limits; return what the run gets.
+
+    A coupled run has two ``solvers`` at once, each on the ranks the case asks for.
+    """
     issues: list[Issue] = []
-    if requested.ranks > limits.ranks:
+    ranks = requested.ranks * solvers
+    if ranks > limits.ranks:
         issues.append(
             Issue(
                 "limits.ranks_exceeded",
                 "/resources/ranks",
-                f"the case asks for {requested.ranks} MPI ranks; the limit is {limits.ranks}",
+                f"the case asks for {requested.ranks} MPI ranks"
+                + (f" for each of its {solvers} solvers" if solvers > 1 else "")
+                + f"; the limit is {limits.ranks}",
                 expected=f"at most {limits.ranks}",
-                found=str(requested.ranks),
+                found=str(ranks),
             )
         )
     wall_time = limits.wall_time

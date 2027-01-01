@@ -12,6 +12,14 @@
       mesh/                the mesh
       native/              the backend's native case
       results/             the result files, with catalog field names
+
+A coupled case has two physics blocks, each solved by its own engine (ADR 0091). Each
+block's run is a whole run directory of its own, and ``RUN`` holds what joins them::
+
+    RUN/
+      run.json, report.*, case/   as above, for the coupled run
+      coupling/                   preCICE's configuration, and the solvers' addresses
+      blocks/<block>/             the run directory of each physics block
 """
 
 from __future__ import annotations
@@ -24,11 +32,14 @@ import math
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
@@ -41,9 +52,11 @@ from omsys import __version__
 from omsys.model.catalog import catalog_entries, character_of
 from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.generated import plain
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
+from omsys.pipeline.internal import coupling
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.environments import (
     EnvironmentNotDescribed,
@@ -84,6 +97,22 @@ class Component:
     environment: Environment
 
 
+Candidates = Component | Mapping[str, Component]
+"""One backend, or for ``--backend auto`` all of them by name."""
+
+
+@dataclass(frozen=True)
+class PerBlock:
+    """The backend of each physics block of a coupled case, by the block's name (ADR 0091)."""
+
+    backends: Mapping[str, Candidates]
+    alternatives: Mapping[str, Alternatives] = field(default_factory=dict)
+    """The other backends, for each block whose backend was named."""
+
+
+Backends = Candidates | PerBlock
+
+
 @dataclass
 class RunResult:
     """What :func:`run_case` did: the record written and the issues found."""
@@ -91,6 +120,8 @@ class RunResult:
     directory: Path
     record: dict[str, Any]
     issues: list[Issue] = field(default_factory=list)
+    blocks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The record of each physics block's own run, for a coupled case (ADR 0091)."""
 
     @property
     def ok(self) -> bool:
@@ -113,6 +144,8 @@ class DryRunResult:
     issues: list[Issue] = field(default_factory=list)
     selection: dict[str, Any] | None = None
     """How ``--backend auto`` chose, as a run records it (ADR 0079)."""
+    blocks: dict[str, Any] | None = None
+    """For a coupled case, each block's ``backend``, ``mesh``, ``dofs`` and ``selection``."""
 
     @property
     def ok(self) -> bool:
@@ -124,7 +157,7 @@ def dry_run_case(
     case_file: Path,
     *,
     mesher: Component,
-    backend: Component | Mapping[str, Component],
+    backend: Backends,
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
     jobs_directory: Path | None = None,
@@ -144,27 +177,27 @@ def dry_run_case(
         try:
             builder.run(mesher, backend, limits, requested_wall_time, jobs_directory, alternatives)
         except Exception as err:
-            builder.fail(
-                Issue(
-                    "run.unexpected_error",
-                    "",
-                    f"the dry run stopped on an unexpected error: {type(err).__name__}: {err}",
-                    fix="report this as a fault in omsys or the backend",
-                )
-            )
+            builder.fail(_unexpected("dry run", err))
         status = builder.status
         counted = status == "succeeded"
-        mesh = None
-        if builder.mesh is not None:
-            mesh = {key: builder.mesh[key] for key in ("dimension", "nodes", "cells")}
         dofs = (builder.diagnostics or {}).get("dofs") if counted else None
         return DryRunResult(
             status="counted" if status == "succeeded" else status,
             backend=builder.backend["name"] if builder.backend else None,
-            mesh=mesh,
+            mesh=builder.mesh_summary(),
             dofs=dofs,
             issues=[_detached(i, directory) for i in builder.issues],
             selection=builder.selection,
+            blocks={
+                name: {
+                    "backend": block.backend["name"] if block.backend else None,
+                    "mesh": block.mesh_summary(),
+                    "dofs": (block.diagnostics or {}).get("dofs") if counted else None,
+                    "selection": block.selection,
+                }
+                for name, block in builder.blocks.items()
+            }
+            or None,
         )
 
 
@@ -196,7 +229,7 @@ def run_case(
     directory: Path,
     *,
     mesher: Component,
-    backend: Component | Mapping[str, Component],
+    backend: Backends,
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
     jobs_directory: Path | None = None,
@@ -220,14 +253,7 @@ def run_case(
     try:
         builder.run(mesher, backend, limits, requested_wall_time, jobs_directory, alternatives)
     except Exception as err:  # recorded: a run directory always holds its run.json
-        builder.fail(
-            Issue(
-                "run.unexpected_error",
-                "",
-                f"the run stopped on an unexpected error: {type(err).__name__}: {err}",
-                fix="report this as a fault in omsys or the backend",
-            )
-        )
+        builder.fail(_unexpected("run", err))
     except BaseException:
         builder.fail(Issue("run.interrupted", "", "the run was interrupted"))
         builder.finish()
@@ -322,13 +348,22 @@ class _Record:
         self.deadline: float | None = None
         """When the run's wall time ends, as a ``time.monotonic()`` value (ADR 0053)."""
         self.limits: Limits | None = None
+        self.whole = directory
+        """The folder the disk limit counts: the coupled run's, for one of its blocks."""
+        self.blocks: dict[str, _Record] = {}
+        """The run of each physics block of a coupled case, by name (ADR 0091)."""
+        self.coupling: dict[str, Any] | None = None
+        self.stop: threading.Event | None = None
+        """For a block of a coupled run: set when the other block's solver gave up."""
+        self.found: list[Issue] = []
+        """The issues as found, with the machine's own paths."""
 
     # --- the run ---------------------------------------------------------------------
 
     def run(
         self,
         mesher: Component,
-        backend: Component | Mapping[str, Component],
+        backend: Backends,
         limits: Limits | None,
         requested_wall_time: float | None,
         jobs_directory: Path | None,
@@ -342,77 +377,272 @@ class _Record:
             self.deadline = self.clock + wall_time
         if not self.validate():
             return
-        self.environment(Environment("omsys", python=(sys.executable,)))
-        named = [mesher] if not isinstance(backend, Component) else [mesher, backend]
-        for component in named:
-            if not self.environment(component.environment):
-                self.status = "failed"
-                return
         assert self.si is not None
+        self.environment(Environment("omsys", python=(sys.executable,)))
+        if self.si.case.coupling:
+            self.run_coupled(mesher, backend, requested_wall_time, jobs_directory, alternatives)
+            return
+        if isinstance(backend, PerBlock):
+            self.add([wrong_blocks(backend, self.si)])
+            self.status = "refused"
+            return
         try:
-            if isinstance(backend, Component):
-                remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
-                self.checks.append("before_run")
-                checked = preflight(
-                    remote,
-                    self.si,
-                    limits=limits,
-                    requested_wall_time=requested_wall_time,
-                    alternatives=alternatives,
-                    deadline=self.deadline,
-                )
-            else:
-                self.checks.append("before_run")
-                picked = self.select(backend, limits, requested_wall_time)
-                if picked is None:
-                    self.status = "refused"
-                    return
-                backend, checked = picked
-                remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
-            self.describe_backend(checked.manifest, backend)
-            self.add(checked.issues)
-            if not checked.ok:
-                self.status = "refused"
+            accepted = self.accept(mesher, backend, requested_wall_time, alternatives)
+            if accepted is None:
                 return
-            if self.counting:
-                if not checked.manifest.dry_run:
-                    self.add([_no_dry_run(checked.manifest.name)])
-                    self.status = "refused"
-                    return
-                resources = checked.resources.model_copy(update={"count_only": True})
-                checked = dataclasses.replace(checked, resources=resources)
-            if limits is None:
-                self.mesh_and_solve(mesher, remote, checked, self.si, None)
-                return
-            try:
-                with job_slot(limits, jobs_directory):
-                    self.mesh_and_solve(mesher, remote, checked, self.si, limits)
-            except TooManyJobs as err:
-                self.add([err.issue])
-                self.status = "refused"
+            with self.slot(jobs_directory):
+                mesh = self.prepare(mesher, accepted[1])
+                if mesh is not None:
+                    self.solve(*accepted, mesh)
+        except TooManyJobs as err:
+            self.add([err.issue])
+            self.status = "refused"
         except StepFailed as failed:
             self.add([failed.issue])
             self.status = "failed"
 
-    def mesh_and_solve(
+    def slot(self, jobs_directory: Path | None) -> AbstractContextManager[Path | None]:
+        """Return the job slot the run holds while it meshes and solves (ADR 0053)."""
+        return nullcontext() if self.limits is None else job_slot(self.limits, jobs_directory)
+
+    def accept(
         self,
         mesher: Component,
-        backend: RemoteBackend,
-        checked: Preflight,
-        si: SICase,
-        limits: Limits | None,
-    ) -> None:
+        backend: Candidates,
+        requested_wall_time: float | None,
+        alternatives: Alternatives | None,
+    ) -> tuple[RemoteBackend, Preflight] | None:
+        """Make the checks before anything runs; None, with the status set, when one refuses."""
+        assert self.si is not None
+        named = [mesher] if not isinstance(backend, Component) else [mesher, backend]
+        for component in named:
+            if not self.environment(component.environment):
+                self.status = "failed"
+                return None
+        self.checks.append("before_run")
+        if isinstance(backend, Component):
+            remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
+            checked = preflight(
+                remote,
+                self.si,
+                limits=self.limits,
+                requested_wall_time=requested_wall_time,
+                alternatives=alternatives,
+                deadline=self.deadline,
+            )
+        else:
+            picked = self.select(backend, self.limits, requested_wall_time)
+            if picked is None:
+                self.status = "refused"
+                return None
+            backend, checked = picked
+            remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
+        self.describe_backend(checked.manifest, backend)
+        self.add(checked.issues)
+        if not checked.ok:
+            self.status = "refused"
+            return None
+        if self.counting:
+            if not checked.manifest.dry_run:
+                self.add([_no_dry_run(checked.manifest.name)])
+                self.status = "refused"
+                return None
+            resources = checked.resources.model_copy(update={"count_only": True})
+            checked = dataclasses.replace(checked, resources=resources)
+        return remote, checked
+
+    def prepare(self, mesher: Component, checked: Preflight) -> Mesh | None:
+        """Mesh the case and check the mesh; None, with the status set, when it cannot run."""
+        assert self.si is not None
         self.status = "failed"
-        mesh = self.make_mesh(mesher, si)
+        mesh = self.make_mesh(mesher, self.si)
         if mesh is None:
-            return
+            return None
         self.checks.append("mesh")
-        issues = check_mesh(checked.manifest, si, mesh)
+        issues = check_mesh(checked.manifest, self.si, mesh)
         self.add(issues)
         if any(i.severity == "error" for i in issues):
             self.status = "refused"
+            return None
+        return mesh
+
+    # --- a coupled run (ADR 0091) ------------------------------------------------------
+
+    def run_coupled(
+        self,
+        mesher: Component,
+        backend: Backends,
+        requested_wall_time: float | None,
+        jobs_directory: Path | None,
+        alternatives: Alternatives | None,
+    ) -> None:
+        """Run each physics block with its own backend, the two solvers at the same time."""
+        assert self.si is not None
+        self.status = "refused"
+        if self.retry:
+            self.add([_no_coupled_retry()])
             return
-        run = self.attempt(backend, checked, si, mesh, limits)
+        names = [plain(name) for name in self.si.case.physics]
+        if not isinstance(backend, PerBlock):
+            same = {} if alternatives is None else dict.fromkeys(names, alternatives)
+            backend = PerBlock(dict.fromkeys(names, backend), same)
+        elif set(backend.backends) != set(names):
+            self.add([wrong_blocks(backend, self.si)])
+            return
+        stop = threading.Event()
+        try:
+            for name, si in coupling.parts(self.si).items():
+                self.blocks[name] = self.block(name, si, stop)
+            accepted = {}
+            for name, block in self.blocks.items():
+                others = backend.alternatives.get(name)
+                candidates = backend.backends[name]
+                with block.contained():
+                    answer = block.accept(mesher, candidates, requested_wall_time, others)
+                    if answer is not None:
+                        accepted[name] = answer
+            listener = self.listener(accepted)
+            if len(accepted) < len(names) or not self.ok_so_far():
+                return
+            with self.slot(jobs_directory):
+                meshes = {}
+                for name, block in self.blocks.items():
+                    with block.contained():
+                        mesh = block.prepare(mesher, accepted[name][1])
+                        if mesh is not None:
+                            meshes[name] = mesh
+                if len(meshes) < len(names):
+                    return
+                if self.counting:
+                    for name, block in self.blocks.items():
+                        with block.contained():
+                            block.solve(*accepted[name], meshes[name])
+                    return
+                self.configure(meshes[names[0]].dimension, listener)
+                self.solve_together(accepted, meshes, stop)
+        except TooManyJobs as err:
+            self.add([err.issue])
+        finally:
+            self.gather()
+
+    def block(self, name: str, si: SICase, stop: threading.Event) -> _Record:
+        """Return the record of one physics block's run, in a run directory of its own."""
+        directory = self.directory / "blocks" / name
+        claim(directory)
+        block = _Record(directory, self.case_file, self.case_directory, counting=self.counting)
+        shutil.copyfile(self.directory / self.case_copy, directory / block.case_copy)
+        block.case_bytes, block.data = self.case_bytes, self.data
+        block.validation, block.input_files = self.validation, self.input_files
+        block.si, block.stop, block.whole = si, stop, self.directory
+        block.limits, block.deadline = self.limits, self.deadline
+        block.checks, block.status = ["case"], "refused"
+        block.environment(Environment("omsys", python=(sys.executable,)))
+        return block
+
+    @contextmanager
+    def contained(self) -> Iterator[None]:
+        """Keep what stops this block's run in its own record."""
+        try:
+            yield
+        except StepFailed as failed:
+            self.add([failed.issue])
+            self.status = "failed"
+        except Exception as err:
+            self.fail(_unexpected("run", err))
+
+    def listener(self, accepted: Mapping[str, tuple[RemoteBackend, Preflight]]) -> str | None:
+        """Return the block whose solver waits for the other to connect, if one has to."""
+        found = []
+        for name, (_, checked) in accepted.items():
+            si = self.blocks[name].si
+            assert si is not None
+            (physics,) = (block.root.type for block in si.case.physics.values())
+            support = checked.manifest.physics[physics].coupling
+            if support is not None and support.listens:
+                found.append(name)
+        if len(found) > 1:
+            self.add([coupling.both_listen(self.blocks[found[0]].si, found)])
+        return found[0] if found else None
+
+    def configure(self, dimension: int, listener: str | None) -> None:
+        """Write preCICE's configuration and give it to both blocks."""
+        assert self.si is not None
+        directory = self.directory / "coupling"
+        directory.mkdir()
+        port = None if listener is None else _free_port()
+        text = coupling.configuration(self.si, dimension, directory, listener=listener, port=port)
+        file = directory / "precice-config.xml"
+        file.write_text(text, "utf-8")
+        for name, block in self.blocks.items():
+            assert block.si is not None and block.si.coupling is not None
+            part = block.si.coupling.model_copy(
+                update={"configuration": file, "port": port if name == listener else None}
+            )
+            block.si = block.si.model_copy(update={"coupling": part})
+
+    def solve_together(
+        self,
+        accepted: Mapping[str, tuple[RemoteBackend, Preflight]],
+        meshes: Mapping[str, Mesh],
+        stop: threading.Event,
+    ) -> None:
+        """Run both solvers at once. When one gives up, stop the other, which waits for it."""
+
+        def solve(name: str) -> None:
+            block = self.blocks[name]
+            finished = False
+            with block.contained():
+                block.solve(*accepted[name], meshes[name])
+                finished = True
+            if not finished:
+                stop.set()
+
+        threads = [threading.Thread(target=solve, args=(name,)) for name in self.blocks]
+        for thread in threads:
+            thread.start()
+        try:
+            for thread in threads:
+                thread.join()
+        except BaseException:  # an interrupt reaches this thread only
+            stop.set()
+            for thread in threads:
+                thread.join()
+            raise
+
+    def gather(self) -> None:
+        """Take the coupled run's status, issues and results from its blocks."""
+        assert self.si is not None
+        seen = set()
+        for name, block in self.blocks.items():
+            for issue in block.found:
+                pointer = issue.pointer or f"/physics/{name}"
+                key = (issue.code, pointer, issue.message)
+                if issue.code != "run.other_block_stopped" and key not in seen:
+                    seen.add(key)
+                    self.add([dataclasses.replace(issue, pointer=pointer)])
+            for result in block.results:
+                file = f"blocks/{name}/{result['file']}"
+                self.results.append({**result, "file": file, "block": name})
+        broken = [block.status for block in self.blocks.values() if not block.ok_so_far()]
+        natives = {name: block.directory / "native" for name, block in self.blocks.items()}
+        self.coupling, issues = coupling.outcome(self.si, natives)
+        self.add(issues)
+        if broken:
+            self.status = "failed" if "failed" in broken else "refused"
+        elif all(block.status == "succeeded" for block in self.blocks.values()):
+            self.status = "succeeded" if self.ok_so_far() else "failed"
+        for block in self.blocks.values():
+            if block.status != "succeeded" and block.ok_so_far():
+                block.add([_other_block("its solver was not started")])
+                block.status = "refused"
+
+    def solve(self, backend: RemoteBackend, checked: Preflight, mesh: Mesh) -> None:
+        """Solve, keep the results and check them."""
+        si = self.si
+        assert si is not None
+        run = self.attempt(backend, checked, si, mesh, self.limits)
+        if self.stop is not None and not self.ok_so_far():
+            self.stop.set()  # the other solver would wait for this one
         if run is None:
             return
         if self.counting:
@@ -508,7 +738,7 @@ class _Record:
             case = si if choices is None else si.model_copy(update={"choices": choices})
             native = self.directory / ("native" if n == 1 else f"native-{n}")
             run = execute(
-                remote, answer, case, mesh, native, limits, BackendRun(), disk_root=self.directory
+                remote, answer, case, mesh, native, limits, BackendRun(), disk_root=self.whole
             )
             self.choices = None if choices is None else choices.model_dump(mode="json")
             errors = [i for i in run.issues if i.severity == "error"]
@@ -580,6 +810,7 @@ class _Record:
 
     def add(self, issues: list[Issue]) -> None:
         # A later issue about a property read from a material file points at its `$ref`.
+        self.found += issues
         files = self.validation.material_files if self.validation else []
         self.issues += [
             _relative(from_file(i, files), self.directory, self.case_directory) for i in issues
@@ -587,6 +818,7 @@ class _Record:
 
     def fail(self, issue: Issue) -> None:
         """Record an error that stopped the run."""
+        self.found.append(issue)
         self.issues.append(issue)
         self.status = "failed"
 
@@ -597,9 +829,7 @@ class _Record:
         try:
             text = self.case_bytes.decode("utf-8")
         except UnicodeDecodeError as err:
-            self.issues.append(
-                Issue("file.invalid_yaml", "", f"the case file is not UTF-8 text: {err}")
-            )
+            self.add([Issue("file.invalid_yaml", "", f"the case file is not UTF-8 text: {err}")])
             return False
         self.validation = validate_case_text(text, directory=self.case_directory)
         self.data = self.validation.data
@@ -617,13 +847,15 @@ class _Record:
     def environment(self, environment: Environment) -> bool:
         reason = self.describe(environment)
         if reason is not None:
-            self.issues.append(
-                Issue(
-                    "run.environment_unavailable",
-                    "",
-                    f"the environment {environment.name!r} could not be started: {reason}",
-                    fix=f"install it, for example with `pixi install -e {environment.name}`",
-                )
+            self.add(
+                [
+                    Issue(
+                        "run.environment_unavailable",
+                        "",
+                        f"the environment {environment.name!r} could not be started: {reason}",
+                        fix=f"install it, for example with `pixi install -e {environment.name}`",
+                    )
+                ]
             )
             return False
         return True
@@ -698,12 +930,14 @@ class _Record:
         # No step runs past the run's wall time; the engine run, which stops itself at
         # the wall time, is given a grace period to report it (ADR 0052, ADR 0053).
         deadline = None if self.deadline is None else self.deadline + RUN_GRACE
+        limits, stop = self.limits, self.stop
         watch = None
-        if self.limits is not None and self.limits.disk is not None:
-            limits = self.limits
+        if stop is not None or (limits is not None and limits.disk is not None):
 
             def watch() -> Issue | None:
-                return next(iter(check_disk(self.directory, limits)), None)
+                if stop is not None and stop.is_set():
+                    return _other_block("its solver was stopped")
+                return None if limits is None else next(iter(check_disk(self.whole, limits)), None)
 
         runner = SubprocessRunner(
             environment, self.directory / "steps" / role, deadline=deadline, watch=watch
@@ -778,30 +1012,35 @@ class _Record:
         self.checks.append("results")
         known = _catalog_fields(si)
         ok = True
+        unknown = "the result field {!r} is not a field of the case's physics"
         for index, result in enumerate(run.results.files):
             pointer = f"/results/{index}"
             if not result.path.is_file():
-                self.issues.append(
-                    Issue(
-                        "run.missing_result",
-                        pointer,
-                        f"the backend listed {result.path.name} but did not write it",
-                        found=result.path.name,
-                    )
+                self.add(
+                    [
+                        Issue(
+                            "run.missing_result",
+                            pointer,
+                            f"the backend listed {result.path.name} but did not write it",
+                            found=result.path.name,
+                        )
+                    ]
                 )
                 ok = False
                 continue
             fields = []
             for info in result.fields:
                 if info.name not in known:
-                    self.issues.append(
-                        Issue(
-                            "run.unknown_field",
-                            pointer,
-                            f"the result field {info.name!r} is not a field of the case's physics",
-                            found=info.name,
-                            alternatives=tuple(sorted(known)),
-                        )
+                    self.add(
+                        [
+                            Issue(
+                                "run.unknown_field",
+                                pointer,
+                                unknown.format(info.name),
+                                found=info.name,
+                                alternatives=tuple(sorted(known)),
+                            )
+                        ]
                     )
                     ok = False
                     continue
@@ -833,6 +1072,7 @@ class _Record:
     # --- the record ------------------------------------------------------------------
 
     def finish(self) -> RunResult:
+        done = {name: block.finish().record for name, block in self.blocks.items()}
         record = self.write_record()
         try:
             write_report(self.directory, record)
@@ -841,7 +1081,7 @@ class _Record:
             message = f"the run report could not be written: {type(err).__name__}: {err}"
             self.add([Issue("run.report_failed", "", message)])
             record = self.write_record()
-        return RunResult(self.directory, record, list(self.issues))
+        return RunResult(self.directory, record, list(self.issues), done)
 
     def write_record(self) -> dict[str, Any]:
         record = self.record()
@@ -888,6 +1128,8 @@ class _Record:
             "diagnostics": self.diagnostics,
             "checks": list(self.checks),
             "post_solve": self.post_solve,
+            "coupling": self.coupling,
+            "blocks": self.block_records(),
             "issues": [i.to_dict() for i in self.issues],
             "steps": steps,
             "volatile": {
@@ -898,6 +1140,26 @@ class _Record:
                 "steps": seconds,
                 "results": self.result_digests,
             },
+        }
+
+    def mesh_summary(self) -> dict[str, Any] | None:
+        """Return the size of the mesh, once there is one."""
+        if self.mesh is None:
+            return None
+        return {key: self.mesh[key] for key in ("dimension", "nodes", "cells")}
+
+    def block_records(self) -> dict[str, Any] | None:
+        """Return where each block's run is and how it ended; None for a run of one block."""
+        if not self.blocks:
+            return None
+        return {
+            name: {
+                "directory": f"blocks/{name}",
+                "status": block.status,
+                "backend": None if block.backend is None else block.backend["name"],
+                "mesh": block.mesh_summary(),
+            }
+            for name, block in self.blocks.items()
         }
 
     def case_record(self) -> dict[str, Any]:
@@ -962,6 +1224,56 @@ class _Record:
             assert character is not None, "validation refuses an analysis a physics lacks"
             result[name] = {"physics": physics, **character}
         return result
+
+
+def _other_block(what: str) -> Issue:
+    return Issue(
+        "run.other_block_stopped",
+        "",
+        f"{what}, because the other block of the coupled run was refused or gave up",
+        fix="read the issues of the coupled run",
+    )
+
+
+def _no_coupled_retry() -> Issue:
+    return Issue(
+        "run.no_coupled_retry",
+        "/coupling",
+        "a coupled run does not try alternatives after a failed solve",
+        fix="run it without --retry-alternatives, and change `solver` or `coupling` in the case",
+    )
+
+
+def _free_port() -> int:
+    """Return a TCP port of this machine no one uses now."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _unexpected(what: str, err: Exception) -> Issue:
+    return Issue(
+        "run.unexpected_error",
+        "",
+        f"the {what} stopped on an unexpected error: {type(err).__name__}: {err}",
+        fix="report this as a fault in omsys or the backend",
+    )
+
+
+def wrong_blocks(backend: PerBlock, si: SICase) -> Issue:
+    """Return the refusal of backends named for other blocks than the case's own."""
+    blocks = [plain(name) for name in si.case.physics]
+    coupled = bool(si.case.coupling)
+    return Issue(
+        "run.backend_for_each_block",
+        "/physics",
+        "the backends must name each physics block of the case once"
+        if coupled
+        else "backends are named block by block only for a coupled case",
+        expected=", ".join(f"{b}=BACKEND" for b in blocks) if coupled else "one backend",
+        found=", ".join(sorted(backend.backends)),
+        alternatives=tuple(blocks) if coupled else (),
+    )
 
 
 def _catalog_fields(si: SICase) -> dict[str, tuple[str, str]]:
@@ -1089,6 +1401,32 @@ register(
         "Report it as a fault in the backend.",
     ),
     ErrorCode(
+        "run.backend_for_each_block",
+        "error",
+        "The backends were named block by block, and not one for each physics block.",
+        "Write `--backend BLOCK=NAME,BLOCK=NAME` with each block once, or one name for all.",
+    ),
+    ErrorCode(
+        "run.no_coupled_retry",
+        "error",
+        "A coupled run was asked to try alternatives after a failed solve.",
+        "Leave out `--retry-alternatives`.",
+    ),
+    ErrorCode(
+        "run.coupling_not_converged",
+        "error",
+        "The two solvers of a `strong` coupling did not agree within `max_iterations`.",
+        "Shorten the time step, raise `max_iterations`, or change the `acceleration` or "
+        "which block gives the temperature.",
+    ),
+    ErrorCode(
+        "run.other_block_stopped",
+        "error",
+        "The solver of a block in a coupled run was stopped or not started, because of the "
+        "other block.",
+        "Read the issues of the coupled run, which say what happened to the other.",
+    ),
+    ErrorCode(
         "run.missing_result",
         "error",
         "The backend listed a result file it did not write.",
@@ -1104,8 +1442,11 @@ register(
 
 __all__ = [
     "RECORD_VERSION",
+    "Backends",
+    "Candidates",
     "Component",
     "DryRunResult",
+    "PerBlock",
     "RunDirectoryNotEmpty",
     "RunResult",
     "claim",
@@ -1113,4 +1454,5 @@ __all__ = [
     "run_case",
     "run_record_schema",
     "write_run_report",
+    "wrong_blocks",
 ]

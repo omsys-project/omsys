@@ -21,6 +21,7 @@ from omsys.pipeline.interfaces import (
     CharacterSupport,
     CheckReport,
     ConvergenceRecord,
+    CouplingSupport,
     Diagnostics,
     EngineMessage,
     FieldInfo,
@@ -646,3 +647,121 @@ class UnreadableMeshBackend(FakeBackend):
 
 class CountingReactingBackend(CountingBackend, ReactingBackend):
     """ReactingBackend that also offers dry runs, as CountingBackend does."""
+
+
+class CoupledBackend(FakeBackend):
+    """Takes part in a coupled run: its engine waits until the other block's has started.
+
+    Like a real participant, it waits for as long as omsys lets it.
+    """
+
+    listens = False
+    agreed = (True, True)
+    """For each time step, whether the solvers agree in it. At one where they do not,
+    preCICE stops them, and leaves it out of its log of the iterations."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        heat = PhysicsSupport(
+            boundary_conditions=["temperature", "heat_flux"],
+            analyses=["steady", "transient"],
+            coupling=CouplingSupport(
+                takes=["temperature", "heat_flux"],
+                gives=["temperature", "heat_flux"],
+                listens=self.listens,
+            ),
+        )
+        self.manifest = self.manifest.model_copy(
+            update={"physics": {"heat_transfer": heat}, "dry_run": True}
+        )
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        case = SICase.from_json((native.directory / "case.json").read_text("utf-8"))
+        part = case.coupling
+        assert part is not None
+        if not resources.count_only:
+            assert part.configuration is not None and part.configuration.is_file()
+            here = part.configuration.parent / f"{part.participant}.here"
+            here.write_text(str(part.port), encoding="utf-8")
+            while len(list(here.parent.glob("*.here"))) < 2:
+                time.sleep(0.05)
+            rows = [f"{n} {3 * n} 3 1" for n, ok in enumerate(self.agreed, start=1) if ok]
+            (native.directory / f"precice-{part.participant}-iterations.log").write_text(
+                "\n".join(["TimeWindow TotalIterations Iterations Convergence", *rows]) + "\n",
+                encoding="utf-8",
+            )
+            if not all(self.agreed):
+                residuals = ["TimeWindow Iteration ResRel(T)", "1 3 1e-9", "2 49 1e-2", "2 50 2e-2"]
+                (native.directory / f"precice-{part.participant}-convergence.log").write_text(
+                    "\n".join(residuals) + "\n", encoding="utf-8"
+                )
+                (native.directory / "engine.log").write_text("stopped\n", encoding="utf-8")
+                return RunOutcome(exit_code=1, wall_time=0.0, log=native.directory / "engine.log")
+        return super().run(native, resources)
+
+    def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
+        return super().diagnostics(native, outcome).model_copy(update={"dofs": {"temperature": 4}})
+
+
+class ListeningBackend(CoupledBackend):
+    """Can only wait for the other solver to connect, as one in a container without a network."""
+
+    listens = True
+
+
+class DisagreeingBackend(CoupledBackend):
+    """The solvers do not agree in its second time step, so preCICE stops it."""
+
+    agreed = (True, False)
+
+
+class DyingBackend(CoupledBackend):
+    """Gives up before it meets the other solver."""
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        (native.directory / "engine.log").write_text("gave up\n", encoding="utf-8")
+        return RunOutcome(exit_code=1, wall_time=0.0, log=native.directory / "engine.log")
+
+
+class TemperatureOnlyBackend(CoupledBackend):
+    """Can give a temperature on the interface, not a heat flux."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        heat = self.manifest.physics["heat_transfer"]
+        only = CouplingSupport(takes=["temperature", "heat_flux"], gives=["temperature"])
+        heat = heat.model_copy(update={"coupling": only})
+        self.manifest = self.manifest.model_copy(update={"physics": {"heat_transfer": heat}})
+
+
+class PlatesMesher(FakeMesher):
+    """Names the regions of ``coupled_plates.yaml``, of the one block it is given."""
+
+    def capabilities(self) -> MesherManifest:
+        return super().capabilities().model_copy(update={"geometry": ["rectangle", "file"]})
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        outcome = super().mesh(case, directory)
+        assert outcome.mesh is not None and case.coupling is not None
+        assert len(case.case.physics) == 1
+        names = [("left", 1, "cold", 3), ("right", 2, "hot", 4)]
+        name, tag, edge, number = names[case.coupling.participant == "block"]
+        regions = {
+            name: MeshRegion(kind="domain", tag=tag),
+            edge: MeshRegion(kind="boundary", tag=number),
+            "middle": MeshRegion(kind="boundary", tag=5),
+        }
+        return MeshOutcome(mesh=outcome.mesh.model_copy(update={"regions": regions}))
+
+
+class SameNameMesher(PlatesMesher):
+    """Finds ``cold`` and the interface to be one boundary."""
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        outcome = super().mesh(case, directory)
+        assert outcome.mesh is not None
+        regions = {
+            name: MeshRegion(kind="boundary", tag=5) if name == "cold" else region
+            for name, region in outcome.mesh.regions.items()
+        }
+        return MeshOutcome(mesh=outcome.mesh.model_copy(update={"regions": regions}))

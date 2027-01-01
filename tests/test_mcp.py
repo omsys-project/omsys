@@ -13,7 +13,7 @@ from omsys.cli import commands, components
 from omsys.cli.commands import output_schema
 from omsys.cli.mcp import TOOL_NAMES, build_server
 from omsys.pipeline.internal.run import Component
-from test_cli import BALANCED, CASE, FAKES, write_rule_benchmarks
+from test_cli import BALANCED, CASE, FAKES, HERE, write_rule_benchmarks
 
 
 @pytest.fixture
@@ -481,3 +481,25 @@ def test_a_scripted_agent_session_goes_from_a_case_to_a_checked_answer(
 
     anyio.run(go)
     assert {"query", "dry_run", "run", "check"} <= set(seen)
+
+
+def test_a_coupled_run_over_mcp(fakes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"able": Component("fake_backend:CoupledBackend", FAKES)}
+    monkeypatch.setattr(components, "backends", lambda: dict(installed))
+    mesher = Component("fake_backend:PlatesMesher", FAKES)
+    monkeypatch.setattr(components, "mesher", lambda: mesher)
+    case = str(HERE / "model" / "cases" / "valid" / "coupled_plates.yaml")
+    run = str(fakes / "run")
+    _, documents = session(
+        [
+            ("run", {"case": case, "backend": "plate=able,block=able", "output": run}),
+            ("query", {"run": run, "kind": "contents"}),
+            ("query", {"run": run, "kind": "checks", "block": "plate"}),
+            ("query", {"run": run, "kind": "checks"}),
+        ]
+    )
+    assert documents[0]["ok"], documents[0]["issues"]
+    assert set(documents[0]["result"]["blocks"]) == {"plate", "block"}
+    assert [b["block"] for b in documents[1]["result"]["blocks"]] == ["plate", "block"]
+    assert documents[2]["ok"]
+    assert [i["code"] for i in documents[3]["issues"]] == ["query.block_required"]

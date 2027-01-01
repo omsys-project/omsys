@@ -678,8 +678,60 @@ def contents(directory: Path, record: dict[str, Any]) -> dict[str, Any]:
     return {
         "query": "contents",
         "status": record["status"],
+        "blocks": None,
         "fields": listed,
         "regions": [{"name": n, "kind": r["kind"]} for n, r in sorted(regions.items())],
+    }
+
+
+def block_of(record: dict[str, Any], kind: str, block: str | None) -> str | None:
+    """Return the folder of the run a query is about: a block's of a coupled run, or None.
+
+    None is the run itself: one of a single physics, or the ``contents`` of a coupled
+    one, which lists its blocks.
+    """
+    blocks = record.get("blocks") or {}
+    if block is None:
+        if not blocks or kind == "contents":
+            return None
+        raise _error(
+            "query.block_required",
+            "the run is coupled: each physics block has its own results",
+            alternatives=tuple(blocks),
+            fix="name one of the blocks",
+        )
+    if block not in blocks:
+        raise _error(
+            "query.unknown_block",
+            f"the run has no physics block {block!r} of its own"
+            + ("" if blocks else ", since it is not a coupled run"),
+            found=block,
+            alternatives=tuple(blocks),
+            fix=None if blocks else "leave the block out",
+        )
+    return str(blocks[block]["directory"])
+
+
+def coupled_contents(record: dict[str, Any]) -> dict[str, Any]:
+    """List the blocks of a coupled run; each one's own ``contents`` has its fields."""
+    return {
+        "query": "contents",
+        "status": record["status"],
+        "blocks": [
+            {
+                "block": name,
+                "status": block["status"],
+                "fields": sorted(
+                    f["name"]
+                    for file in record["results"]
+                    if file.get("block") == name
+                    for f in file["fields"]
+                ),
+            }
+            for name, block in record["blocks"].items()
+        ],
+        "fields": [],
+        "regions": [],
     }
 
 
@@ -757,7 +809,7 @@ def query(
     if kind == "checks":
         return checks(record)
     if kind == "contents":
-        return contents(directory, record)
+        return coupled_contents(record) if record.get("blocks") else contents(directory, record)
     if kind == "probe":
         if point is None:
             raise _error(
@@ -782,6 +834,18 @@ register(
         "error",
         "The run has no results to query, or no diagnostics, since it did not get that far.",
         "Query a run that succeeded; a failed run still has its convergence history.",
+    ),
+    ErrorCode(
+        "query.block_required",
+        "error",
+        "The run is coupled, and the query does not say which physics block it is about.",
+        "Name one of the blocks listed; `contents` lists them too.",
+    ),
+    ErrorCode(
+        "query.unknown_block",
+        "error",
+        "The run has no physics block of that name with results of its own.",
+        "Use one of the blocks listed, or none for a run that is not coupled.",
     ),
     ErrorCode(
         "query.unknown_field",

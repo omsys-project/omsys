@@ -105,7 +105,9 @@ def main() -> None:
     if not archive.exists():
         build(prefix, archive)
     install(prefix, archive)
-    run(sys.executable, "-c", "import precice; print('preCICE', precice.get_version_information())")
+    check = "import precice; print('preCICE', precice.get_version_information())"
+    # It starts MPI, whose first choice, UCX, fails to on some Linux machines (ADR 0057).
+    run(sys.executable, "-c", check, MPIR_CVAR_CH4_NETMOD="ofi")
 
 
 if __name__ == "__main__":

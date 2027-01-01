@@ -680,7 +680,8 @@
         "physics",
         "values",
         "backend",
-        "selection"
+        "selection",
+        "blocks"
       ],
       "properties": {
         "case": {
@@ -781,6 +782,53 @@
         },
         "selection": {
           "$ref": "#/$defs/selection_summary"
+        },
+        "blocks": {
+          "description": "For a coupled case checked against a backend, each physics block's backend and how it was chosen; `backend` and `selection` are then null. Null otherwise (ADR 0091).",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "backend",
+                  "selection"
+                ],
+                "properties": {
+                  "backend": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "accepted"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "accepted": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "selection": {
+                    "$ref": "#/$defs/selection_summary"
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },
@@ -795,7 +843,8 @@
         "checks",
         "backend",
         "selection",
-        "attempts"
+        "attempts",
+        "blocks"
       ],
       "properties": {
         "status": {
@@ -926,6 +975,91 @@
                       "solved",
                       "failed"
                     ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "blocks": {
+          "description": "For a coupled case, the run of each physics block, in a run directory of its own; `backend`, `checks` and `selection` are then null. Null otherwise (ADR 0091).",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "directory",
+                  "status",
+                  "backend",
+                  "checks",
+                  "selection"
+                ],
+                "properties": {
+                  "directory": {
+                    "description": "Its run directory, relative to this run's.",
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "refused",
+                      "failed",
+                      "succeeded"
+                    ]
+                  },
+                  "backend": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "checks": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "check",
+                            "physics",
+                            "status"
+                          ],
+                          "properties": {
+                            "check": {
+                              "enum": [
+                                "convergence",
+                                "balance"
+                              ]
+                            },
+                            "physics": {
+                              "description": "The physics block a balance is of; null for convergence.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "status": {
+                              "enum": [
+                                "passed",
+                                "failed",
+                                "not_checked"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "selection": {
+                    "$ref": "#/$defs/selection_summary"
                   }
                 }
               }
@@ -1543,7 +1677,8 @@
             "directory",
             "status",
             "fields",
-            "regions"
+            "regions",
+            "blocks"
           ],
           "properties": {
             "query": {
@@ -1633,6 +1768,44 @@
                   }
                 }
               }
+            },
+            "blocks": {
+              "description": "For a coupled run, its physics blocks with the result fields of each; name one as `block` to query it. Null otherwise (ADR 0091).",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "block",
+                      "status",
+                      "fields"
+                    ],
+                    "properties": {
+                      "block": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "refused",
+                          "failed",
+                          "succeeded"
+                        ]
+                      },
+                      "fields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           }
         },
@@ -2141,7 +2314,8 @@
         "backend",
         "mesh",
         "dofs",
-        "selection"
+        "selection",
+        "blocks"
       ],
       "properties": {
         "status": {
@@ -2209,6 +2383,83 @@
         },
         "selection": {
           "$ref": "#/$defs/selection_summary"
+        },
+        "blocks": {
+          "description": "For a coupled case, what each physics block's backend counted on its own mesh; the values above are then null. Null otherwise (ADR 0091).",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "backend",
+                  "mesh",
+                  "dofs",
+                  "selection"
+                ],
+                "properties": {
+                  "backend": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "mesh": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "dimension",
+                          "nodes",
+                          "cells"
+                        ],
+                        "properties": {
+                          "dimension": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3
+                          },
+                          "nodes": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "cells": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "dofs": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    ]
+                  },
+                  "selection": {
+                    "$ref": "#/$defs/selection_summary"
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },

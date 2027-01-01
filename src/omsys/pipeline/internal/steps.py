@@ -11,14 +11,22 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from omsys.model.catalog import character_of
 from omsys.model.errors import Issue
 from omsys.model.generated import plain
-from omsys.model.validation import conflicting_condition_issues, mesh_dimension_issues
+from omsys.model.pointers import escape
+from omsys.model.validation import (
+    THERMAL_CONDITIONS,
+    conflicting_condition_issues,
+    mesh_dimension_issues,
+)
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     Backend,
+    CouplingPart,
+    CouplingSupport,
     Diagnostics,
     Manifest,
     Mesh,
@@ -93,14 +101,6 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 alternatives=tuple(manifest.platforms),
             )
         )
-    for name in case.case.coupling or {}:
-        issues.append(  # no backend can yet: the coupled launch is task M5-3 (ADR 0089)
-            Issue(
-                "backend.unsupported_coupling",
-                f"/coupling/{name}",
-                f"backend {manifest.name!r} cannot take part in a coupled run",
-            )
-        )
     analysis = case.analysis
     for name, block in case.case.physics.items():
         physics = block.root
@@ -117,6 +117,8 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 )
             )
             continue
+        if case.coupling is not None:
+            issues += _coupling_issues(manifest.name, support.coupling, case.coupling)
         character = character_of(physics.type, analysis)
         if analysis not in support.analyses:
             character = None  # one problem, reported once
@@ -181,6 +183,58 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
     return issues
 
 
+def _own_condition_issues(
+    data: dict[str, Any], part: CouplingPart | None, mesh: Mesh
+) -> list[Issue]:
+    """Refuse a thermal condition on the interface under another name of the same boundary."""
+    if part is None or part.interface not in mesh.regions:
+        return []
+    (block,) = data["physics"].values()
+    interface = mesh.regions[part.interface]
+    return [
+        Issue(
+            "coupling.condition_on_interface",
+            f"/physics/{escape(part.participant)}/boundary_conditions/{n}",
+            f"{condition['boundary']!r} is the interface {part.interface!r} by another name, "
+            f"where the coupling gives {part.participant!r} its thermal condition",
+            found=condition["type"],
+            fix="remove the condition",
+        )
+        for n, condition in enumerate(block.get("boundary_conditions", []))
+        if part.takes
+        and condition["type"] in THERMAL_CONDITIONS
+        and mesh.regions.get(condition["boundary"]) == interface
+    ]
+
+
+def _coupling_issues(name: str, support: CouplingSupport | None, part: CouplingPart) -> list[Issue]:
+    """Check that a backend can play its block's part in the coupling (ADR 0091)."""
+    if support is None:
+        return [
+            Issue(
+                "backend.unsupported_coupling",
+                part.pointer,
+                f"backend {name!r} cannot solve {part.participant!r} in a coupled run",
+            )
+        ]
+    return [
+        Issue(
+            "backend.unsupported_coupling",
+            part.pointer,
+            f"backend {name!r} cannot {verb} {field} on the interface, as the coupling asks "
+            f"of {part.participant!r}",
+            found=field,
+            alternatives=tuple(able),
+        )
+        for verb, asked, able in (
+            ("take", part.takes, support.takes),
+            ("give", part.gives, support.gives),
+        )
+        for field in asked
+        if field not in able
+    ]
+
+
 def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
     """Check that a backend can read a mesh, and that the case fits its dimension and regions.
 
@@ -198,6 +252,7 @@ def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
             )
             + support_issues(data, mesh)
             + uncovered_boundary_issues(data, mesh)
+            + _own_condition_issues(data, case.coupling, mesh)
         )
     return [
         Issue(
@@ -305,7 +360,10 @@ def preflight(
     issues: list[Issue] = []
     if limits is not None:
         resources, issues = check_resources(
-            resources, limits, requested_wall_time=requested_wall_time
+            resources,
+            limits,
+            requested_wall_time=requested_wall_time,
+            solvers=1 if case.coupling is None else 2,
         )
     manifest = backend.capabilities()
     refused = check_capabilities(manifest, case)

@@ -52,6 +52,14 @@
       "description": "The checks of the solution once its results were kept: convergence first, then the balance of each physics block (ADR 0077). Null when the run did not get that far.",
       "oneOf": [{ "type": "null" }, { "type": "array", "items": { "$ref": "#/$defs/post_solve_check" } }]
     },
+    "coupling": {
+      "description": "How the two physics blocks of a coupled case were solved together (ADR 0091). Null for a case of one block.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/coupling" }]
+    },
+    "blocks": {
+      "description": "For a coupled case, the run of each physics block: a run directory of its own, whose run.json holds the block's mesh, backend, diagnostics, checks and steps (ADR 0091). This record's own are then null or empty. Null for a case of one block.",
+      "oneOf": [{ "type": "null" }, { "type": "object", "additionalProperties": { "$ref": "#/$defs/block" } }]
+    },
     "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
     "steps": { "description": "Every step run, grouped by role (backend, then mesher), each group in the order run.", "type": "array", "items": { "$ref": "#/$defs/step" } },
     "volatile": { "$ref": "#/$defs/volatile" }
@@ -287,6 +295,7 @@
       "required": ["file", "format", "fields"],
       "properties": {
         "file": { "$ref": "#/$defs/path" },
+        "block": { "description": "For a coupled case, the physics block whose run wrote it.", "type": "string" },
         "format": { "enum": ["vtkhdf", "xdmf"] },
         "fields": {
           "type": "array",
@@ -354,6 +363,58 @@
             "required": ["severity", "text"],
             "properties": { "severity": { "enum": ["info", "warning", "error"] }, "text": { "type": "string" } }
           }
+        }
+      }
+    },
+    "coupling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "between", "interface", "exchange", "strength", "settings", "steps", "steps_done", "iterations", "most_iterations", "steps_not_converged"],
+      "properties": {
+        "name": { "type": "string" },
+        "between": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+        "interface": { "description": "The boundary region the blocks share.", "type": "string" },
+        "exchange": {
+          "description": "The fields exchanged, the first being the one each time step starts with.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "sender", "receiver"],
+            "properties": { "field": { "type": "string" }, "sender": { "type": "string" }, "receiver": { "type": "string" } }
+          }
+        },
+        "strength": { "enum": ["one_way", "two_way", "strong"] },
+        "settings": { "description": "The settings applied, those of the case's `advanced` and omsys's own, with who chose each in `chosen_by` (ADR 0090).", "type": "object", "additionalProperties": true },
+        "steps": { "description": "The time steps both solvers were to take.", "type": "integer", "minimum": 1 },
+        "steps_done": { "description": "The time steps in preCICE's log of iterations; null, as are the counts below, when there is no such log.", "type": ["integer", "null"], "minimum": 0 },
+        "iterations": { "description": "Solves of each block, over all time steps: one for each step unless the coupling is strong.", "type": ["integer", "null"], "minimum": 0 },
+        "most_iterations": { "description": "The most in one time step.", "type": ["integer", "null"], "minimum": 0 },
+        "steps_not_converged": { "description": "For a strong coupling, the time steps that ended at `max_iterations` without the solvers agreeing.", "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["directory", "status", "backend", "mesh"],
+      "properties": {
+        "directory": { "$ref": "#/$defs/path" },
+        "status": { "enum": ["refused", "failed", "succeeded"] },
+        "backend": { "type": ["string", "null"] },
+        "mesh": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["dimension", "nodes", "cells"],
+              "properties": {
+                "dimension": { "enum": [2, 3] },
+                "nodes": { "type": "integer", "minimum": 0 },
+                "cells": { "type": "integer", "minimum": 0 }
+              }
+            }
+          ]
         }
       }
     },

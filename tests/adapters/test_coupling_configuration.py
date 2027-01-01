@@ -47,7 +47,7 @@ def test_precice_accepts_every_configuration(tmp_path: Path) -> None:
     refused = {}
     for (name, case), dimension in itertools.product(every_case().items(), (2, 3)):
         file = tmp_path / f"{name}-{dimension}.xml"
-        file.write_text(configuration(case, dimension, port=45001), "utf-8")
+        file.write_text(configuration(case, dimension, tmp_path, port=45001), "utf-8")
         done = subprocess.run([str(check), str(file)], capture_output=True, check=False, text=True)
         if done.returncode != 0 or "No major issues detected" not in done.stdout:
             refused[file.name] = done.stdout + done.stderr
@@ -59,7 +59,7 @@ def test_the_check_refuses_a_wrong_configuration(tmp_path: Path) -> None:
     require("precice")
     check = Path(PRECICE.python[0]).parent / "precice-config-validate"
     file = tmp_path / "wrong.xml"
-    text = configuration(case_from("coupled_plates.yaml"), 2)
+    text = configuration(case_from("coupled_plates.yaml"), 2, tmp_path)
     file.write_text(text.replace('first="block"', 'first="nobody"'), "utf-8")
     done = subprocess.run([str(check), str(file)], capture_output=True, check=False, text=True)
     assert done.returncode != 0 or "ERROR" in done.stdout + done.stderr

@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Literal
 
+from omsys.model.errors import Issue
 from omsys.model.generated import plain
-from omsys.pipeline.interfaces import SICase
+from omsys.model.generated.omsys_v0_1 import CaseFile
+from omsys.model.pointers import escape
+from omsys.pipeline.interfaces import CouplingField, CouplingPart, SICase
 
 DATA = {"temperature": "Temperature", "heat_flux": "Heat-Flux"}
 """What preCICE calls each field. preCICE's OpenFOAM adapter knows a field by these names."""
@@ -44,16 +48,12 @@ class CouplingSettings:
     chosen_by: dict[str, Literal["case", "omsys"]]
     """Who chose each setting that applies."""
 
-    def record(self) -> dict[str, Any]:
-        """Return the settings as the run record keeps them."""
-        return asdict(self)
-
 
 @dataclass(frozen=True)
 class Exchange:
     """One field passing from a block to the other."""
 
-    field: str
+    field: CouplingField
     sender: str
     receiver: str
 
@@ -73,6 +73,45 @@ def exchanges(si: SICase) -> list[Exchange]:
     return sorted(found, key=lambda e: e.field != "temperature")
 
 
+def parts(si: SICase) -> dict[str, SICase]:
+    """Return the coupled case as one case for each physics block, in the case's order.
+
+    Each holds its own block and its part in the coupling. JSON pointers stay those of
+    the whole case, and so does ``case_hash``.
+    """
+    ((name, coupling),) = (si.case.coupling or {}).items()
+    fields = exchanges(si)
+    data = si.model_dump(mode="json")["case"]
+    del data["coupling"]
+    found = {}
+    for block in data["physics"]:
+        part = CouplingPart(
+            pointer=f"/coupling/{escape(plain(name))}",
+            participant=block,
+            interface=plain(coupling.interface),
+            mesh=mesh_name(block),
+            takes={e.field: DATA[e.field] for e in fields if e.receiver == block},
+            gives={e.field: DATA[e.field] for e in fields if e.sender == block},
+            steps=steps(si),
+        )
+        case = CaseFile.model_validate({**data, "physics": {block: data["physics"][block]}})
+        found[block] = si.model_copy(update={"case": case, "coupling": part})
+    return found
+
+
+def steps(si: SICase) -> int:
+    """Return the number of time steps, as the backends count them."""
+    start, end, step = _time(si)
+    return round((end - start) / step)
+
+
+def _time(si: SICase) -> tuple[float, float, float]:
+    time = si.case.solver.time if si.case.solver is not None else None
+    assert time is not None  # validated: a coupled case has one
+    start = 0.0 if time.start is None else float(plain(time.start))
+    return start, float(plain(time.end)), float(plain(time.step))
+
+
 def settings(si: SICase) -> CouplingSettings:
     """Return the settings of the case's coupling, with omsys's where it gives none."""
     (coupling,) = (si.case.coupling or {}).values()
@@ -90,20 +129,116 @@ def settings(si: SICase) -> CouplingSettings:
     )
 
 
+def both_listen(si: SICase | None, blocks: list[str]) -> Issue:
+    """Return the refusal of two solvers that each wait for the other to connect."""
+    assert si is not None and si.coupling is not None
+    return Issue(
+        "backend.unsupported_coupling",
+        si.coupling.pointer,
+        "the solvers of both blocks wait for the other to connect, so neither can",
+        found=", ".join(blocks),
+        fix="choose another backend for one of them",
+    )
+
+
+def outcome(si: SICase, natives: dict[str, Path]) -> tuple[dict[str, Any], list[Issue]]:
+    """Return what the run record says of the coupling, and any time step not agreed on.
+
+    ``natives`` is the folder each block's solver ran in, where preCICE left its logs of
+    the iterations; the record's counts are None when there is none. preCICE stops both
+    solvers at the first time step they do not agree in, so there is at most one.
+    """
+    ((name, coupling),) = (si.case.coupling or {}).items()
+    windows = next(filter(None, (_iterations(d, block) for block, d in natives.items())), None)
+    chosen = settings(si)
+    missed = None
+    if coupling.strength == "strong":
+        last = windows[-1][0] if windows else 0
+        left = (_unfinished(d, block, last, chosen) for block, d in natives.items())
+        missed = next(filter(None, left), None)
+    if missed is not None:
+        windows = [*(windows or []), missed]
+    record = {
+        "name": plain(name),
+        "between": [plain(b) for b in coupling.between],
+        "interface": plain(coupling.interface),
+        "exchange": [asdict(e) for e in exchanges(si)],
+        "strength": str(coupling.strength),
+        "settings": {k: v for k, v in asdict(chosen).items() if v is not None},
+        "steps": steps(si),
+        "steps_done": None if windows is None else len(windows) - (missed is not None),
+        "iterations": None if windows is None else sum(n for _, n in windows),
+        "most_iterations": None if windows is None else max(n for _, n in windows),
+        "steps_not_converged": None if windows is None else int(missed is not None),
+    }
+    if missed is None:
+        return record, []
+    return record, [
+        Issue(
+            "run.coupling_not_converged",
+            f"/coupling/{escape(plain(name))}",
+            f"the two solvers did not agree within {chosen.max_iterations} iterations in "
+            f"time step {missed[0]} of {steps(si)}",
+            expected=f"a relative change of at most {chosen.relative_tolerance:g}",
+            fix="shorten the time step, or under `advanced` raise max_iterations or change "
+            "the acceleration",
+        )
+    ]
+
+
+def _iterations(directory: Path, participant: str) -> list[tuple[int, int]] | None:
+    """Read preCICE's log: each finished time step's number and its iterations."""
+    path = directory / f"precice-{participant}-iterations.log"
+    if not path.is_file():
+        return None
+    header, *rows = [line.split() for line in path.read_text("utf-8").splitlines() if line.strip()]
+    found = []
+    for row in rows:
+        values = dict(zip(header, row, strict=False))
+        found.append((int(values["TimeWindow"]), int(values["Iterations"])))
+    return found or None
+
+
+def _unfinished(
+    directory: Path, participant: str, last: int, chosen: CouplingSettings
+) -> tuple[int, int] | None:
+    """Return the time step after ``last`` and its iterations, if they ran out in it.
+
+    preCICE lists no such step in its log of the iterations: it stops there. Its log of the
+    residuals has a line for each iteration, written by the solver that measures them.
+    """
+    path = directory / f"precice-{participant}-convergence.log"
+    if not path.is_file():
+        return None
+    rows = [line.split() for line in path.read_text("utf-8").splitlines() if line.strip()][1:]
+    if not rows:
+        return None
+    step, iteration, *residuals = rows[-1]
+    assert chosen.max_iterations is not None and chosen.relative_tolerance is not None
+    agreed = all(float(r) <= chosen.relative_tolerance for r in residuals)
+    if int(step) <= last or int(iteration) < chosen.max_iterations or agreed:
+        return None
+    return int(step), int(iteration)
+
+
 def configuration(
-    si: SICase, dimension: int, *, listener: str | None = None, port: int | None = None
+    si: SICase,
+    dimension: int,
+    directory: Path,
+    *,
+    listener: str | None = None,
+    port: int | None = None,
 ) -> str:
     """Return preCICE's configuration for the coupled case, as XML.
 
-    ``dimension`` is the mesh's. ``listener`` is the block whose solver waits for the
+    ``dimension`` is the mesh's. In ``directory``, which exists, the two solvers leave
+    each other their addresses. ``listener`` is the block whose solver waits for the
     other to connect, on ``port``; by default the first, on a port preCICE finds.
     """
     (coupling,) = (si.case.coupling or {}).values()
     chosen, fields = settings(si), exchanges(si)
     first, second = fields[0].sender, fields[0].receiver
-    time = si.case.solver.time if si.case.solver is not None else None
-    assert time is not None  # validated: a coupled case has one
-
+    start, end, _ = _time(si)
     root = ET.Element("precice-configuration")
     log = ET.SubElement(root, "log")
     _add(log, "sink", filter="%Severity% > debug and %Rank% = 0", enabled="true",
@@ -133,16 +268,15 @@ def configuration(
     _add(root, "m2n:sockets", acceptor=second if waits == first else first, connector=waits,
          attributes={
              **({} if port is None else {"port": str(port)}),
-             "exchange-directory": "..",
+             "exchange-directory": str(directory),
              "enforce-gather-scatter": "true",
          })  # fmt: skip
 
     kind = "implicit" if coupling.strength == "strong" else "explicit"
     scheme = _add(root, f"coupling-scheme:{chosen.scheme}-{kind}")
     _add(scheme, "participants", first=first, second=second)
-    _add(scheme, "time-window-size", value=repr(float(plain(time.step))))
-    duration = float(plain(time.end)) - float(plain(time.start) if time.start is not None else 0)
-    _add(scheme, "max-time", value=repr(duration))
+    _add(scheme, "time-window-size", value=repr((end - start) / steps(si)))
+    _add(scheme, "max-time-windows", value=str(steps(si)))
     for item in fields:
         # The one that goes first in a serial scheme gives its field before it is asked for.
         starts = chosen.scheme == "serial" and item.sender == first

@@ -2,7 +2,7 @@
 
 The NAFEMS LE1 benchmark, an elliptic membrane under outward pressure, asked for on 4 processes. The agent first names MFEM, which runs one process only; omsys refuses before meshing and names the backend that can. The agent then has omsys choose, reads the stress at the benchmark's point D, and verifies the benchmark against its published value.
 
-Recorded on 2026-12-29 with omsys 0.0.0 (fenicsx: dolfinx 0.10.0; mfem: PyMFEM 4.10.0.3; openfoam: OpenFOAM v2512) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
+Recorded on 2027-01-01 with omsys 0.0.0 (fenicsx: dolfinx 0.11.0; mfem: PyMFEM 4.10.0.3; openfoam: OpenFOAM v2512) by `pixi run agent-transcripts`; every number is from those runs. Paths are shown from `/work`, the session's folder.
 
 `le1.yaml`:
 
@@ -107,7 +107,8 @@ Returns:
       "name": "mfem",
       "accepted": false
     },
-    "selection": null
+    "selection": null,
+    "blocks": null
   },
   "issues": [
     {
@@ -202,7 +203,8 @@ Returns:
         }
       ]
     },
-    "attempts": null
+    "attempts": null,
+    "blocks": null
   },
   "issues": []
 }
@@ -240,12 +242,12 @@ Returns:
         "check": "convergence",
         "physics": null,
         "status": "passed",
-        "reason": "3 solves converged; the largest true relative residual is 1.6e-12, of displacement",
+        "reason": "3 solves converged; the largest true relative residual is 1.63e-12, of displacement",
         "bound": 1e-06,
         "solves": 3,
         "worst": {
           "iteration": 1,
-          "residual": 1.6028090278347164e-12,
+          "residual": 1.6298398755261795e-12,
           "time": null,
           "system": "displacement",
           "measure": "linear"
@@ -255,7 +257,7 @@ Returns:
         "check": "balance",
         "physics": "membrane",
         "status": "passed",
-        "reason": "the force balance closes: the imbalance is 6.81e-06 N/m, 6.64e-14 of its terms; up to 1.03e+04 passes",
+        "reason": "the force balance closes: the imbalance is 3.75e-06 N/m, 3.66e-14 of its terms; up to 1.03e+04 passes",
         "quantity": "force",
         "unit": "N/m",
         "tolerance": 0.0001,
@@ -265,7 +267,7 @@ Returns:
             "term": "support",
             "condition": "/physics/membrane/boundary_conditions/0",
             "values": [
-              -27500000.000000846,
+              -27500000.000003412,
               0.0
             ],
             "quadrature": 0.0
@@ -275,7 +277,7 @@ Returns:
             "condition": "/physics/membrane/boundary_conditions/1",
             "values": [
               0.0,
-              -32499999.999993276
+              -32500000.000001844
             ],
             "quadrature": 0.0
           },
@@ -290,14 +292,14 @@ Returns:
           }
         ],
         "imbalance": [
-          -7.264316082000732e-07,
-          6.77257776260376e-06
+          -3.293156623840332e-06,
+          -1.7955899238586426e-06
         ],
-        "scale": 102573465.91481024,
-        "relative": 6.640533279067236e-14,
-        "roundoff": 0.24460302833061953,
-        "residual": 3.9205194204402787,
-        "allowed": 10261.511713929794
+        "scale": 102573465.91482137,
+        "relative": 3.6567641499980765e-14,
+        "roundoff": 0.24460302833069078,
+        "residual": 3.986637692478196,
+        "allowed": 10261.577832202946
       }
     ]
   },
@@ -359,11 +361,11 @@ Returns:
     "values": [
       {
         "component": "xx",
-        "value": 41921.014426332666
+        "value": 41921.014426449896
       },
       {
         "component": "xy",
-        "value": -266217.74556822464
+        "value": -266217.74556841585
       },
       {
         "component": "xz",
@@ -371,11 +373,11 @@ Returns:
       },
       {
         "component": "yx",
-        "value": -266217.74556822405
+        "value": -266217.74556841585
       },
       {
         "component": "yy",
-        "value": 92241011.64707553
+        "value": 92241011.64711125
       },
       {
         "component": "yz",
