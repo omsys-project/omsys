@@ -253,6 +253,35 @@ def _text_query(result: dict[str, Any]) -> None:
             print(f"  {row['component']}: min {row['min']:.6g}, max {row['max']:.6g}, mean {mean}")
 
 
+def _text_job(job: dict[str, Any]) -> None:
+    step = f", at {job['step']}" if job["step"] else ""
+    after = "" if job["seconds"] is None else f" after {job['seconds']:.0f} s"
+    print(f"{job['job']}: {job['state']}{after}{step}")
+    print(f"{job['command']} of {job['file']} into {job['directory']}")
+    outcome = job["outcome"]
+    if outcome is None:
+        return
+    if outcome["result"] is not None:
+        _TEXT[outcome["command"]](outcome["result"])
+    for issue in outcome["issues"]:
+        where = f" {issue['pointer']}" if issue["pointer"] else ""
+        print(f"{issue['severity']}: {issue['code']}{where}: {issue['message']}")
+
+
+def _text_status(result: dict[str, Any]) -> None:
+    if "job" in result:
+        _text_job(result["job"])
+        return
+    for job in result["jobs"]:
+        print(f"{job['job']}  {job['state']}  {job['command']}  {job['directory']}")
+
+
+def _text_logs(result: dict[str, Any]) -> None:
+    for line in result["lines"]:
+        print(line)
+    print(f"({result['file']}, {result['state']})", file=sys.stderr)
+
+
 _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "errors": _text_errors,
     "schema": _text_schema,
@@ -265,6 +294,10 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "verify": _text_verify,
     "compare": _text_compare,
     "query": _text_query,
+    "start": _text_job,
+    "status": _text_status,
+    "logs": _text_logs,
+    "cancel": _text_status,
 }
 
 
@@ -315,6 +348,21 @@ def _call(args: argparse.Namespace) -> Outcome:
             point=args.point,
             time=args.time,
         )
+    if command == "start":
+        return commands.start(
+            Path(args.file),
+            command=args.job_command,
+            output=None if args.output is None else Path(args.output),
+            backend=args.backend,
+            wall_time=args.wall_time,
+            retry_alternatives=args.retry_alternatives,
+        )
+    if command == "status":
+        return commands.status(args.job, wait=args.wait)
+    if command == "logs":
+        return commands.logs(args.job, file=args.file, lines=args.lines)
+    if command == "cancel":
+        return commands.cancel(args.job)
     assert command == "report"
     return commands.report(Path(args.directory))
 
@@ -401,6 +449,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", "-o", help="the new directory for the runs (default: runs/<benchmark>-<n>)"
     )
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
+    p = command("start", "start a run or a verification as a job and return at once")
+    p.add_argument("job_command", metavar="COMMAND", help="run or verify")
+    p.add_argument("file", help="the case file, or the benchmark file for verify")
+    p.add_argument("--backend", help="as for the command started")
+    p.add_argument("--output", "-o", help="the new directory to write into, as for the command")
+    p.add_argument("--wall-time", help="as for the command started")
+    p.add_argument("--retry-alternatives", action="store_true", help="for run: as for `omsys run`")
+    p = command("status", "tell a job's state, step and outcome, or list every job")
+    p.add_argument("job", nargs="?", help="the job, as `omsys start` named it")
+    p.add_argument("--wait", help='wait up to this long for the job to end, e.g. "5 min"')
+    p = command("logs", "print the end of one of a job's logs")
+    p.add_argument("job", help="the job, as `omsys start` named it")
+    p.add_argument("--file", help="the log, as the result lists them (default: the latest)")
+    p.add_argument("--lines", type=int, default=50, help="how many lines (default: 50)")
+    p = command("cancel", "stop a job and the engines it started; its run directory stays")
+    p.add_argument("job", help="the job, as `omsys start` named it")
     sub.add_parser(
         "mcp",
         help="serve these commands as MCP tools over standard input and output",

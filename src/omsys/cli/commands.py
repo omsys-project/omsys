@@ -52,7 +52,7 @@ from omsys.pipeline.internal.verification import (
     verify_benchmark,
 )
 
-from . import components
+from . import components, jobs
 
 
 @dataclass
@@ -751,6 +751,135 @@ def compare(
             benchmark_file, directory, backends=chosen, **settings
         ),
     )
+
+
+# --- jobs ----------------------------------------------------------------------------------
+
+JOB_COMMANDS = ("run", "verify")
+"""The commands that can be started as a job: those that solve, and may take long."""
+
+
+def start(
+    file: Path,
+    *,
+    command: str = "run",
+    output: Path | None = None,
+    backend: str | None = None,
+    wall_time: str | float | None = None,
+    retry_alternatives: bool = False,
+) -> Outcome:
+    """Start a run or a verification as a job and return at once (ADR 0087).
+
+    What can be refused without reading the case is refused here, as the command would:
+    a missing file, an unknown backend, a wall time or a slot over the limits.
+    """
+    if command not in JOB_COMMANDS:
+        issue = _unknown("job.unknown_command", "job command", command, list(JOB_COMMANDS))
+        return Outcome(None, [issue])
+    if retry_alternatives and command != "run":
+        return Outcome(
+            None, [_invalid_job("`retry_alternatives` is for `run` only", "false", "true")]
+        )
+    missing = _unreadable(file, "case file" if command == "run" else "benchmark file")
+    if missing is not None:
+        return Outcome(None, [missing])
+    chosen = _backend(backend)
+    if isinstance(chosen, Issue):
+        return Outcome(None, [chosen])
+    outcome = Outcome()
+    requested = _wall_time(wall_time, outcome)
+    limits = _limits(outcome)
+    if limits is None or not outcome.ok:
+        return outcome
+    if output is not None and output.exists() and any(output.iterdir()):
+        return Outcome(
+            None,
+            [
+                Issue(
+                    "run.directory_not_empty",
+                    "",
+                    f"the directory {output} is not empty",
+                    fix="choose a new directory; a run never overwrites another",
+                )
+            ],
+        )
+    options: dict[str, Any] = {"backend": backend, "wall_time": requested}
+    if command == "run":
+        options["retry_alternatives"] = retry_alternatives
+    directory = default_run_directory(file) if output is None else output
+    try:
+        outcome.result = jobs.start(command, file, directory, options)
+    except jobs.JobError as err:
+        if output is None:
+            _drop_if_empty(directory)
+        return Outcome(None, [err.issue])
+    return outcome
+
+
+def status(job: str | None = None, *, wait: str | float | None = None) -> Outcome:
+    """Return a job's state, step and outcome, or list every job (ADR 0087).
+
+    ``wait`` waits up to that long for the job to end, such as ``"5 min"``. The
+    document is about the question: ``ok`` is true for a job whose run failed, and the
+    run's own document is the job's ``outcome``.
+    """
+    outcome = Outcome()
+    seconds = 0.0
+    if wait is not None and wait != 0:
+        given = _wall_time(wait, Outcome())
+        if job is None or given is None or given > jobs.MAX_WAIT:
+            return Outcome(
+                None,
+                [
+                    _invalid_job(
+                        "`wait` needs a job"
+                        if job is None
+                        else f"{wait!r} is not a time of at most {jobs.MAX_WAIT:g} s",
+                        'a time with a unit, e.g. "5 min", with a job',
+                        str(wait),
+                    )
+                ],
+            )
+        seconds = given
+    try:
+        outcome.result = (
+            {"jobs": jobs.listed()} if job is None else {"job": jobs.status(job, seconds)}
+        )
+    except jobs.JobError as err:
+        return Outcome(None, [err.issue])
+    return outcome
+
+
+def logs(job: str, *, file: str | None = None, lines: int = 50) -> Outcome:
+    """Return the end of one of a job's logs, by default the one written to last."""
+    if not 1 <= lines <= jobs.MAX_LINES:
+        return Outcome(
+            None,
+            [
+                _invalid_job(
+                    f"`lines` must be between 1 and {jobs.MAX_LINES}",
+                    f"1 to {jobs.MAX_LINES}",
+                    str(lines),
+                )
+            ],
+        )
+    try:
+        return Outcome(jobs.logs(job, file, lines))
+    except jobs.JobError as err:
+        return Outcome(None, [err.issue])
+
+
+def cancel(job: str) -> Outcome:
+    """Stop a job and the engines it started; its run directory stays."""
+    try:
+        described, issues = jobs.cancel(job)
+    except jobs.JobError as err:
+        return Outcome(None, [err.issue])
+    return Outcome({"job": described}, issues)
+
+
+def _invalid_job(message: str, expected: str, found: str) -> Issue:
+    return Issue("job.invalid_request", "", message, expected=expected, found=found)
 
 
 def _drop_if_empty(directory: Path) -> None:

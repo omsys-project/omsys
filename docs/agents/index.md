@@ -47,6 +47,8 @@ A refusal from a backend names the installed backends that can run the case. Use
 - `wall_time`: ask for less than the user's limit.
 - `retry_alternatives`: after a failed solve, try the solver settings the case leaves open, then, with `"auto"`, the other backends. Every attempt is recorded.
 
+A solve may outlast the time your client waits for a tool. `start` runs `run` or `verify` as a job and returns at once; `status` with a `wait` follows it, `logs` shows what the engine writes, and `cancel` stops it ([long runs](../reference/mcp.md#long-runs)). The finished job's `outcome` is the document `run` would have returned.
+
 Limits on processes, wall time and disk come from the user's [configuration](../reference/configuration.md), not from the agent. A run over them is refused with its own code.
 
 ## Read the answer

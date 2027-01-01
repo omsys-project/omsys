@@ -27,6 +27,10 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 | `query` | `run`, `kind`, `field`, `region`, `point`, `time` | [Queries a run's results](cli.md#querying-results): contents, statistics, a probe at a point, integrals, the convergence history and the checks after the solve |
 | `verify` | `benchmark`, `output`, `backend`, `wall_time` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |
 | `compare` | `benchmark`, `output`, `backends`, `wall_time` | Runs a [verification benchmark](verification.md#comparing-backends) on two backends or more and reports what each measured side by side, with the spread between them |
+| `start` | `file`, `command`, `output`, `backend`, `wall_time`, `retry_alternatives` | Starts `run` or `verify` as a [job](cli.md#jobs) and returns at once with its name and directory |
+| `status` | `job`, `wait` | Returns a job's state, step and, once it ended, its `outcome`, the document the command would have returned; `wait` returns as soon as the job ends. Without `job`, lists them all |
+| `logs` | `job`, `file`, `lines` | Returns the end of one of a job's logs |
+| `cancel` | `job` | Stops a job and its engines; the run directory stays |
 | `schema` | `name`: `case`, `run`, `output`, `benchmark` or `manifest` | Returns a published schema |
 | `catalog` | `name` | Lists the physics catalog, or returns one entry |
 | `backends` | | Lists the backends and the mesher, with their manifests |
@@ -53,6 +57,16 @@ The server's instructions, which a client receives when it connects, give an age
 5. `query` the run directory, starting with `checks`. Take numbers only from a run whose checks passed, and say which were not checked. Then ask for `stats`, `probe` or `integral` rather than estimating anything.
 
 The tests run this loop as a scripted session: an in-process one with fake backends on every change, and one over standard input and output with the real engines on NAFEMS LE1.
+
+## Long runs
+
+A client stops waiting for a tool after a time of its own, often a minute or a few. For a `run` or `verify` that may take longer:
+
+1. `start` it, with the same arguments, and keep the job's name.
+2. Call `status` with a `wait` shorter than the client's own limit, such as `"45 s"`, until the state is no longer `running`. `logs` shows what the engine is writing; `cancel` stops it.
+3. Read the job's `outcome` as the document of the command. `ok` at the top of a `status` document says only that the question was answered.
+
+A job outlives the server and the session that started it: another session finds it with `status` and no `job`.
 
 ## Paths and limits
 

@@ -17,7 +17,7 @@
   - `ranks`: the number of CPUs;
   - `wall_time`: 24 hours, so a runaway run stops;
   - `disk`: no limit, since its use cannot be predicted;
-  - `jobs`: 1, until asynchronous jobs exist (issue #51).
+  - `jobs`: 1, until asynchronous jobs exist (issue #51). Kept at 1 by [0087](0087-asynchronous-jobs.md).
 - **Enforcement:**
   - **Before the run:** ranks, an explicitly requested wall time, and job slots. A run over a limit is rejected before any step that writes files, with a `limits.*` code.
   - **During the run:** the wall time stops the engine run, through the runner's time limit ([0052](0052-isolated-runner.md)). The disk limit is checked after each step that writes, and the run stops when it is exceeded.

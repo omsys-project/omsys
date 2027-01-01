@@ -34,7 +34,11 @@
         "report",
         "verify",
         "compare",
-        "query"
+        "query",
+        "start",
+        "status",
+        "logs",
+        "cancel"
       ]
     },
     "ok": {
@@ -315,6 +319,98 @@
               },
               {
                 "$ref": "#/$defs/dry_run_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "start"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/job_status"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "status"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/status_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "logs"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/logs_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "cancel"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/cancel_result"
               }
             ]
           }
@@ -2209,6 +2305,324 @@
           }
         }
       ]
+    },
+    "job_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job",
+        "state",
+        "command",
+        "file",
+        "directory",
+        "started"
+      ],
+      "properties": {
+        "job": {
+          "description": "The job's name, as `start` gave it.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`running`; `finished`: the command ended, whatever its document says; `cancelled`; `lost`: the job's process ended without leaving a document.",
+          "enum": [
+            "running",
+            "finished",
+            "cancelled",
+            "lost"
+          ]
+        },
+        "command": {
+          "enum": [
+            "run",
+            "verify"
+          ]
+        },
+        "file": {
+          "description": "The case or benchmark file, absolute.",
+          "type": "string"
+        },
+        "directory": {
+          "description": "The directory the command writes into, absolute.",
+          "type": "string"
+        },
+        "started": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "job_status": {
+      "description": "A job: a run or a verification in a process of its own (ADR 0087).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job",
+        "state",
+        "command",
+        "file",
+        "directory",
+        "started",
+        "ended",
+        "seconds",
+        "step",
+        "outcome"
+      ],
+      "properties": {
+        "job": {
+          "description": "The job's name, as `start` gave it.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`running`; `finished`: the command ended, whatever its document says; `cancelled`; `lost`: the job's process ended without leaving a document.",
+          "enum": [
+            "running",
+            "finished",
+            "cancelled",
+            "lost"
+          ]
+        },
+        "command": {
+          "enum": [
+            "run",
+            "verify"
+          ]
+        },
+        "file": {
+          "description": "The case or benchmark file, absolute.",
+          "type": "string"
+        },
+        "directory": {
+          "description": "The directory the command writes into, absolute.",
+          "type": "string"
+        },
+        "started": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ended": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "seconds": {
+          "description": "Since the job started, until it ended; null for a job that was lost.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "step": {
+          "description": "The step a running job is at, such as `backend.run`; null before the first.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "The document the command would have returned; null until the job ended.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/job_outcome"
+            }
+          ]
+        }
+      }
+    },
+    "job_outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "output",
+        "omsys",
+        "command",
+        "ok",
+        "result",
+        "issues"
+      ],
+      "properties": {
+        "output": {
+          "const": "omsys-output/v1"
+        },
+        "omsys": {
+          "type": "string"
+        },
+        "command": {
+          "enum": [
+            "run",
+            "verify"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {},
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "run"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/run_result"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "verify"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/verify_result"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "status_result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "job"
+          ],
+          "properties": {
+            "job": {
+              "$ref": "#/$defs/job_status"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jobs"
+          ],
+          "properties": {
+            "jobs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/job_summary"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "cancel_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job"
+      ],
+      "properties": {
+        "job": {
+          "$ref": "#/$defs/job_status"
+        }
+      }
+    },
+    "logs_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job",
+        "state",
+        "file",
+        "lines",
+        "truncated",
+        "files"
+      ],
+      "properties": {
+        "job": {
+          "description": "The job's name, as `start` gave it.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`running`; `finished`: the command ended, whatever its document says; `cancelled`; `lost`: the job's process ended without leaving a document.",
+          "enum": [
+            "running",
+            "finished",
+            "cancelled",
+            "lost"
+          ]
+        },
+        "file": {
+          "description": "The log read: `job` for the job's own, otherwise its path in the job's directory.",
+          "type": "string"
+        },
+        "lines": {
+          "description": "The last lines of the log.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "truncated": {
+          "description": "Whether the log has lines before these.",
+          "type": "boolean"
+        },
+        "files": {
+          "description": "Every log of the job.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file",
+              "bytes"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
