@@ -11,13 +11,15 @@ The runs go into `runs/<benchmark name>-<n>` unless `--output` names a new direc
 
 ## Benchmarks
 
-Each benchmark has a page, generated from its file, with its problem, inputs, reference, levels, rules and source: see [benchmarks](benchmarks/index.md). CI runs every benchmark on every engine that can run it; an engine that cannot, such as MFEM for a transient case, must refuse it ([ADR 0071](../adr/0071-benchmarks-for-every-end-to-end-check.md)). Every check omsys makes of its computed numbers is one of these benchmarks.
+Each benchmark has a page, generated from its file, with its problem, inputs, reference, levels, rules and source: see [benchmarks](benchmarks/index.md). CI runs every benchmark on every engine that can run it, and a coupled one no engine solves alone on the two that do; an engine that cannot, such as MFEM for a transient case, must refuse it ([ADR 0071](../adr/0071-benchmarks-for-every-end-to-end-check.md)). Every check omsys makes of its computed numbers is one of these benchmarks.
 
 The [square benchmark](benchmarks/heat_transfer/manufactured_square.md) is also the acceptance case of milestone M1. [`tests/acceptance/test_first_solve.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_first_solve.py) runs it in CI as a person would, with `omsys check` and `omsys verify --json` as separate processes. It runs it again as an agent would, in a scripted MCP session with `omsys mcp` over stdio: `catalog`, `check`, `verify` and `report`.
 
 [NAFEMS LE1](benchmarks/linear_elasticity/nafems_le1.md) is the acceptance case of milestone M2. [`tests/acceptance/test_same_model_two_engines.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_same_model_two_engines.py) compares it on FEniCSx and MFEM with `omsys compare`, then asks MFEM to run the same case on 4 processes, which it must refuse, suggesting FEniCSx. It does both through the command line and through a scripted MCP session.
 
 The [lid-driven cavity](benchmarks/incompressible_flow/ghia_cavity.md) is the acceptance case of milestone M4. [`tests/acceptance/test_lid_driven_cavity.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_lid_driven_cavity.py) asks FEniCSx and MFEM to check it, which they must refuse, suggesting OpenFOAM, then verifies it on OpenFOAM against Ghia et al. It also dry-runs, runs and queries the case with `--backend auto`, which must choose OpenFOAM. It does all of this through the command line and through a scripted MCP session.
+
+[preCICE's flow over a heated plate](benchmarks/coupled/heated_plate.md) is the acceptance case of milestone M5. [`tests/acceptance/test_heated_plate.py`](https://github.com/omsys-project/omsys/blob/main/tests/acceptance/test_heated_plate.py) has OpenFOAM and FEniCSx each refuse to solve it alone, then starts its verification on both as a [job](cli.md#jobs), follows it while it runs, and compares the interface temperature with preCICE's. It does this through a scripted MCP session and through the command line.
 
 ## Benchmark files
 

@@ -10,6 +10,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A fluid and a solid that cool together, with the BDF2 scheme](coupled/cooling_layers_bdf2.md) | fluid_layer temperature nodal error ≤ 0.02 K at t = 1 s; solid_layer temperature nodal error ≤ 0.02 K at t = 1 s |
 | [Order in time of a fluid and a solid that cool together](coupled/cooling_layers_implicit_euler.md) | fluid_layer temperature L2 rate in time 1 ± 0.1; solid_layer temperature L2 rate in time 1 ± 0.1 |
 | [Convergence of a strong coupling with a heat flux that varies along the interface](coupled/curved_slabs.md) | a temperature L2 rate 2 ± 0.1; b temperature L2 rate 2 ± 0.1 |
+| [Flow over a heated plate: preCICE's conjugate heat transfer tutorial](coupled/heated_plate.md) | flow interface_temperature ≤ 0.05 K at t = 1 s; heated_plate interface_temperature ≤ 0.05 K at t = 1 s |
 | [Heat flux from a slab into a flow, coupled one way](coupled/one_way_heat_flux.md) | flow velocity nodal error ≤ 0.03 m/s at t = 5 s; flow temperature nodal error ≤ 0.05 K at t = 5 s; plate temperature nodal error ≤ 0.05 K at t = 5 s |
 | [A slab heated by another that does not feel it, one-way coupled](coupled/one_way_slabs.md) | a temperature nodal error ≤ 1e-08 K; b temperature nodal error ≤ 1e-08 K |
 | [Temperature from a flow into a slab, coupled one way](coupled/one_way_temperature.md) | flow velocity nodal error ≤ 0.03 m/s at t = 5 s; flow temperature nodal error ≤ 0.05 K at t = 5 s; plate temperature nodal error ≤ 0.05 K at t = 5 s |
