@@ -74,7 +74,7 @@ def test_record_of_a_transient_run(tmp_path: Path) -> None:
     assert record["analysis"] == "transient"
     assert record["character"]["plate"]["type"] == "parabolic"
     assert record["backend"]["name"] == "fenicsx"
-    assert record["backend"]["engine"].startswith("dolfinx 0.10.")
+    assert record["backend"]["engine"].startswith("dolfinx 0.11.")
     settings = record["backend"]["settings"]
     assert settings["linear_solver"]["method"] == "direct"
     assert settings["linear_solver"]["chosen_by"] == "character"  # ADR 0080

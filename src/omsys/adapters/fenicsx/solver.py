@@ -62,6 +62,10 @@ from omsys.model.expressions import (
 )
 from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
 
+RECURSION_LIMIT = 10_000
+"""UFL visits an expression by recursion, several calls for each level. Python's own limit
+of 1000 is too low for the tallest expression omsys accepts."""
+
 _UFL_FUNCTIONS: dict[str, Callable[[Any], Any]] = {
     "sin": ufl.sin,
     "cos": ufl.cos,
@@ -188,6 +192,10 @@ class Solver:
                 result = value.scale * result
             if value.offset != 0.0:
                 result = result + value.offset
+            if not isinstance(result, float) and not ufl.domain.extract_domains(result):
+                # Nothing of the mesh is left in it, such as in "300 + 0*x". dolfinx
+                # interpolates only what belongs to a mesh, and this is a number.
+                result = evaluate(value.tree) * value.scale + value.offset
         except (ArithmeticError, ValueError):  # UFL raises ValueError for 1/(0*x)
             raise CaseIssue(not_finite(pointer, "the expression")) from None
         if isinstance(result, float) and not math.isfinite(result):
@@ -719,6 +727,7 @@ def main(argv: list[str]) -> int:
 
     With ``--count``, set up each system, report its unknowns and solve nothing.
     """
+    sys.setrecursionlimit(RECURSION_LIMIT)
     directory = Path(argv[0])
     counting = "--count" in argv[1:]
     comm = MPI.COMM_WORLD

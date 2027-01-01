@@ -31,7 +31,7 @@ python-gmsh = "*"
 # python-gmsh is here only to read .msh files (dolfinx.io.gmsh); it runs in this
 # separate environment, never in the omsys process (ADR 0033).
 [feature.fenicsx.dependencies]
-fenics-dolfinx = "0.10.*"
+fenics-dolfinx = "0.11.*"
 mpich = "*"
 python-gmsh = "*"
 h5py = "*"  # names the field in the result file it writes

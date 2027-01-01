@@ -28,7 +28,7 @@ from omsys.pipeline.interfaces import manifest_schema
 def test_capabilities(tmp_path: Path) -> None:
     manifest = backend("fenicsx", tmp_path).capabilities()
     assert manifest.name == "fenicsx"
-    assert manifest.engine.startswith("dolfinx 0.10.")
+    assert manifest.engine.startswith("dolfinx 0.11.")
     assert manifest.physics["heat_transfer"].analyses == ["steady", "transient"]
     support = manifest.physics["linear_elasticity"]
     assert support.analyses == ["steady"]

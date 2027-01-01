@@ -1,4 +1,4 @@
-"""The FEniCSx backend: heat conduction and linear elasticity on dolfinx 0.10 (ADR 0057, ADR 0069).
+"""The FEniCSx backend: heat conduction and linear elasticity on dolfinx 0.11 (ADR 0057, ADR 0069).
 
 Runs only in the ``fenicsx`` environment, through the isolated runner. dolfinx is
 imported only in the solver process that ``run`` starts, and in ``capabilities``

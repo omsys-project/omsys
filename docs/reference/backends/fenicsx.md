@@ -1,6 +1,6 @@
 # FEniCSx backend
 
-The `fenicsx` backend solves [`heat_transfer`](../catalog/heat_transfer.md), steady and transient, and [`linear_elasticity`](../catalog/linear_elasticity.md), static, with the finite element method on dolfinx 0.10, on one or more MPI ranks ([ADR 0057](../../adr/0057-fenicsx-backend.md), [ADR 0069](../../adr/0069-fenicsx-linear-elasticity.md)).
+The `fenicsx` backend solves [`heat_transfer`](../catalog/heat_transfer.md), steady and transient, and [`linear_elasticity`](../catalog/linear_elasticity.md), static, with the finite element method on dolfinx 0.11, on one or more MPI ranks ([ADR 0057](../../adr/0057-fenicsx-backend.md), [ADR 0069](../../adr/0069-fenicsx-linear-elasticity.md)).
 
 ## Installing
 
@@ -10,7 +10,7 @@ It runs in its own environment, which the isolated runner starts for each step:
 pixi install -e fenicsx
 ```
 
-`OMSYS_FENICSX_PYTHON` names another Python with dolfinx 0.10 to use instead.
+`OMSYS_FENICSX_PYTHON` names another Python with dolfinx 0.11 to use instead.
 
 MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-forge's MPICH would otherwise pick UCX, which fails to start on some machines. Set the variable yourself to choose another layer.
 
