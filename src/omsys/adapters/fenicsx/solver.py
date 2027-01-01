@@ -188,6 +188,10 @@ class Solver:
                 result = value.scale * result
             if value.offset != 0.0:
                 result = result + value.offset
+            if not isinstance(result, float) and not ufl.domain.extract_domains(result):
+                # Nothing of the mesh is left in it, such as in "300 + 0*x". dolfinx
+                # interpolates only what belongs to a mesh, and this is a number.
+                result = evaluate(value.tree) * value.scale + value.offset
         except (ArithmeticError, ValueError):  # UFL raises ValueError for 1/(0*x)
             raise CaseIssue(not_finite(pointer, "the expression")) from None
         if isinstance(result, float) and not math.isfinite(result):

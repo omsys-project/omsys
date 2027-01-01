@@ -84,6 +84,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- The FEniCSx backend runs on dolfinx 0.11 instead of 0.10 (ADR 0088). A `OMSYS_FENICSX_PYTHON` of your own needs 0.11 too.
 - `omsys compare` without `--backend` runs every installed backend, OpenFOAM included. No benchmark suits both solids and flow, so that form now fails wherever OpenFOAM is registered: name the backends (ADR 0084).
 - Elastic cases left free to rotate are refused with `backend.not_well_posed` before they are solved, on every backend, with the free motion named; only a slide along an axis used to be detected (ADR 0082).
 - Fixed: a run stopped by the disk limit or an interrupt left its solver running and writing; it is now stopped with the run (ADR 0081).

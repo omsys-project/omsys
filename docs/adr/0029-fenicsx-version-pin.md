@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Refined by: [0057](0057-fenicsx-backend.md) (the FEniCSx backend on dolfinx 0.10)
+- Refined by: [0057](0057-fenicsx-backend.md) (the FEniCSx backend on dolfinx 0.10), [0088](0088-dolfinx-0-11.md) (the pin moves to 0.11)
 
 ## Context
 
