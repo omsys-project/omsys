@@ -174,6 +174,7 @@ def _rules(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rules.append(
             {
                 "rule": rule["rule"],
+                "block": rule["block"],
                 "subject": rule[PUBLISHED_RULES.get(rule["rule"], "field")],
                 "norm": rule.get("norm"),
                 "component": rule.get("component"),
@@ -244,6 +245,7 @@ def comparison_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
             f"{e['name']} {e['verification']['rules'][n]['status']}" for e in record["backends"]
         )
         details = [
+            "" if rule["block"] is None else f"on {rule['block']}",
             "" if rule["norm"] is None else f"{rule['norm']} norm",
             "" if rule["component"] is None else f"component {rule['component']}",
             "" if rule["time"] is None else f"at t = {number(rule['time'])} s",

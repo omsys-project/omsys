@@ -98,3 +98,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0089](0089-coupling-section.md) | The `coupling` section | Accepted |
 | [0090](0090-precice-configuration.md) | The generated preCICE configuration, and where preCICE comes from | Accepted |
 | [0091](0091-coupled-runs.md) | How a coupled case is run | Accepted |
+| [0092](0092-fenicsx-in-a-coupled-run.md) | FEniCSx in a coupled run | Accepted |

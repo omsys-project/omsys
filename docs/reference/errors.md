@@ -15,6 +15,7 @@ returns this list.
 | `backend.net_boundary_flow` | error | The velocities prescribed let more flow into the domain than out of it, or less, which no incompressible flow can. | Change the velocities so that as much flows in as out. |
 | `backend.non_finite_value` | error | A value the solver used or computed is not a finite number, so there is no result. | Check the expressions the case gives, such as a square root or a logarithm of a negative number, where they are evaluated. |
 | `backend.not_well_posed` | error | The problem as written has no unique solution, so it cannot be solved. | Add the condition the issue names. |
+| `backend.precice_missing` | error | A coupled case needs preCICE where the backend's engine runs, and it is not there. | Install it as the issue says. |
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
 | `backend.solver_failed` | error | The engine's solver stopped without converging. | Raise the solver's iteration limit or, where the backend has one, use the direct linear solver. |
@@ -83,6 +84,7 @@ returns this list.
 | `material.out_of_range` | error | A material property is outside the range its physics allows, such as a Poisson's ratio of 0.5 or more. | Correct the value; the allowed range is in `expected`. |
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
+| `mesh.boundary_of_other_domain` | error | In a coupled case, a boundary condition or the interface is on a boundary that is not one of the block's own region. | Name a boundary of the block's region; the interface must be one of both blocks'. |
 | `mesh.domain_without_physics` | error | A named part of the geometry has no physics. The engines would keep its cells in the mesh with nothing to solve there, and report values that mean nothing. | Solve on a region that covers the whole mesh, or remove that part, or its physical group, from the geometry file. |
 | `mesh.empty_selection` | error | A region's box or plane selects nothing in the geometry. | Check the coordinates against the geometry. |
 | `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction. | Swap or correct the coordinates. |

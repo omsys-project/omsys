@@ -18,6 +18,7 @@ from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
 from omsys.model.case_text import parse_case_text
 from omsys.model.validation import validate_case
 from omsys.pipeline.interfaces import Mesher, MeshOutcome, SICase
+from omsys.pipeline.internal.msh import read_gmsh
 from omsys.pipeline.internal.runner import Environment, RemoteMesher, SubprocessRunner
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -377,6 +378,54 @@ def test_a_named_domain_without_physics_is_refused(tmp_path: Path) -> None:
     assert groups_of(made) == {"part": [1]}
 
 
+COUPLED = ROOT / "benchmarks" / "coupled"
+
+
+def parts_of(change: Callable[[Any], None] | None = None) -> dict[str, SICase]:
+    from omsys.pipeline.internal.coupling import parts
+
+    return parts(case_from("strong_slabs.case.yaml", change, base=COUPLED))
+
+
+def test_each_block_of_a_coupled_case_has_a_mesh_of_its_own_domain(tmp_path: Path) -> None:
+    both = parts_of()
+    a, b = (mesh(both[name], tmp_path / name).mesh for name in ("a", "b"))
+    assert a is not None and b is not None
+    assert set(a.regions) == {"left", "cold", "middle"}
+    assert set(b.regions) == {"right", "middle", "hot"}
+    for part in (a, b):  # the numbers are of what is in the file, not of the whole geometry
+        found = read_gmsh(part.path)
+        cells = found.groups[2, part.regions["left" if part is a else "right"].tag].elements
+        assert part.cells == len(cells)
+        assert part.nodes == len({n for _, nodes in cells for n in nodes}) == len(found.nodes)
+
+
+@pytest.mark.parametrize(
+    ("change", "pointer"),
+    [
+        (
+            lambda d: d["physics"]["a"]["boundary_conditions"][0].update(boundary="hot"),
+            "/physics/a/boundary_conditions/0/boundary",
+        ),
+        (lambda d: d["coupling"]["contact"].update(interface="far"), "/coupling/contact/interface"),
+    ],
+    ids=["condition", "interface"],
+)
+def test_a_boundary_of_the_other_block_is_refused(
+    change: Callable[[Any], None], pointer: str, tmp_path: Path
+) -> None:
+    def changed(data: Any) -> None:
+        far = {"select": {"plane": {"point": [2, 0], "normal": [1, 0]}}}
+        data["regions"]["far"] = {"dim": "boundary", **far}
+        change(data)
+
+    outcome = mesh(parts_of(changed)["a"], tmp_path)
+    assert outcome.mesh is None
+    assert [(i.code, i.pointer) for i in outcome.issues] == [
+        ("mesh.boundary_of_other_domain", pointer)
+    ]
+
+
 @pytest.mark.parametrize(
     ("high", "size"), [("[5e-7, 5e-7]", "1e-7"), ("[1, 1e-6]", "0.01")], ids=["tiny", "thin"]
 )
@@ -454,6 +503,7 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
         "mesh.file_not_found",
         "mesh.no_domain",
         "mesh.empty_shape",  # checked during validation: tests/model/cases/rejected
+        "mesh.boundary_of_other_domain",
         "mesh.domain_without_physics",
         "mesh.empty_selection",
         "mesh.unknown_tag",

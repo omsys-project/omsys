@@ -449,7 +449,14 @@ def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> lis
             )
             for i, c in enumerate(block.get("boundary_conditions") or [])
             if c["type"] == "temperature"
-        ]
+        ] + interface()
+
+    def interface() -> list[Term]:
+        """Return what comes from the other solver of a coupled run, as the backend used it."""
+        part = b.si.coupling
+        if part is None or not part.takes:
+            return []
+        return [Term("interface", b.reaction(part.pointer, 1), part.pointer)]
 
     if time is None:
         return [*supplies(b.last.values, 0.0), *fixed()]

@@ -242,12 +242,12 @@ Returns:
         "check": "convergence",
         "physics": null,
         "status": "passed",
-        "reason": "3 solves converged; the largest true relative residual is 1.63e-12, of displacement",
+        "reason": "3 solves converged; the largest true relative residual is 1.65e-12, of displacement",
         "bound": 1e-06,
         "solves": 3,
         "worst": {
           "iteration": 1,
-          "residual": 1.6298398755261795e-12,
+          "residual": 1.6470437621204846e-12,
           "time": null,
           "system": "displacement",
           "measure": "linear"
@@ -257,7 +257,7 @@ Returns:
         "check": "balance",
         "physics": "membrane",
         "status": "passed",
-        "reason": "the force balance closes: the imbalance is 3.75e-06 N/m, 3.66e-14 of its terms; up to 1.03e+04 passes",
+        "reason": "the force balance closes: the imbalance is 3.64e-06 N/m, 3.55e-14 of its terms; up to 1.03e+04 passes",
         "quantity": "force",
         "unit": "N/m",
         "tolerance": 0.0001,
@@ -267,7 +267,7 @@ Returns:
             "term": "support",
             "condition": "/physics/membrane/boundary_conditions/0",
             "values": [
-              -27500000.000003412,
+              -27500000.000003282,
               0.0
             ],
             "quadrature": 0.0
@@ -277,7 +277,7 @@ Returns:
             "condition": "/physics/membrane/boundary_conditions/1",
             "values": [
               0.0,
-              -32500000.000001844
+              -32500000.00000185
             ],
             "quadrature": 0.0
           },
@@ -292,14 +292,14 @@ Returns:
           }
         ],
         "imbalance": [
-          -3.293156623840332e-06,
-          -1.7955899238586426e-06
+          -3.162771463394165e-06,
+          -1.8030405044555664e-06
         ],
-        "scale": 102573465.91482137,
-        "relative": 3.6567641499980765e-14,
-        "roundoff": 0.24460302833069078,
-        "residual": 3.986637692478196,
-        "allowed": 10261.577832202946
+        "scale": 102573465.91482124,
+        "relative": 3.549275710896292e-14,
+        "roundoff": 0.24460302833069084,
+        "residual": 4.028718920078445,
+        "allowed": 10261.619913430533
       }
     ]
   },
@@ -361,11 +361,11 @@ Returns:
     "values": [
       {
         "component": "xx",
-        "value": 41921.014426449896
+        "value": 41921.01442663375
       },
       {
         "component": "xy",
-        "value": -266217.74556841585
+        "value": -266217.7455682735
       },
       {
         "component": "xz",
@@ -373,11 +373,11 @@ Returns:
       },
       {
         "component": "yx",
-        "value": -266217.74556841585
+        "value": -266217.7455682722
       },
       {
         "component": "yy",
-        "value": 92241011.64711125
+        "value": 92241011.6471112
       },
       {
         "component": "yz",
@@ -443,6 +443,7 @@ Returns:
     "rules": [
       {
         "rule": "point_value",
+        "block": null,
         "value": "stress_yy_at_d",
         "field": "stress",
         "component": 4,

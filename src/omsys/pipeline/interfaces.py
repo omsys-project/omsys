@@ -636,6 +636,12 @@ register(
         "Run each physics block as a case of its own, or choose a backend that can.",
     ),
     ErrorCode(
+        "backend.precice_missing",
+        "error",
+        "A coupled case needs preCICE where the backend's engine runs, and it is not there.",
+        "Install it as the issue says.",
+    ),
+    ErrorCode(
         "backend.cannot_run",
         "error",
         "The backend cannot run the case, for the reasons the other issues give; "

@@ -24,6 +24,8 @@ NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark
 ONE_PROCESS = "backend.unsupported_resources"  # MFEM runs on one process (ADR 0070)
 STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 NO_FLOW = NO_SOLIDS = "backend.unsupported_physics"  # one solves solids, the other flow
+NO_COUPLING = "backend.unsupported_coupling"
+COUPLED = [name for name in NAMES if name.startswith("coupled/")]
 FLOWS = [name for name in NAMES if name.startswith("incompressible_flow/")]
 REFUSED = {
     # engine: benchmarks it refuses, with the code its manifest refuses them with.
@@ -32,6 +34,7 @@ REFUSED = {
     "openfoam": {name: NO_SOLIDS for name in NAMES if name not in FLOWS},
     "mfem": {
         **{name: NO_FLOW for name in FLOWS},
+        **{name: NO_COUPLING for name in COUPLED},
         "heat_transfer/linear_two_ranks": ONE_PROCESS,
         "heat_transfer/manufactured_two_ranks": ONE_PROCESS,
         "heat_transfer/moving_boundary": STEADY_ONLY,
@@ -53,6 +56,8 @@ def test_the_refusals_name_shipped_benchmarks_and_engines() -> None:
 @pytest.mark.parametrize("engine", sorted(ENGINES))
 def test_benchmark(engine: str, name: str, tmp_path: Path) -> None:
     require(engine, "gmsh")
+    if name in COUPLED and name not in REFUSED.get(engine, {}):
+        require("precice")
     factory, environment = ENGINES[engine]
     done = verify_benchmark(
         BENCHMARKS / f"{name}.yaml",

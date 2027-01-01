@@ -239,6 +239,7 @@ def test_a_rate_no_backend_measured_says_so() -> None:
     ]
     rule: dict[str, Any] = {
         "rule": "temporal_rate",
+        "block": "plate",
         "subject": "temperature",
         "norm": "l2",
         "component": None,
@@ -251,5 +252,6 @@ def test_a_rate_no_backend_measured_says_so() -> None:
     record = {"title": "t", "benchmark": "b.yaml", "backends": backends, "rules": [rule]}
     markdown, _ = render_comparison(record)
     assert "Each backend's rates. a failed, b failed. Expected rate: 2." in markdown
+    assert "temperature (on plate, l2 norm)" in markdown
     assert "No backend measured it." in markdown
     assert "| `a` | - | failed | `a` | refused |" in markdown

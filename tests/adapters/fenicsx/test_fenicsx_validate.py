@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from omsys.adapters.fenicsx.backend import FenicsxBackend, build_problem
 from omsys.model.case_text import parse_case_text
 from omsys.model.validation import validate_case
@@ -44,6 +46,32 @@ def test_a_well_posed_case_has_no_issues() -> None:
 def test_steady_run_with_heat_flux_only_is_rejected() -> None:
     assert codes(case(FLUX)) == [("backend.not_well_posed", "/physics/body/boundary_conditions")]
     assert codes(case(FLUX, "solver: {time: {end: 1 s, step: 1 s}}")) == []
+
+
+def coupled_part(scheme: str) -> SICase:
+    from omsys.pipeline.internal.coupling import parts
+
+    path = Path(__file__).parents[3] / "benchmarks" / "coupled" / "strong_slabs.case.yaml"
+    data = parse_case_text(path.read_text("utf-8"))
+    data["solver"]["time"]["scheme"] = scheme
+    result = validate_case(data, directory=path.parent)
+    assert result.ok, result.issues
+    return parts(SICase.from_validation(result))["a"]
+
+
+@pytest.mark.parametrize("scheme", ["implicit_euler", "bdf2", "crank_nicolson"])
+def test_a_coupled_block_needs_precice_and_a_scheme_it_can_couple(
+    scheme: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refused = [("backend.unsupported_coupling", "/solver/time/scheme")]
+    expected = refused if scheme == "crank_nicolson" else []
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: name)
+    assert codes(coupled_part(scheme)) == expected
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    assert codes(coupled_part(scheme)) == [
+        *expected,
+        ("backend.precice_missing", "/coupling/contact"),
+    ]
 
 
 def test_unknown_backend_option_is_rejected() -> None:

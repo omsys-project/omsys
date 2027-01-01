@@ -1196,6 +1196,7 @@
                 "additionalProperties": false,
                 "required": [
                   "rule",
+                  "block",
                   "field",
                   "norm",
                   "expected",
@@ -1209,6 +1210,13 @@
                     "enum": [
                       "convergence_rate",
                       "temporal_rate"
+                    ]
+                  },
+                  "block": {
+                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "field": {
@@ -1255,6 +1263,7 @@
                 "additionalProperties": false,
                 "required": [
                   "rule",
+                  "block",
                   "field",
                   "norm",
                   "tolerance",
@@ -1265,6 +1274,13 @@
                 "properties": {
                   "rule": {
                     "const": "max_error"
+                  },
+                  "block": {
+                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "field": {
                     "type": "string"
@@ -1308,6 +1324,7 @@
                 "additionalProperties": false,
                 "required": [
                   "rule",
+                  "block",
                   "value",
                   "field",
                   "component",
@@ -1322,6 +1339,13 @@
                 "properties": {
                   "rule": {
                     "const": "point_value"
+                  },
+                  "block": {
+                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "value": {
                     "description": "The name of the published value.",
@@ -1392,6 +1416,7 @@
                 "additionalProperties": false,
                 "required": [
                   "rule",
+                  "block",
                   "profile",
                   "field",
                   "component",
@@ -1407,6 +1432,13 @@
                 "properties": {
                   "rule": {
                     "const": "profile"
+                  },
+                  "block": {
+                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "profile": {
                     "description": "The name of the published profile.",
@@ -1579,6 +1611,7 @@
             "additionalProperties": false,
             "required": [
               "rule",
+              "block",
               "subject",
               "norm",
               "component",
@@ -1596,6 +1629,13 @@
                   "max_error",
                   "point_value",
                   "profile"
+                ]
+              },
+              "block": {
+                "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
                 ]
               },
               "subject": {

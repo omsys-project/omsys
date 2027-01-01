@@ -387,12 +387,12 @@ Returns:
         "check": "convergence",
         "physics": null,
         "status": "passed",
-        "reason": "1 solves converged; the largest true relative residual is 3.91e-15, of temperature",
+        "reason": "1 solves converged; the largest true relative residual is 3.88e-15, of temperature",
         "bound": 1e-06,
         "solves": 1,
         "worst": {
           "iteration": 1,
-          "residual": 3.9131314468171445e-15,
+          "residual": 3.881300918312173e-15,
           "time": null,
           "system": "temperature",
           "measure": "linear"
@@ -402,7 +402,7 @@ Returns:
         "check": "balance",
         "physics": "plate",
         "status": "passed",
-        "reason": "the energy balance closes: the imbalance is 1.47e-09 W/m, 1.83e-13 of its terms; up to 0.8 passes",
+        "reason": "the energy balance closes: the imbalance is 1.44e-09 W/m, 1.8e-13 of its terms; up to 0.8 passes",
         "quantity": "energy",
         "unit": "W/m",
         "tolerance": 0.0001,
@@ -428,19 +428,19 @@ Returns:
             "term": "fixed",
             "condition": "/physics/plate/boundary_conditions/0",
             "values": [
-              -3958.6776859489714
+              -3958.677685948999
             ],
             "quadrature": 0.0
           }
         ],
         "imbalance": [
-          1.465735977035365e-09
+          1.4379963886312908e-09
         ],
-        "scale": 7999.99999999853,
-        "relative": 1.832169971294543e-13,
+        "scale": 7999.999999998558,
+        "relative": 1.7974954857894373e-13,
         "roundoff": 7.317385697667717e-06,
         "residual": 0.0,
-        "allowed": 0.8000073173855508
+        "allowed": 0.8000073173855536
       }
     ]
   },

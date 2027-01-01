@@ -388,6 +388,28 @@ def test_invalid_benchmarks_are_reported(
     assert words in issues[0].message
 
 
+@pytest.mark.parametrize(
+    ("case", "block", "words"),
+    [
+        ("coupled_plates.yaml", {}, "must name the physics block"),
+        ("coupled_plates.yaml", {"block": "middle"}, "must name the physics block"),
+        ("unit_square.yaml", {"block": "plate"}, "is not coupled"),
+    ],
+)
+def test_a_rule_names_a_block_of_a_coupled_case_only(
+    tmp_path: Path, case: str, block: dict[str, str], words: str
+) -> None:
+    valid = Path(__file__).parents[1] / "model" / "cases" / "valid" / case
+    rule = {**RULE, **block, "field": "temperature"}
+    loaded, issues = load_benchmark(benchmark(tmp_path, case=str(valid), rules=[rule]))
+    assert loaded is None
+    assert [(i.code, i.pointer) for i in issues] == [("verify.invalid_benchmark", "/rules/0/block")]
+    assert words in issues[0].message
+    rule = {**RULE, "block": "plate", "field": "temperature"}
+    if case.startswith("coupled"):
+        assert load_benchmark(benchmark(tmp_path, case=str(valid), rules=[rule]))[1] == []
+
+
 def test_an_unreadable_benchmark_file(tmp_path: Path) -> None:
     (tmp_path / "bad.yaml").write_text("benchmark: [", encoding="utf-8")
     loaded, issues = load_benchmark(tmp_path / "bad.yaml")

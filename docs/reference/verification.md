@@ -85,6 +85,8 @@ rate = log(e1 / e2) / log(h1 / h2)
 
 `profile` names a published `profile`, and takes an optional `time` too. It interpolates the result in the cell that holds each point, as `omsys query RUN probe` does, and refuses a point outside the mesh. Its tolerance is not relative, since a profile may cross 0; its reason cites where it comes from, as for `point_value`.
 
+Every rule on a [coupled case](coupling.md) names the physics block it measures, as in `block: plate`. The cells of a level are those of both meshes. A rule on any other case has no `block`. The results of `omsys verify` and `omsys compare` name it too.
+
 To check that several rank counts give the right answer, refine over `/resources/ranks` and give a `max_error` rule: every rank count must meet it.
 
 The L2 norm is the integral of the squared difference over the domain, on the result as written: values at the nodes of linear triangles or tetrahedra, interpolated linearly in each cell, over all components of the field. Other results are refused with `verify.unsupported_result`, as is a file without a step at the `time` asked for.
