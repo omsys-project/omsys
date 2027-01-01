@@ -6,11 +6,16 @@ and are undone in the results: OpenFOAM's clock starts at 0, its pressure is div
 density and counted from the mean prescribed, and its temperature is counted from the mean
 at the start. The last two keep a field that does not vary exactly at 0. OpenFOAM measures
 a residual against how much the field varies, so round-off in a constant would never pass.
+
+In a coupled run, preCICE's OpenFOAM adapter exchanges the fields on the interface from
+inside the solver (ADR 0094). It gives the other solver OpenFOAM's temperature as it is, so
+that is then not shifted.
 """
 
 from __future__ import annotations
 
 import math
+import shutil
 import time
 from functools import partial
 from pathlib import Path
@@ -20,6 +25,7 @@ import numpy as np
 from omsys.adapters.native.outputs import CaseIssue
 from omsys.adapters.native.problem import not_finite
 from omsys.adapters.native.vtkhdf import write_field
+from omsys.adapters.openfoam.container import PRECICE_LIBRARY
 from omsys.adapters.openfoam.foam import (
     EMPTY,
     PRESSURE_CONDITION,
@@ -110,6 +116,8 @@ class ThermalSolver(PlaneSolver):
         self.temperature_level = float(self.areas @ given) / float(self.areas.sum())
         if float(np.ptp(given)) == 0:
             self.temperature_level = float(given[0])
+        if problem.coupling is not None:
+            self.temperature_level = 0.0
         self.start_temperature = given - self.temperature_level
         self.velocities: dict[int, np.ndarray] = {}
         self.pressures: dict[int, np.ndarray] = {}
@@ -138,6 +146,10 @@ class ThermalSolver(PlaneSolver):
             )
             for condition in problem.heat
         }
+        part = problem.coupling
+        if part is not None and problem.interface_tag is not None and "heat_flux" in part.takes:
+            nothing = np.zeros((len(self.mesh.owners[problem.interface_tag]), 1))
+            self.heat[problem.interface_tag] = ("heat_flux", nothing)  # until the first is read
         self.check_varies()
 
     def initial_velocity(self, points: np.ndarray) -> np.ndarray:
@@ -252,7 +264,7 @@ class ThermalSolver(PlaneSolver):
             f"stopAt endTime;\nendTime {self.steps * self.step:.17g};\n"
             f"deltaT {self.step:.17g};\nadjustTimeStep no;\nwriteControl timeStep;\n"
             "writeInterval 1;\nwriteFormat ascii;\nwritePrecision 16;\n"
-            "timePrecision 12;\nrunTimeModifiable false;",
+            f"timePrecision 12;\nrunTimeModifiable false;{self.write_coupling(case)}",
         )
         scheme = {"implicit_euler": "Euler", "bdf2": "backward"}[problem.time.scheme]
         write(case / "system" / "fvSchemes", "dictionary", _SCHEMES.replace("SCHEME", scheme))
@@ -266,6 +278,34 @@ class ThermalSolver(PlaneSolver):
         ):
             settings = settings.replace(name, number)
         write(case / "system" / "fvSolution", "dictionary", settings)
+
+    def write_coupling(self, case: Path) -> str:
+        """Write what preCICE's adapter reads; return what loads it, for ``controlDict``."""
+        problem, part = self.problem, self.problem.coupling
+        if part is None or problem.interface_tag is None:
+            return ""
+        material = (
+            ("rho", "1 -3 0 0 0 0 0", problem.density),
+            ("Cp", "0 2 -2 -1 0 0 0", problem.specific_heat),
+            (
+                "Pr",
+                "0 0 0 0 0 0 0",
+                problem.dynamic_viscosity * problem.specific_heat / problem.conductivity,
+            ),
+        )
+        properties = " ".join(f"{n} {n} [{d}] {v:.17g};" for n, d, v in material)
+        write(
+            case / "system" / "preciceDict",
+            "dictionary",
+            f'preciceConfig "{part.configuration}";\nparticipant {part.participant};\n'
+            "modules (CHT);\ninterfaces\n{\ninterface\n{\n"
+            f"mesh {part.mesh};\npatches ({patch(problem.interface_tag)});\n"
+            f"locations faceCenters;\nreadData ({' '.join(part.takes.values())});\n"
+            f"writeData ({' '.join(part.gives.values())});\n}}\n}}\n"
+            f"CHT {{ solverType incompressible; {properties} }}",
+        )
+        load = f'type preciceAdapterFunctionObject; libs ("{PRECICE_LIBRARY}"); errors strict;'
+        return f"\nfunctions {{ precice {{ {load} }} }}"
 
     def relaxation(self) -> tuple[float, float]:
         """Return how much of a new velocity and of a new pressure an iteration takes.
@@ -297,7 +337,10 @@ class ThermalSolver(PlaneSolver):
         write_mesh(case, self.mesh)
         self.write_case(case)
         self.timings["write_case"] = time.monotonic() - start
-        self.check(*self.run(case, APPLICATION, wall_time))
+        done = self.run(case, APPLICATION, wall_time, self.problem.coupling)
+        for log in case.glob("precice-*.log"):  # where omsys looks for them
+            shutil.copy(log, self.directory)
+        self.check(*done)
         start = time.monotonic()
         self.write(case)
         self.timings["write_results"] = time.monotonic() - start

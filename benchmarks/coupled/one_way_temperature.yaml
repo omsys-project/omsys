@@ -1,0 +1,54 @@
+benchmark: omsys-benchmark/v1
+title: Temperature from a flow into a slab, coupled one way
+problem: |
+  A fluid flows over a plate, in two dimensions: the lower half of a channel, $0 < x < 2$ m and
+  $0 < y < 1$ m, above a slab, $0 < x < 2$ m and $-0.5 < y < 0$ m. The fluid has density
+  $\rho = 2$ kg/m³, viscosity $\mu = 0.5$ Pa·s, conductivity $k = 1.5$ W/(m K) and specific heat
+  $c_p = 0.5$ J/(kg K), the slab a conductivity of 4 W/(m K) and $\rho c = 2$ J/(m³ K). OpenFOAM
+  solves the fluid and FEniCSx the slab, each on a mesh of its own.
+
+  The steady solution is that of developed flow which takes up 8 W/m² through its wall:
+
+  $$u_x = 3\,(2y - y^2), \qquad T = 300 + 4x + \begin{cases} 8\left(\frac{y^3}{3} - \frac{y^4}{12}\right) - \frac{16}{3}\,y & y \ge 0 \\ -2y & y \le 0 \end{cases}$$
+
+  It satisfies $\rho c_p u_x\, \partial T/\partial x = k\, \partial^2 T/\partial y^2$ in the fluid
+  and $\nabla^2 T = 0$ in the slab. At $y = 0$ the temperature is continuous, and so is the heat
+  flux: $-k\, \partial T/\partial y = \frac{16}{3} \cdot 1.5 = 8$ W/m² in the fluid and
+  $2 \cdot 4 = 8$ W/m² in the slab.
+
+  Both blocks start at 300 K, and by the end, 5 s, they have reached the steady state.
+
+  The coupling goes one way: the fluid, whose wall supplies 8 W/m² here, gives the slab the
+  temperature of the wall and takes nothing back.
+source: >-
+  Exact solution by integration of the equations above. Developed flow between plates:
+  F. P. Incropera, D. P. DeWitt, T. L. Bergman and A. S. Lavine, "Fundamentals of heat and mass
+  transfer", 6th ed., Wiley, 2007, chapter 8.
+case: one_way_temperature.case.yaml
+exact:
+  velocity: ["3*(2*y - y^2)", "0", "0"]
+  temperature: "300 + 4*x + (y + abs(y))^3/3 - (y + abs(y))^4/24 - 8/3*(y + abs(y)) - (y - abs(y))"
+rules:
+  - rule: max_error
+    block: flow
+    field: velocity
+    norm: nodal
+    tolerance: 0.03
+    time: 5
+    reason: 1 % of the largest velocity
+  - rule: max_error
+    block: flow
+    field: temperature
+    norm: nodal
+    tolerance: 0.05
+    time: 5
+    reason: >-
+      omsys's own bound, as in the strongly coupled benchmark of this flow
+  - rule: max_error
+    block: plate
+    field: temperature
+    norm: nodal
+    tolerance: 0.05
+    time: 5
+    reason: >-
+      omsys's own bound, as in the strongly coupled benchmark of this flow

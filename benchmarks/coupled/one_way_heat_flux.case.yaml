@@ -1,0 +1,50 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: channel_on_slab.geo}
+mesh: {generator: gmsh, size: 0.05 m}
+materials:
+  fluid:
+    density: 2 kg/m^3
+    dynamic_viscosity: 0.5 Pa*s
+    conductivity: 1.5 W/(m*K)
+    specific_heat: 0.5 J/(kg*K)
+  solid: {conductivity: 4 W/(m*K), density: 2 kg/m^3, specific_heat: 1 J/(kg*K)}
+physics:
+  flow:
+    type: thermal_flow
+    region: channel
+    material: fluid
+    initial_velocity:
+      x: {expression: "3*(2*y - y^2)", unit: m/s}
+    initial_temperature: 300 K
+    boundary_conditions:
+      - boundary: inlet
+        type: velocity
+        value:
+          x: {expression: "3*(2*y - y^2)", unit: m/s}
+      - boundary: inlet
+        type: temperature
+        value: {expression: "300 + 8*(y^3/3 - y^4/12) - 16/3*y", unit: K}
+      - {boundary: outlet, type: pressure, value: 0 Pa}
+      - {boundary: outlet, type: heat_flux, value: 6 W/m^2}
+      - {boundary: middle, type: slip}
+      - {boundary: wall, type: velocity, value: {x: 0 m/s}}
+  plate:
+    type: heat_transfer
+    region: slab
+    material: solid
+    initial_temperature: 300 K
+    boundary_conditions:
+      - {boundary: slab_left, type: temperature, value: {expression: "300 - 2*y", unit: K}}
+      - {boundary: wall, type: temperature, value: {expression: "300 + 4*x", unit: K}}
+      - {boundary: slab_right, type: heat_flux, value: 16 W/m^2}
+      - {boundary: slab_bottom, type: temperature, value: {expression: "301 + 4*x", unit: K}}
+coupling:
+  heated_wall:
+    between: [flow, plate]
+    interface: wall
+    exchange:
+      - {field: heat_flux, from: plate}
+    strength: one_way
+solver:
+  time: {end: 5 s, step: 0.5 s}

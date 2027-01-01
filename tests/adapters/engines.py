@@ -57,11 +57,14 @@ VTK = Environment("vtk", python=(str(ROOT / ".pixi" / "envs" / "vtk" / "bin" / "
 """VTK alone, to open result files with the reader ParaView uses (ADR 0058)."""
 PRECICE = Environment("precice", python=ENGINES["fenicsx"][1].python)
 """preCICE, which `pixi run precice` builds into the FEniCSx environment (ADR 0090)."""
+OPENFOAM = ENGINES["openfoam"][1]
 MODULES = {
     "fenicsx": "dolfinx",
     "precice": "precice",
     "mfem": "mfem",
     "openfoam": "gmsh, h5py",
+    "openfoam_precice": "omsys.adapters.openfoam.container as c; assert not c.precice_missing(''), "
+    "'build it: pixi run openfoam-precice'",  # the libraries its container loads (ADR 0094)
     "gmsh": "gmsh",
     "vtk": "vtkmodules",
 }
@@ -92,9 +95,8 @@ def require(*names: str) -> None:
         pytest.skip(f"OMSYS_TESTS_WITHOUT: {', '.join(sorted(without & set(names)))}")
     for name in names:
         if name not in _CHECKED:
-            environment = {"gmsh": GMSH, "vtk": VTK, "precice": PRECICE}.get(name) or ENGINES[name][
-                1
-            ]
+            others = {"gmsh": GMSH, "vtk": VTK, "precice": PRECICE, "openfoam_precice": OPENFOAM}
+            environment = others.get(name) or ENGINES[name][1]
             _CHECKED[name] = _import_error(environment, MODULES[name])
             if name == "openfoam" and _CHECKED[name] is None:  # its engine is in an image
                 missing_container = unavailable()

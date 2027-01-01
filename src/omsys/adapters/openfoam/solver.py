@@ -45,9 +45,10 @@ from omsys.adapters.openfoam.problem import (
     ThermalFlowProblem,
     VelocityBoundary,
 )
+from omsys.adapters.openfoam.relay import PortUnavailable
 from omsys.model.errors import Issue
 from omsys.model.expressions import evaluate
-from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage
+from omsys.pipeline.interfaces import ConvergenceRecord, CouplingPart, EngineMessage
 
 FOLDER = "openfoam"
 """The OpenFOAM case, in the native case; the container sees nothing else."""
@@ -104,7 +105,13 @@ class PlaneSolver:
         """Run OpenFOAM and write the result files."""
         raise NotImplementedError
 
-    def run(self, case: Path, application: str, wall_time: float | None) -> tuple[int, str]:
+    def run(
+        self,
+        case: Path,
+        application: str,
+        wall_time: float | None,
+        part: CouplingPart | None = None,
+    ) -> tuple[int, str]:
         """Run OpenFOAM on ``case``; return its exit status and its log."""
         self.messages.append(
             EngineMessage(
@@ -113,7 +120,14 @@ class PlaneSolver:
             )
         )
         start = time.monotonic()
-        status = run_openfoam(case, application, wall_time)
+        try:
+            status = run_openfoam(case, application, wall_time, part)
+        except PortUnavailable as err:
+            assert part is not None
+            message = f"the solvers could not be connected: {err}"
+            raise CaseIssue(
+                Issue("openfoam.port_unavailable", part.pointer, message, fix="run it again")
+            ) from err
         self.timings["solve"] = time.monotonic() - start
         mesh_log, log = (
             path.read_text("utf-8", errors="replace") if path.is_file() else ""

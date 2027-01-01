@@ -1,0 +1,40 @@
+benchmark: omsys-benchmark/v1
+title: A fluid and a solid that cool together, with the BDF2 scheme
+problem: |
+  A layer of fluid at rest, $0.5 < y < 1$ m, lies on a solid one, $0 < y < 0.5$ m. Both are 1 m
+  long, conduct 1.2 W/(m K) and have $\rho c = 6$ J/(m³ K): the fluid 2 kg/m³ and 3 J/(kg K), the
+  solid 3 kg/m³ and 2 J/(kg K). The lower side is held at 300 K and the others are insulated.
+  OpenFOAM solves the fluid and FEniCSx the solid, strongly coupled at $y = 0.5$ m.
+
+  The two cool as one body would,
+
+  $$T = 300 + 10 \sin\frac{\pi y}{2}\, e^{-\lambda t}, \qquad \lambda = \frac{1.2}{6} \left(\frac{\pi}{2}\right)^2 = 0.05\, \pi^2 \text{ s}^{-1},$$
+
+  so the temperature and the heat flux at the interface both change in time.
+
+  BDF2 needs the temperature of the last two time steps. A strong coupling repeats each step,
+  and a solver that loses an earlier step when it does is no longer of order 2. Of the decay
+  alone, in ten steps of 0.1 s, implicit Euler leaves an error of 0.072 K at $t = 1$ s and BDF2,
+  started with one step of implicit Euler, 0.009 K. The bound is 0.02 K, which BDF2 meets on
+  this mesh and a scheme of order 1 cannot.
+source: 'Time integration schemes: E. Hairer and G. Wanner, "Solving ordinary differential
+  equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapters
+  IV.3 and V.1. Exact solution by separation of variables.'
+case: cooling_layers_bdf2.case.yaml
+exact:
+  temperature: "300 + 10*sin(pi*y/2)*exp(-0.05*pi^2*t)"
+rules:
+  - rule: max_error
+    block: fluid_layer
+    field: temperature
+    norm: nodal
+    tolerance: 0.02
+    time: 1
+    reason: under a third of the error a scheme of order 1 leaves at this step
+  - rule: max_error
+    block: solid_layer
+    field: temperature
+    norm: nodal
+    tolerance: 0.02
+    time: 1
+    reason: under a third of the error a scheme of order 1 leaves at this step

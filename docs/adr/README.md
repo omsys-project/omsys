@@ -100,3 +100,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0091](0091-coupled-runs.md) | How a coupled case is run | Accepted |
 | [0092](0092-fenicsx-in-a-coupled-run.md) | FEniCSx in a coupled run | Accepted |
 | [0093](0093-thermal-flow.md) | Flow that carries heat | Accepted |
+| [0094](0094-openfoam-in-a-coupled-run.md) | OpenFOAM in a coupled run | Accepted |

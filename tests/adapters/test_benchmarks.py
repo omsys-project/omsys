@@ -15,7 +15,7 @@ from engines import ENGINES, GMSH, ROOT, require
 
 from omsys.adapters.gmsh import GMSH_MESHER
 from omsys.pipeline.internal.benchmark_pages import benchmark_files
-from omsys.pipeline.internal.run import Component
+from omsys.pipeline.internal.run import Component, PerBlock
 from omsys.pipeline.internal.verification import verify_benchmark
 
 BENCHMARKS = ROOT / "benchmarks"
@@ -26,11 +26,19 @@ STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 NO_FLOW = NO_SOLIDS = "backend.unsupported_physics"  # one solves solids, the other flow
 NO_COUPLING = "backend.unsupported_coupling"
 COUPLED = [name for name in NAMES if name.startswith("coupled/")]
+MIXED = {
+    # coupled benchmarks no engine solves alone, with the backend of each physics block
+    "coupled/channel_on_slab": {"flow": "openfoam", "plate": "fenicsx"},
+    "coupled/cooling_layers_bdf2": {"fluid_layer": "openfoam", "solid_layer": "fenicsx"},
+    "coupled/cooling_layers_implicit_euler": {"fluid_layer": "openfoam", "solid_layer": "fenicsx"},
+    "coupled/one_way_heat_flux": {"flow": "openfoam", "plate": "fenicsx"},
+    "coupled/one_way_temperature": {"flow": "openfoam", "plate": "fenicsx"},
+}
 FLOWS = [name for name in NAMES if name.startswith(("incompressible_flow/", "thermal_flow/"))]
 REFUSED = {
     # engine: benchmarks it refuses, with the code its manifest refuses them with.
     # Every other pair must pass.
-    "fenicsx": {name: NO_FLOW for name in FLOWS},
+    "fenicsx": {name: NO_FLOW for name in [*FLOWS, *MIXED]},
     "openfoam": {name: NO_SOLIDS for name in NAMES if name not in FLOWS},
     "mfem": {
         **{name: NO_FLOW for name in FLOWS},
@@ -50,6 +58,20 @@ def test_the_refusals_name_shipped_benchmarks_and_engines() -> None:
     assert set(REFUSED) <= set(ENGINES)
     for names in REFUSED.values():
         assert set(names) <= set(NAMES)
+    alone = [name for name in NAMES if any(name not in REFUSED[e] for e in ENGINES)]
+    assert set(MIXED) == set(NAMES) - set(alone)  # every benchmark passes somewhere
+
+
+@pytest.mark.parametrize("name", MIXED)
+def test_benchmark_on_two_engines(name: str, tmp_path: Path) -> None:
+    require("gmsh", "precice", "openfoam_precice", *MIXED[name].values())
+    done = verify_benchmark(
+        BENCHMARKS / f"{name}.yaml",
+        tmp_path / "runs",
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=PerBlock({block: Component(*ENGINES[e]) for block, e in MIXED[name].items()}),
+    )
+    assert done.passed, [i.message for i in done.issues]
 
 
 @pytest.mark.parametrize("name", NAMES)
