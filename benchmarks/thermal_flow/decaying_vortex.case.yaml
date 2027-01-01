@@ -1,0 +1,30 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.03}
+materials:
+  fluid:
+    density: 2 kg/m^3
+    dynamic_viscosity: 0.04 Pa*s
+    conductivity: 0.15 W/(m*K)
+    specific_heat: 3 J/(kg*K)
+physics:
+  flow:
+    type: thermal_flow
+    region: domain
+    material: fluid
+    initial_velocity:
+      x: {expression: "sin(pi*x)*cos(pi*y)", unit: m/s}
+      y: {expression: "-cos(pi*x)*sin(pi*y)", unit: m/s}
+    initial_temperature: {expression: "300 + 10*sin(pi*x)*sin(pi*y)", unit: K}
+    boundary_conditions:
+      - {boundary: xmin, type: slip}
+      - {boundary: xmax, type: slip}
+      - {boundary: ymin, type: slip}
+      - {boundary: ymax, type: slip}
+      - {boundary: xmin, type: temperature, value: 300 K}
+      - {boundary: xmax, type: temperature, value: 300 K}
+      - {boundary: ymin, type: temperature, value: 300 K}
+      - {boundary: ymax, type: temperature, value: 300 K}
+solver:
+  time: {end: 1 s, step: 0.1 s, scheme: bdf2}

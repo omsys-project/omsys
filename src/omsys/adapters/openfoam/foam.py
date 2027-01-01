@@ -1,4 +1,4 @@
-"""Writing an OpenFOAM case, and reading its fields and residuals back (ADR 0084).
+"""Writing an OpenFOAM case, and reading its fields and residuals back (ADR 0084, ADR 0093).
 
 Files are plain text in OpenFOAM's own formats. The mesh is written face by face, so
 the order of its cells and boundary faces is known here, and values go in and come out
@@ -7,6 +7,7 @@ without a search.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -39,11 +40,13 @@ class PlaneMesh:
     """edges x 4: the two points, with the first cell on the left, and both cells."""
 
 
-def _vectors(rows: Iterable[Sequence[float]]) -> str:
+def vectors(rows: Iterable[Sequence[float]]) -> str:
+    """Return rows of three numbers as OpenFOAM writes vectors."""
     return "\n".join("(" + " ".join(f"{v:.17g}" for v in row) + ")" for row in rows)
 
 
-def _write(path: Path, kind: str, body: str) -> None:
+def write(path: Path, kind: str, body: str) -> None:
+    """Write an OpenFOAM file: the header every one has, then ``body``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     header = f"FoamFile\n{{\n    version 2.0;\n    format ascii;\n    class {kind};\n"
     path.write_text(f"{header}    object {path.name};\n}}\n\n{body}\n", encoding="ascii")
@@ -76,17 +79,17 @@ def write_mesh(directory: Path, mesh: PlaneMesh) -> None:
 
     poly = directory / "constant" / "polyMesh"
     points = np.concatenate([mesh.points, above])
-    _write(poly / "points", "vectorField", f"{len(points)}\n(\n{_vectors(points)}\n)")
-    _write(poly / "faces", "faceList", f"{len(faces)}\n(\n" + "\n".join(faces) + "\n)")
+    write(poly / "points", "vectorField", f"{len(points)}\n(\n{vectors(points)}\n)")
+    write(poly / "faces", "faceList", f"{len(faces)}\n(\n" + "\n".join(faces) + "\n)")
     for name, cells in (("owner", owner), ("neighbour", internal[:, 3].tolist())):
         listed = "\n".join(str(c) for c in cells)
-        _write(poly / name, "labelList", f"{len(cells)}\n(\n{listed}\n)")
+        write(poly / name, "labelList", f"{len(cells)}\n(\n{listed}\n)")
     body = "".join(
         f"    {name}\n    {{\n        type {kind};\n        nFaces {count};\n"
         f"        startFace {start};\n    }}\n"
         for name, kind, count, start in patches
     )
-    _write(poly / "boundary", "polyBoundaryMesh", f"{len(patches)}\n(\n{body})")
+    write(poly / "boundary", "polyBoundaryMesh", f"{len(patches)}\n(\n{body})")
 
 
 def write_case(
@@ -102,7 +105,7 @@ def write_case(
     """
     fixed = "".join(
         f"    {patch(tag)}\n    {{\n        type fixedValue;\n"
-        f"        value nonuniform List<vector>\n{len(values)}\n(\n{_vectors(values)}\n);\n    }}\n"
+        f"        value nonuniform List<vector>\n{len(values)}\n(\n{vectors(values)}\n);\n    }}\n"
         for tag, values in velocities.items()
     )
     free = "".join(
@@ -110,25 +113,25 @@ def write_case(
         for tag in velocities
     )
     empty = f"    {EMPTY}\n    {{\n        type empty;\n    }}\n"
-    _write(
+    write(
         directory / "0" / "U",
         "volVectorField",
         "dimensions [0 1 -1 0 0 0 0];\ninternalField uniform (0 0 0);\n"
         f"boundaryField\n{{\n{fixed}{empty}}}",
     )
-    _write(
+    write(
         directory / "0" / "p",
         "volScalarField",
         "dimensions [0 2 -2 0 0 0 0];\ninternalField uniform 0;\n"
         f"boundaryField\n{{\n{free}{empty}}}",
     )
-    _write(
+    write(
         directory / "constant" / "transportProperties",
         "dictionary",
         f"transportModel Newtonian;\nnu {kinematic_viscosity:.17g};",
     )
-    _write(directory / "constant" / "turbulenceProperties", "dictionary", "simulationType laminar;")
-    _write(
+    write(directory / "constant" / "turbulenceProperties", "dictionary", "simulationType laminar;")
+    write(
         directory / "system" / "controlDict",
         "dictionary",
         "application simpleFoam;\nstartFrom startTime;\nstartTime 0;\nstopAt endTime;\n"
@@ -136,8 +139,8 @@ def write_case(
         f"writeInterval {max_iterations};\nwriteFormat ascii;\nwritePrecision 16;\n"
         "timePrecision 12;\nrunTimeModifiable false;",
     )
-    _write(directory / "system" / "fvSchemes", "dictionary", _SCHEMES)
-    _write(
+    write(directory / "system" / "fvSchemes", "dictionary", _SCHEMES)
+    write(
         directory / "system" / "fvSolution",
         "dictionary",
         _SOLUTION.replace("TOLERANCE", f"{tolerance:.17g}"),
@@ -202,6 +205,67 @@ def read_iterations(log: str) -> Iterations:
         if "p" in found:  # the last block is empty when the solver stopped at its start
             return Iterations(int(float(time)), found)
     return Iterations(0, {})
+
+
+@dataclass(frozen=True)
+class TimeStep:
+    """What the log of a transient solver says of one time step."""
+
+    time: float
+    residuals: list[dict[str, float]]
+    """The initial residual by equation, in each outer iteration."""
+
+
+def read_steps(log: str) -> list[TimeStep]:
+    """Return the time steps of a PIMPLE solver's log, in order.
+
+    A step solved again, as in a coupled run, counts as it was solved last.
+    """
+    found: dict[str, TimeStep] = {}
+    parts = re.split(r"^Time = (\S+)\s*$", log, flags=re.MULTILINE)
+    for time, text in zip(parts[1::2], parts[2::2], strict=True):
+        iterations = re.split(r"^PIMPLE: iteration \d+\s*$", text, flags=re.MULTILINE)[1:]
+        residuals: list[dict[str, float]] = []
+        for iteration in iterations:
+            residuals.append({})
+            for name, value in _SOLVE.findall(iteration):
+                residuals[-1].setdefault(name, float(value))
+        found[time] = TimeStep(float(time), residuals)
+    return list(found.values())
+
+
+def judged(step: TimeStep) -> tuple[int, dict[str, float]]:
+    """Return the iteration a time step is judged by, counted from 1, and its residuals.
+
+    OpenFOAM makes one more iteration after the one that met the tolerance. Near a steady
+    state the residuals of that one are round-off and can be above the tolerance again, so
+    the better of the last two counts. Without an iteration it is 0 with no residuals.
+    """
+    count = len(step.residuals)
+    if count == 0:
+        return 0, {}
+    last = range(max(count - 1, 1), count + 1)
+    best = min(last, key=lambda n: largest(step.residuals[n - 1]))
+    return best, step.residuals[best - 1]
+
+
+def largest(residuals: dict[str, float]) -> float:
+    """Return the largest residual: 0 without any, infinite when one is not a number."""
+    values = residuals.values()
+    return max(values, default=0.0) if all(map(math.isfinite, values)) else math.inf
+
+
+def times_written(directory: Path) -> list[Path]:
+    """Return the folders of the fields written after the start, in order of time."""
+    found = []
+    for path in directory.iterdir():
+        try:
+            time = float(path.name)
+        except ValueError:
+            continue
+        if path.is_dir() and time > 0:
+            found.append((time, path))
+    return [path for _, path in sorted(found)]
 
 
 def last_time(directory: Path) -> Path | None:

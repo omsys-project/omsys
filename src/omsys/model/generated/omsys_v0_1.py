@@ -168,6 +168,14 @@ class PlaneModel(RootModel[Literal["stress", "strain"]]):
     """
 
 
+class SlipCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["slip"]
+
+
 class Exchange(BaseModel):
     """One field one block gives the other on the interface."""
 
@@ -539,6 +547,18 @@ class VelocityCondition(BaseModel):
     """
 
 
+class OpenBoundaryCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["pressure"]
+    value: Annotated[ScalarField, Field(json_schema_extra={"x-omsys-dimension": "stress"})]
+    """
+    Prescribed pressure.
+    """
+
+
 class Coupling(BaseModel):
     """What two physics blocks exchange across an interface, and how strongly they are coupled."""
 
@@ -627,6 +647,25 @@ class LinearElasticityBc(RootModel[DisplacementCondition | TractionCondition | P
 
 class IncompressibleFlowBc(RootModel[VelocityCondition]):
     root: Annotated[VelocityCondition, Field(title="IncompressibleFlowBoundaryCondition")]
+
+
+class ThermalFlowBc(
+    RootModel[
+        VelocityCondition
+        | SlipCondition
+        | OpenBoundaryCondition
+        | TemperatureCondition
+        | HeatFluxCondition
+    ]
+):
+    root: Annotated[
+        VelocityCondition
+        | SlipCondition
+        | OpenBoundaryCondition
+        | TemperatureCondition
+        | HeatFluxCondition,
+        Field(title="ThermalFlowBoundaryCondition"),
+    ]
 
 
 class Solver(BaseModel):
@@ -740,9 +779,43 @@ class IncompressibleFlow(BaseModel):
     """
 
 
-class PhysicsBlock(RootModel[HeatTransfer | LinearElasticity | IncompressibleFlow]):
+class ThermalFlow(BaseModel):
+    """Laminar flow of an incompressible fluid that carries heat, in time (catalog entry `thermal_flow`)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["thermal_flow"]
+    region: Name
+    """
+    The domain region the physics applies to.
+    """
+    material: Name
+    """
+    Name of a material in `materials`.
+    """
+    initial_velocity: Annotated[
+        VectorField | None, Field(json_schema_extra={"x-omsys-dimension": "velocity"})
+    ] = None
+    """
+    Velocity at the start, by component; components left out are 0.
+    """
+    initial_temperature: Annotated[
+        ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})
+    ] = None
+    """
+    Temperature at the start.
+    """
+    boundary_conditions: Annotated[list[ThermalFlowBc], Field(min_length=1)]
+    """
+    Conditions on boundary regions. Every boundary needs one on the flow: `velocity`, `slip` or `pressure`. Boundaries without `temperature` or `heat_flux` let no heat through by conduction.
+    """
+
+
+class PhysicsBlock(RootModel[HeatTransfer | LinearElasticity | IncompressibleFlow | ThermalFlow]):
     root: Annotated[
-        HeatTransfer | LinearElasticity | IncompressibleFlow, Field(title="PhysicsBlock")
+        HeatTransfer | LinearElasticity | IncompressibleFlow | ThermalFlow,
+        Field(title="PhysicsBlock"),
     ]
     """
     One physics from the catalog, selected by `type`.

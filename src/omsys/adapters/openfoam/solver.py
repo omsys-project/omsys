@@ -8,11 +8,13 @@ Runs in the ``openfoam`` environment, as the process ``run`` starts, outside the
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 import time
 import traceback
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import gmsh
@@ -35,7 +37,14 @@ from omsys.adapters.openfoam.foam import (
     write_case,
     write_mesh,
 )
-from omsys.adapters.openfoam.problem import FLOW_FIELDS, FlowProblem, VelocityBoundary
+from omsys.adapters.openfoam.problem import (
+    FLOW_FIELDS,
+    FlowBoundary,
+    FlowProblem,
+    HeatBoundary,
+    ThermalFlowProblem,
+    VelocityBoundary,
+)
 from omsys.model.errors import Issue
 from omsys.model.expressions import evaluate
 from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage
@@ -68,21 +77,64 @@ RINGS = 6
 neighbours join."""
 
 
-class Solver:
-    """One flow problem, from its files to its result files."""
+class PlaneSolver:
+    """What every flow problem needs: its mesh, and cell values carried to the nodes."""
 
-    def __init__(self, directory: Path) -> None:
-        """Read the problem and its mesh."""
+    fields: tuple[str, ...]
+    """The result fields it writes."""
+
+    def __init__(self, directory: Path, problem: FlowProblem | ThermalFlowProblem) -> None:
+        """Read the problem's mesh."""
         self.directory = directory
-        self.problem = FlowProblem.from_json((directory / "problem.json").read_bytes())
+        self.problem = problem
         self.timings: dict[str, float] = {}
         self.convergence: list[ConvergenceRecord] = []
         self.messages: list[EngineMessage] = []
         start = time.monotonic()
         self.mesh = self.read_mesh()
         self.timings["read_mesh"] = time.monotonic() - start
-        cells = len(self.mesh.triangles)
-        self.dofs = {"velocity": len(AXES) * cells, "pressure": cells}
+        self.dofs: dict[str, int] = {}
+        self._weights: dict[bytes, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+
+    def prepare(self) -> None:
+        """Work out what OpenFOAM is given; refuse what it cannot be."""
+        raise NotImplementedError
+
+    def solve(self, wall_time: float | None) -> None:
+        """Run OpenFOAM and write the result files."""
+        raise NotImplementedError
+
+    def run(self, case: Path, application: str, wall_time: float | None) -> tuple[int, str]:
+        """Run OpenFOAM on ``case``; return its exit status and its log."""
+        self.messages.append(
+            EngineMessage(
+                severity="info",
+                text=f"OpenFOAM {OPENFOAM_VERSION} ran on 1 process in {IMAGE}, {image_platform()}",
+            )
+        )
+        start = time.monotonic()
+        status = run_openfoam(case, application, wall_time)
+        self.timings["solve"] = time.monotonic() - start
+        mesh_log, log = (
+            path.read_text("utf-8", errors="replace") if path.is_file() else ""
+            for path in (case / "checkMesh.log", case / f"{application}.log")
+        )
+        self.messages += [
+            EngineMessage(severity="warning", text=f"checkMesh: {line.strip().lstrip('* ')}")
+            for line in mesh_log.splitlines()
+            if line.lstrip().startswith("***")
+        ]
+        if not log:
+            raise CaseIssue(
+                Issue(
+                    "openfoam.container_failed",
+                    "",
+                    f"the OpenFOAM container ended with status {status} and solved nothing",
+                    found=str(status),
+                    fix="read the engine log",
+                )
+            )
+        return status, log
 
     # --- the mesh ---------------------------------------------------------------------------
 
@@ -194,26 +246,34 @@ class Solver:
             internal=np.array(internal, dtype=np.int64).reshape(-1, 4),
         )
 
-    # --- the boundary velocities ------------------------------------------------------------
+    # --- values given in the case ---------------------------------------------------------
 
-    def boundary_velocities(self) -> dict[int, np.ndarray]:
-        """Return each condition's velocity averaged over each of its faces, by tag.
+    def on_faces(
+        self, tag: int, values: Callable[[np.ndarray], np.ndarray]
+    ) -> tuple[np.ndarray, float, float]:
+        """Return ``values`` averaged over each face of a boundary, faces x components.
 
-        The average, not the value at the centre: a finite volume takes what flows through
-        a face, so a flow that is balanced stays so on the mesh.
+        With it come the net flow out through the boundary and the integral of the speed on
+        it, when the values are velocities. The average, not the value at the centre: a
+        finite volume takes what flows through a face, so a flow that is balanced stays so
+        on the mesh.
         """
-        found: dict[int, np.ndarray] = {}
-        net = speed = 0.0
-        for condition in self.problem.conditions:
-            edges = self.mesh.boundaries[condition.tag]
-            a, b = self.mesh.points[edges[:, 0]], self.mesh.points[edges[:, 1]]
-            values = np.zeros((len(edges), 3))
-            for s, weight in zip(_ABSCISSAE, _WEIGHTS, strict=True):
-                values += weight / 2 * self.velocity(condition, a + (s + 1) / 2 * (b - a))
-            along = b - a
-            net += float(np.sum(values[:, 0] * along[:, 1] - values[:, 1] * along[:, 0]))
-            speed += float(np.sum(np.linalg.norm(values, axis=1) * np.linalg.norm(along, axis=1)))
-            found[condition.tag] = values
+        edges = self.mesh.boundaries[tag]
+        a, b = self.mesh.points[edges[:, 0]], self.mesh.points[edges[:, 1]]
+        along = b - a
+        found: np.ndarray | None = None
+        for s, weight in zip(_ABSCISSAE, _WEIGHTS, strict=True):
+            part = weight / 2 * values(a + (s + 1) / 2 * along)
+            found = part if found is None else found + part
+        assert found is not None
+        if found.shape[1] != 3:
+            return found, 0.0, 0.0
+        net = float(np.sum(found[:, 0] * along[:, 1] - found[:, 1] * along[:, 0]))
+        speed = float(np.sum(np.linalg.norm(found, axis=1) * np.linalg.norm(along, axis=1)))
+        return found, net, speed
+
+    def check_net_flow(self, net: float, speed: float) -> None:
+        """Refuse prescribed velocities that let more into a closed domain than out of it."""
         if abs(net) > NET_FLOW * speed:
             raise CaseIssue(
                 Issue(
@@ -226,6 +286,96 @@ class Solver:
                     fix="change the velocities so that as much flows in as out",
                 )
             )
+
+    def centred(self, pressure: np.ndarray) -> np.ndarray:
+        """Return nodal values shifted so that their mean over the domain is 0 (ADR 0083)."""
+        mean = self.areas @ pressure[self.mesh.triangles, 0].mean(axis=1) / self.areas.sum()
+        return np.asarray(pressure - float(mean))
+
+    def warn_few_cells(self) -> None:
+        """Say that the pressure at the nodes is fitted to the cells along the boundary too."""
+        self.messages.append(
+            EngineMessage(
+                severity="warning",
+                text="the mesh has too few cells away from the boundary, so the pressure at "
+                "the nodes is fitted to those along it too, where it is less accurate",
+            )
+        )
+
+    def at_nodes(self, values: np.ndarray, use: np.ndarray) -> np.ndarray:
+        """Return cell values carried to the nodes, from the cells ``use``.
+
+        At each node, the value of the linear function that fits the cells around it best,
+        by least squares weighted with the inverse of their distance.
+        """
+        key = use.tobytes()
+        if key not in self._weights:
+            self._weights[key] = self.node_weights(use)
+        nodes, cells, weights = self._weights[key]
+        count = len(self.mesh.points)
+        columns = [
+            np.bincount(nodes, weights=weights * column[cells], minlength=count)
+            for column in values.T
+        ]
+        return np.stack(columns, axis=1)
+
+    def node_weights(self, use: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return what each cell's value counts at each node, as nodes, cells and weights."""
+        mesh = self.mesh
+        centres = mesh.points[mesh.triangles, :2].mean(axis=1)
+        around: list[set[int]] = [set() for _ in mesh.points]
+        for cell, corners in enumerate(mesh.triangles.tolist()):
+            for node in corners:
+                around[node].add(cell)
+        usable = set(use.tolist())
+        nodes, listed, found = [], [], []
+        for node, near in enumerate(around):
+            cells = set(near)
+            while True:
+                chosen = np.array(sorted(cells & usable), dtype=np.int64)
+                offsets = centres[chosen] - mesh.points[node, :2]
+                if len(chosen) >= RINGS and _spread(offsets):
+                    break
+                wider = {c for k in cells for n in mesh.triangles[k].tolist() for c in around[n]}
+                if wider == cells:
+                    break
+                cells = wider
+            distances = np.linalg.norm(offsets, axis=1)
+            rows = np.hstack([np.ones((len(chosen), 1)), offsets / distances.mean()])
+            weights = distances.mean() / distances
+            fit = np.linalg.pinv(rows * weights[:, None])[0] * weights
+            nodes.append(np.full(len(chosen), node))
+            listed.append(chosen)
+            found.append(fit)
+        return np.concatenate(nodes), np.concatenate(listed), np.concatenate(found)
+
+
+class Solver(PlaneSolver):
+    """Steady flow, with ``simpleFoam``."""
+
+    fields = FLOW_FIELDS
+    problem: FlowProblem
+
+    def __init__(self, directory: Path, problem: FlowProblem) -> None:
+        """Read the problem's mesh."""
+        super().__init__(directory, problem)
+        cells = len(self.mesh.triangles)
+        self.dofs = {"velocity": len(AXES) * cells, "pressure": cells}
+
+    def prepare(self) -> None:
+        """Work out the boundary velocities, which a dry run refuses too."""
+        self.boundary_velocities()
+
+    def boundary_velocities(self) -> dict[int, np.ndarray]:
+        """Return each condition's velocity averaged over each of its faces, by tag."""
+        found: dict[int, np.ndarray] = {}
+        net = speed = 0.0
+        for condition in self.problem.conditions:
+            values = partial(velocity_at, condition)
+            found[condition.tag], through, size = self.on_faces(condition.tag, values)
+            net += through
+            speed += size
+        self.check_net_flow(net, speed)
         given = np.concatenate(list(found.values()))
         largest = float(np.abs(given).max())
         if largest > 0 and float(np.ptp(given, axis=0).max()) <= UNIFORM * largest:
@@ -241,20 +391,10 @@ class Solver:
             )
         return found
 
-    def velocity(self, condition: VelocityBoundary, points: np.ndarray) -> np.ndarray:
-        """Return the velocity a condition prescribes at ``points``, points x 3."""
-        values = np.zeros((len(points), 3))
-        for i, axis in enumerate(AXES):
-            function = point_function(
-                condition.components.get(axis, 0.0), f"{condition.pointer}/value/{axis}"
-            )
-            values[:, i] = [function(*p) for p in points.tolist()]
-        return values
-
     # --- the solve --------------------------------------------------------------------------
 
-    def solve(self, wall_time: float | None) -> list[str]:
-        """Run OpenFOAM and write the result files; return their fields."""
+    def solve(self, wall_time: float | None) -> None:
+        """Run OpenFOAM and write the result files."""
         problem, start = self.problem, time.monotonic()
         case = self.directory / FOLDER
         write_mesh(case, self.mesh)
@@ -266,16 +406,7 @@ class Solver:
             problem.nonlinear.max_iterations,
         )
         self.timings["write_case"] = time.monotonic() - start
-        self.messages.append(
-            EngineMessage(
-                severity="info",
-                text=f"OpenFOAM {OPENFOAM_VERSION} ran on 1 process in {IMAGE}, {image_platform()}",
-            )
-        )
-        start = time.monotonic()
-        status = run_openfoam(case, wall_time)
-        self.timings["solve"] = time.monotonic() - start
-        self.check(case, status)
+        self.check(*self.run(case, "simpleFoam", wall_time))
         start = time.monotonic()
         cells = len(self.mesh.triangles)
         final = last_time(case)
@@ -287,29 +418,9 @@ class Solver:
             raise CaseIssue(not_finite(problem.physics, "the solution"))
         self.write(velocity, pressure)
         self.timings["write_results"] = time.monotonic() - start
-        return list(FLOW_FIELDS)
 
-    def check(self, case: Path, status: int) -> None:
-        """Read the logs: record the residuals, and stop unless the iteration converged."""
-        mesh_log, log = (
-            path.read_text("utf-8", errors="replace") if path.is_file() else ""
-            for path in (case / "checkMesh.log", case / "simpleFoam.log")
-        )
-        self.messages += [
-            EngineMessage(severity="warning", text=f"checkMesh: {line.strip().lstrip('* ')}")
-            for line in mesh_log.splitlines()
-            if line.lstrip().startswith("***")
-        ]
-        if not log:
-            raise CaseIssue(
-                Issue(
-                    "openfoam.container_failed",
-                    "",
-                    f"the OpenFOAM container ended with status {status} and solved nothing",
-                    found=str(status),
-                    fix="read the engine log",
-                )
-            )
+    def check(self, status: int, log: str) -> None:
+        """Read the log: record the residuals, and stop unless the iteration converged."""
         done = read_iterations(log)
         by_system = {
             "velocity": [v for name, v in done.residuals.items() if name.startswith("U")],
@@ -355,54 +466,15 @@ class Solver:
         speeds = np.hstack([flat, np.zeros((len(flat), 1))])
         for condition in reversed(self.problem.conditions):  # the first in the case wins
             nodes = np.unique(mesh.boundaries[condition.tag])
-            speeds[nodes] = self.velocity(condition, mesh.points[nodes])
+            speeds[nodes] = velocity_at(condition, mesh.points[nodes])
         if len(inner) < RINGS:
             inner = everywhere
-            self.messages.append(
-                EngineMessage(
-                    severity="warning",
-                    text="the mesh has too few cells away from the boundary, so the pressure at "
-                    "the nodes is fitted to those along it too, where it is less accurate",
-                )
-            )
-        p = self.at_nodes(pressure, inner)
-        p = p - float(self.areas @ p[mesh.triangles, 0].mean(axis=1)) / float(self.areas.sum())
+            self.warn_few_cells()
+        p = self.centred(self.at_nodes(pressure, inner))
         cells = mesh.triangles.tolist()
         types = [VTK_LAGRANGE_TRIANGLE] * len(cells)
         for field, values in zip(FLOW_FIELDS, (speeds, p), strict=True):
             write_field(self.directory, field, mesh.points, cells, types, values)
-
-    def at_nodes(self, values: np.ndarray, use: np.ndarray) -> np.ndarray:
-        """Return cell values carried to the nodes, from the cells ``use``.
-
-        At each node, the value of the linear function that fits the cells around it best,
-        by least squares weighted with the inverse of their distance.
-        """
-        mesh = self.mesh
-        centres = mesh.points[mesh.triangles, :2].mean(axis=1)
-        around: list[set[int]] = [set() for _ in mesh.points]
-        for cell, corners in enumerate(mesh.triangles.tolist()):
-            for node in corners:
-                around[node].add(cell)
-        usable = set(use.tolist())
-        found = np.empty((len(mesh.points), values.shape[1]))
-        for node, near in enumerate(around):
-            cells = set(near)
-            while True:
-                chosen = np.array(sorted(cells & usable), dtype=np.int64)
-                offsets = centres[chosen] - mesh.points[node, :2]
-                if len(chosen) >= RINGS and _spread(offsets):
-                    break
-                wider = {c for k in cells for n in mesh.triangles[k].tolist() for c in around[n]}
-                if wider == cells:
-                    break
-                cells = wider
-            distances = np.linalg.norm(offsets, axis=1)
-            rows = np.hstack([np.ones((len(chosen), 1)), offsets / distances.mean()])
-            weights = (distances.mean() / distances)[:, None]
-            fit, *_ = np.linalg.lstsq(rows * weights, values[chosen] * weights, rcond=None)
-            found[node] = fit[0]
-        return found
 
 
 def _spread(offsets: np.ndarray) -> bool:
@@ -446,7 +518,7 @@ def three_dimensions(pointer: str) -> Issue:
     )
 
 
-def _inside(condition: VelocityBoundary) -> Issue:
+def _inside(condition: VelocityBoundary | FlowBoundary | HeatBoundary) -> Issue:
     return Issue(
         "openfoam.boundary_inside",
         f"{condition.pointer}/boundary",
@@ -457,26 +529,64 @@ def _inside(condition: VelocityBoundary) -> Issue:
     )
 
 
-def point_function(value: Value, pointer: str) -> Callable[[float, float, float], float]:
-    """Return a value in SI as a function of a point, at t = 0.
+def velocity_at(
+    condition: VelocityBoundary | FlowBoundary, points: np.ndarray, t: float = 0.0
+) -> np.ndarray:
+    """Return the velocity a condition prescribes at ``points`` at a time, points x 3."""
+    return vector_at(condition.components, f"{condition.pointer}/value", points, t)
+
+
+def vector_at(
+    components: dict[Axis, Value], pointer: str, points: np.ndarray, t: float
+) -> np.ndarray:
+    """Return a vector of the case at ``points``, points x 3; components left out are 0."""
+    values = np.zeros((len(points), 3))
+    for i, axis in enumerate(AXES):
+        given = components.get(axis, 0.0)
+        values[:, i] = scalar_at(given, f"{pointer}/{axis}", "the velocity", points, t)
+    return values
+
+
+def scalar_at(
+    value: Value, pointer: str, what: str, points: np.ndarray, t: float = 0.0
+) -> np.ndarray:
+    """Return a value of the case in SI at ``points`` at the time ``t``.
 
     It stops the run where the value is not finite; ``pointer`` names it in the case.
     """
+    function = point_function(value, pointer, what, t)
+    return np.array([function(*p) for p in points.tolist()], dtype=float)
+
+
+def point_function(
+    value: Value, pointer: str, what: str, t: float
+) -> Callable[[float, float, float], float]:
+    """Return a value in SI as a function of a point."""
     if isinstance(value, float):
         return lambda x, y, z: value
     tree, scale, offset = value.tree, value.scale, value.offset
 
     def at(x: float, y: float, z: float) -> float:
         try:
-            found = scale * evaluate(tree, x=x, y=y, z=z) + offset
+            found = scale * evaluate(tree, x=x, y=y, z=z, t=t) + offset
         except (ValueError, ArithmeticError):
             found = math.nan
         if not math.isfinite(found):
-            where = f"the velocity at ({x:g}, {y:g}) m"
+            where = f"{what} at ({x:g}, {y:g}) m"
             raise CaseIssue(not_finite(pointer, where))
         return found
 
     return at
+
+
+def solver_of(directory: Path) -> PlaneSolver:
+    """Return the solver of the native case in ``directory``."""
+    text = (directory / "problem.json").read_bytes()
+    if "specific_heat" not in json.loads(text):
+        return Solver(directory, FlowProblem.from_json(text))
+    from omsys.adapters.openfoam.thermal import ThermalSolver
+
+    return ThermalSolver(directory, ThermalFlowProblem.from_json(text))
 
 
 def main(argv: list[str]) -> int:
@@ -490,15 +600,16 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--wall-time", type=float)
     given = parser.parse_args(argv)
     issues: list[Issue] = []
-    solver: Solver | None = None
+    solver: PlaneSolver | None = None
     fields: list[str] = []
     status = 0
     try:
-        solver = Solver(given.directory)
+        solver = solver_of(given.directory)
         if given.count:
-            solver.boundary_velocities()  # what a run would refuse, a dry run refuses too
+            solver.prepare()  # what a run would refuse, a dry run refuses too
         else:
-            fields = solver.solve(given.wall_time)
+            solver.solve(given.wall_time)
+            fields = list(solver.fields)
     except CaseIssue as err:
         issues.append(err.issue)
         status = CASE_ISSUE_EXIT

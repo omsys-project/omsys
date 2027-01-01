@@ -374,7 +374,8 @@
       "oneOf": [
         { "$ref": "#/$defs/heat_transfer" },
         { "$ref": "#/$defs/linear_elasticity" },
-        { "$ref": "#/$defs/incompressible_flow" }
+        { "$ref": "#/$defs/incompressible_flow" },
+        { "$ref": "#/$defs/thermal_flow" }
       ]
     },
     "heat_transfer": {
@@ -867,6 +868,220 @@
           "description": "Prescribed velocity, by component; components left out are 0.",
           "$ref": "#/$defs/vector_field",
           "x-omsys-dimension": "velocity"
+        }
+      }
+    },
+    "thermal_flow": {
+      "title": "ThermalFlow",
+      "description": "Laminar flow of an incompressible fluid that carries heat, in time (catalog entry `thermal_flow`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "region", "material", "boundary_conditions"],
+      "properties": {
+        "type": { "const": "thermal_flow" },
+        "region": {
+          "description": "The domain region the physics applies to.",
+          "$ref": "#/$defs/name"
+        },
+        "material": {
+          "description": "Name of a material in `materials`.",
+          "$ref": "#/$defs/name"
+        },
+        "initial_velocity": {
+          "description": "Velocity at the start, by component; components left out are 0.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "velocity"
+        },
+        "initial_temperature": {
+          "description": "Temperature at the start.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "temperature"
+        },
+        "boundary_conditions": {
+          "description": "Conditions on boundary regions. Every boundary needs one on the flow: `velocity`, `slip` or `pressure`. Boundaries without `temperature` or `heat_flux` let no heat through by conduction.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/thermal_flow_bc" }
+        }
+      },
+      "examples": [
+        {
+          "type": "thermal_flow",
+          "region": "domain",
+          "material": "fluid",
+          "initial_velocity": { "x": "0.1 m/s" },
+          "initial_temperature": "20 degC",
+          "boundary_conditions": [
+            { "boundary": "xmin", "type": "velocity", "value": { "x": "0.1 m/s" } },
+            { "boundary": "xmin", "type": "temperature", "value": "20 degC" },
+            { "boundary": "xmax", "type": "pressure", "value": "0 Pa" },
+            { "boundary": "ymin", "type": "velocity", "value": { "x": "0 m/s" } },
+            { "boundary": "ymin", "type": "heat_flux", "value": "500 W/m^2" },
+            { "boundary": "ymax", "type": "slip" }
+          ]
+        }
+      ],
+      "x-omsys-catalog": {
+        "name": "thermal_flow",
+        "summary": "Laminar flow of an incompressible fluid that carries heat, in time.",
+        "equation": "ρ (∂u/∂t + (u·∇)u) = −∇p + μ ∇²u,  ∇·u = 0,  ρ c_p (∂T/∂t + u·∇T) = ∇·(k ∇T)",
+        "assumptions": [
+          "Incompressible: the density is constant, so the velocity is free of divergence.",
+          "No buoyancy: the temperature does not act on the flow, and there is no body force.",
+          "Newtonian fluid with a constant viscosity, and no turbulence model.",
+          "Fourier's law with isotropic conductivity k; the heat made by viscous friction is left out.",
+          "Material properties constant (omsys/v0.1).",
+          "Transient: omsys/v0.1 has no steady form. A steady flow is where a long enough run ends.",
+          "Where no boundary has a `pressure` condition, the pressure is free by a constant; its mean over the domain is taken as 0.",
+          "On a two-dimensional mesh, nothing varies or flows across the plane."
+        ],
+        "parameters": [
+          {
+            "name": "initial_velocity",
+            "symbol": "u₀",
+            "dimension": "velocity",
+            "required_for": ["transient"],
+            "description": "Velocity at the start, by component."
+          },
+          {
+            "name": "initial_temperature",
+            "symbol": "T₀",
+            "dimension": "temperature",
+            "required_for": ["transient"],
+            "description": "Temperature at the start."
+          }
+        ],
+        "material_properties": [
+          {
+            "name": "density",
+            "symbol": "ρ",
+            "dimension": "density",
+            "required_for": ["transient"],
+            "range": { "exclusive_minimum": 0 }
+          },
+          {
+            "name": "dynamic_viscosity",
+            "symbol": "μ",
+            "dimension": "dynamic_viscosity",
+            "required_for": ["transient"],
+            "range": { "exclusive_minimum": 0 }
+          },
+          {
+            "name": "conductivity",
+            "symbol": "k",
+            "dimension": "thermal_conductivity",
+            "required_for": ["transient"],
+            "range": { "exclusive_minimum": 0 }
+          },
+          {
+            "name": "specific_heat",
+            "symbol": "c_p",
+            "dimension": "specific_heat_capacity",
+            "required_for": ["transient"],
+            "range": { "exclusive_minimum": 0 }
+          }
+        ],
+        "boundary_conditions": [
+          {
+            "type": "velocity",
+            "condition": "u = value",
+            "description": "Prescribed velocity, by component; components left out are 0 (Dirichlet). A wall at rest is `x: 0 m/s`."
+          },
+          {
+            "type": "slip",
+            "condition": "u·n = 0, no shear stress",
+            "description": "Nothing flows through, and nothing holds the fluid back along it: a symmetry line, or a wall without friction."
+          },
+          {
+            "type": "pressure",
+            "condition": "p = value, ∂u/∂n = 0",
+            "description": "An open boundary at a prescribed pressure, for the fluid to leave through."
+          },
+          {
+            "type": "temperature",
+            "condition": "T = value",
+            "description": "Prescribed temperature (Dirichlet). One boundary can have it and a condition on the flow."
+          },
+          {
+            "type": "heat_flux",
+            "condition": "k ∇T·n = value",
+            "description": "Heat conducted into the domain per unit area, n the outward normal (Neumann). Boundaries with neither this nor a temperature have the value 0; the flow still carries heat through an open one."
+          }
+        ],
+        "fields": [
+          {
+            "name": "velocity",
+            "symbol": "u",
+            "dimension": "velocity",
+            "rank": "vector",
+            "description": "Primary unknown."
+          },
+          {
+            "name": "pressure",
+            "symbol": "p",
+            "dimension": "stress",
+            "rank": "scalar",
+            "description": "Pressure; with a mean of 0 over the domain where no boundary prescribes it."
+          },
+          {
+            "name": "temperature",
+            "symbol": "T",
+            "dimension": "temperature",
+            "rank": "scalar",
+            "description": "Primary unknown."
+          },
+          {
+            "name": "heat_flux",
+            "symbol": "q",
+            "dimension": "heat_flux",
+            "rank": "vector",
+            "description": "Conductive heat flux, q = −k ∇T."
+          }
+        ],
+        "coupling_fields": ["temperature", "heat_flux"],
+        "character": {
+          "transient": {
+            "linearity": "nonlinear",
+            "symmetric": false,
+            "definiteness": "indefinite",
+            "type": "parabolic",
+            "notes": "A saddle point in every step: the pressure enforces ∇·u = 0. The flow is nonlinear; the temperature is linear once the flow is known."
+          }
+        }
+      }
+    },
+    "thermal_flow_bc": {
+      "title": "ThermalFlowBoundaryCondition",
+      "oneOf": [
+        { "$ref": "#/$defs/incompressible_flow_velocity" },
+        { "$ref": "#/$defs/thermal_flow_slip" },
+        { "$ref": "#/$defs/thermal_flow_pressure" },
+        { "$ref": "#/$defs/heat_transfer_temperature" },
+        { "$ref": "#/$defs/heat_transfer_heat_flux" }
+      ]
+    },
+    "thermal_flow_slip": {
+      "title": "SlipCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "slip" }
+      }
+    },
+    "thermal_flow_pressure": {
+      "title": "OpenBoundaryCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "value"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "pressure" },
+        "value": {
+          "description": "Prescribed pressure.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "stress"
         }
       }
     },

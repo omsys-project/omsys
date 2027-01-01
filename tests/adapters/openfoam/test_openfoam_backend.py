@@ -25,9 +25,11 @@ from omsys.adapters.openfoam.container import (
     docker_command,
     run_openfoam,
 )
+from omsys.adapters.openfoam.foam import judged, read_steps
 from omsys.pipeline.interfaces import Resources, manifest_schema
 
 CAVITY = (VALID / "lid_driven_cavity.yaml").read_text("utf-8")
+CHANNEL = (VALID / "heated_channel.yaml").read_text("utf-8")
 SOLVER = "\nsolver: {nonlinear: {%s}}\n"
 
 
@@ -40,7 +42,8 @@ def test_capabilities_need_no_docker(monkeypatch: pytest.MonkeyPatch) -> None:
         ["fvm"],
     )
     assert {name: s.analyses for name, s in manifest.physics.items()} == {
-        "incompressible_flow": ["steady"]
+        "incompressible_flow": ["steady"],
+        "thermal_flow": ["transient"],
     }
     Draft202012Validator(manifest_schema()).validate(json.loads(manifest.to_json()))
 
@@ -267,6 +270,32 @@ def test_a_uniform_flow_is_refused_before_it_iterates(tmp_path: Path) -> None:
     assert not (tmp_path / "native" / "openfoam" / "simpleFoam.log").exists()
 
 
+def iterations(*residuals: float) -> str:
+    """Return the log of one time step with these residuals, one for each iteration."""
+    solved = "DILUPBiCGStab:  Solving for T, Initial residual = %s, Final residual = 1e-9, No"
+    return "Time = 0.5\n\n" + "".join(
+        f"PIMPLE: iteration {n}\n{solved % value} Iterations 6\n"
+        for n, value in enumerate(residuals, 1)
+    )
+
+
+@pytest.mark.parametrize(
+    ("residuals", "iteration", "largest"),
+    [
+        ((1e-3, 4e-7, 1e-7), 3, 1e-7),
+        ((1e-3, 3.9e-7, 1.3e-6), 2, 3.9e-7),  # round-off in the iteration after it converged
+        ((1e-9, 1e-3, 1e-2), 2, 1e-3),  # an iteration before those two does not count
+        ((1e-3, float("nan")), 1, 1e-3),
+        ((1e-3,), 1, 1e-3),
+    ],
+)
+def test_a_time_step_is_judged_by_the_better_of_its_last_two_iterations(
+    residuals: tuple[float, ...], iteration: int, largest: float
+) -> None:
+    (step,) = read_steps(iterations(*residuals))
+    assert judged(step) == (iteration, {"T": largest})
+
+
 @pytest.mark.parametrize(("options", "as_user"), [("[]", True), ('["name=rootless"]', False)])
 def test_the_container_writes_as_the_user(
     options: str, as_user: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -278,7 +307,7 @@ def test_the_container_writes_as_the_user(
     )
     docker.chmod(0o755)
     monkeypatch.setenv(DOCKER_VARIABLE, str(docker))
-    assert run_openfoam(tmp_path, None) == 0
+    assert run_openfoam(tmp_path, "simpleFoam", None) == 0
     assert (f"--user={os.getuid()}:{os.getgid()}" in given.read_text("utf-8")) is as_user
 
 
@@ -341,3 +370,75 @@ def test_the_container_stops_when_the_solver_process_is_killed(tmp_path: Path) -
         finally:
             os.kill(process.pid, signal.SIGKILL)  # it cannot clean up after itself
     wait_for(False, native.directory)
+
+
+# --- flow that carries heat (ADR 0093) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        (
+            "step: 0.1 s",
+            "step: 0.1 s, scheme: crank_nicolson",
+            ("openfoam.setting_not_available", "/solver/time/scheme"),
+        ),
+        (
+            "value: 5 W/m^2",
+            'value: {expression: "5*t", unit: W/m^2}',
+            ("openfoam.time_dependent_condition", "/physics/flow/boundary_conditions/4/value"),
+        ),
+    ],
+)
+def test_what_a_thermal_flow_cannot_have_is_refused(
+    old: str, new: str, expected: tuple[str, str]
+) -> None:
+    assert CHANNEL.count(old) == 1
+    issues = validate_case(case_from(CHANNEL.replace(old, new)))
+    assert [(i.code, i.pointer) for i in issues] == [expected]
+
+
+def test_a_thermal_flow_has_every_field_at_every_step(tmp_path: Path) -> None:
+    run = solve(case_from(CHANNEL), tmp_path, "openfoam")
+    assert run.issues == []
+    assert run.results is not None
+    assert [f.path.name for f in run.results.files] == [
+        "velocity.vtkhdf",
+        "pressure.vtkhdf",
+        "temperature.vtkhdf",
+    ]
+    assert run.diagnostics is not None
+    assert [(r.system, r.time) for r in run.diagnostics.convergence] == [
+        (system, time) for time in (0.1, 0.2) for system in ("velocity", "pressure", "temperature")
+    ]
+
+
+def test_a_time_step_that_does_not_converge_is_named(tmp_path: Path) -> None:
+    text = CHANNEL.rstrip() + "\n  nonlinear: {max_iterations: 2}\n"
+    run = solve(case_from(text), tmp_path, "openfoam")
+    assert [(i.code, i.pointer) for i in run.issues] == [("backend.solver_failed", "/physics/flow")]
+    assert "the time step to t = 0.1 s did not converge" in run.issues[0].message
+    assert run.results is None
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_a_field_that_does_not_vary_converges_at_once(step: int, tmp_path: Path) -> None:
+    # At rest and at one temperature: round-off must not be taken for a residual.
+    text = CHANNEL.replace("x: 1 m/s", "x: 0 m/s").replace("value: 5 W/m^2", "value: 0 W/m^2")
+    text = text.replace("value: 0 Pa", "value: 100000 Pa").replace("end: 0.2 s", f"end: 0.{step} s")
+    run = solve(case_from(text), tmp_path, "openfoam")
+    assert run.issues == []
+    assert run.diagnostics is not None
+    assert {r.residual for r in run.diagnostics.convergence} == {0.0}
+
+
+def test_a_uniform_thermal_flow_is_refused(tmp_path: Path) -> None:
+    text = CHANNEL.replace("type: velocity, value: {x: 0 m/s}", "type: slip")
+    run = solve(case_from(text), tmp_path, "openfoam")
+    assert [i.code for i in run.issues] == ["openfoam.uniform_flow"]
+
+
+def test_a_closed_thermal_flow_must_balance(tmp_path: Path) -> None:
+    text = CHANNEL.replace("type: pressure, value: 0 Pa", "type: slip")
+    run = solve(case_from(text), tmp_path, "openfoam")
+    assert [i.code for i in run.issues] == ["backend.net_boundary_flow"]

@@ -1,0 +1,45 @@
+benchmark: omsys-benchmark/v1
+title: A decaying vortex that carries heat
+problem: |
+  One cell of the Taylor-Green vortex fills the unit square, all of whose sides are `slip`. The
+  sides are held at 300 K, and the temperature is constant along each streamline:
+
+  $$u_x = \sin \pi x \cos \pi y\, e^{-2\nu\pi^2 t}, \quad u_y = -\cos \pi x \sin \pi y\, e^{-2\nu\pi^2 t}, \quad p = \frac{\rho}{4} (\cos 2\pi x + \cos 2\pi y)\, e^{-4\nu\pi^2 t},$$
+
+  $$T = 300 + 10 \sin \pi x \sin \pi y\, e^{-2\alpha\pi^2 t},$$
+
+  with $\rho = 2$ kg/m³, $\nu = 0.02$ m²/s and $\alpha = 0.025$ m²/s. The pressure comes from the
+  convection of momentum alone, so it would be 0 without that term. With no boundary at a given
+  pressure, its mean is 0.
+
+  Along a `slip` side where the speed varies, OpenFOAM's velocity is accurate to the first order
+  only. The bounds are omsys's own: 2 % of the largest velocity, 1 % of how much the temperature
+  varies and 10 % of how much the pressure varies at the start.
+source: >-
+  Exact solution: G. I. Taylor and A. E. Green, "Mechanism of the production of small eddies from
+  large ones", Proc. R. Soc. Lond. A 158, 499-521, 1937. The temperature satisfies its equation
+  because it is proportional to the stream function.
+case: decaying_vortex.case.yaml
+exact:
+  velocity: ["sin(pi*x)*cos(pi*y)*exp(-0.04*pi^2*t)", "-cos(pi*x)*sin(pi*y)*exp(-0.04*pi^2*t)", "0"]
+  pressure: "0.5*(cos(2*pi*x) + cos(2*pi*y))*exp(-0.08*pi^2*t)"
+  temperature: "300 + 10*sin(pi*x)*sin(pi*y)*exp(-0.05*pi^2*t)"
+rules:
+  - rule: max_error
+    field: velocity
+    norm: nodal
+    tolerance: 0.02
+    time: 1
+    reason: 2 % of the largest velocity at the start
+  - rule: max_error
+    field: pressure
+    norm: nodal
+    tolerance: 0.2
+    time: 1
+    reason: 10 % of how much the pressure varies at the start
+  - rule: max_error
+    field: temperature
+    norm: nodal
+    tolerance: 0.1
+    time: 1
+    reason: 1 % of how much the temperature varies at the start

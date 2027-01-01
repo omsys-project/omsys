@@ -32,7 +32,12 @@ def resolve(schema: dict[str, Any], node: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_catalog_entries() -> None:
-    assert list(catalog_entries()) == ["heat_transfer", "incompressible_flow", "linear_elasticity"]
+    assert list(catalog_entries()) == [
+        "heat_transfer",
+        "incompressible_flow",
+        "linear_elasticity",
+        "thermal_flow",
+    ]
 
 
 def test_physics_block_branches_are_exactly_the_catalog_entries() -> None:
@@ -73,7 +78,7 @@ def test_catalog_matches_schema_shape(name: str) -> None:
 
     field_names = {f["name"] for f in catalog["fields"]}
     assert set(catalog["coupling_fields"]) <= field_names
-    assert "steady" in catalog["character"]
+    assert catalog["character"]
     assert set(catalog["character"]) <= {"steady", "transient"}
 
     for option in catalog.get("options", []):

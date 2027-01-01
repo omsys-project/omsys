@@ -45,6 +45,7 @@ nav:
           - reference/catalog/index.md
           - heat_transfer: reference/catalog/heat_transfer.md
           - incompressible_flow: reference/catalog/incompressible_flow.md
+          - thermal_flow: reference/catalog/thermal_flow.md
           - linear_elasticity: reference/catalog/linear_elasticity.md
       - Coupling: reference/coupling.md
       - Expressions: reference/expressions.md
@@ -86,6 +87,11 @@ nav:
           - reference/benchmarks/linear_elasticity/pressure_tension.md
           - reference/benchmarks/linear_elasticity/standing_plate.md
           - reference/benchmarks/linear_elasticity/tension_two_ranks.md
+          - reference/benchmarks/thermal_flow/decaying_channel_bdf2.md
+          - reference/benchmarks/thermal_flow/decaying_channel_implicit_euler.md
+          - reference/benchmarks/thermal_flow/decaying_vortex.md
+          - reference/benchmarks/thermal_flow/heated_channel.md
+          - reference/benchmarks/thermal_flow/kovasznay_heat.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
           - MFEM: reference/backends/mfem.md

@@ -190,26 +190,6 @@ def _heat(
                 ambient=value(case, f"{pointer}/ambient", getattr(condition, "ambient", None)),
             )
         )
-    time_settings = None
-    solver = case.case.solver
-    if solver is not None and solver.time is not None:
-        t = solver.time
-        # The schema's default fills `scheme` too: only one the case wrote is the case's.
-        scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] | None = None
-        if "scheme" in t.model_fields_set:
-            scheme = plain(t.scheme)
-        scheme_by: Literal["case", "default", "character", "retry"] = "case"
-        if scheme is None and case.choices is not None and case.choices.time_scheme:
-            scheme, scheme_by = case.choices.time_scheme, case.choices.chosen_by
-        elif scheme is None:
-            scheme, scheme_by = "implicit_euler", "default"
-        time_settings = TimeSettings(
-            start=float(plain(t.start)) if t.start is not None else 0.0,
-            end=float(plain(t.end)),
-            step=float(plain(t.step)),
-            scheme=scheme,
-            chosen_by=scheme_by,
-        )
     return {
         "conductivity": float(plain(material["conductivity"])),
         "density": float(plain(material["density"])) if "density" in material else None,
@@ -221,8 +201,32 @@ def _heat(
             case, f"{base}/initial_temperature", physics.initial_temperature
         ),
         "conditions": conditions,
-        "time": time_settings,
+        "time": time_settings(case),
     }
+
+
+def time_settings(case: SICase) -> TimeSettings | None:
+    """Return the time stepping, with who chose the scheme; None for a steady run."""
+    solver = case.case.solver
+    if solver is None or solver.time is None:
+        return None
+    t = solver.time
+    # The schema's default fills `scheme` too: only one the case wrote is the case's.
+    scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] | None = None
+    if "scheme" in t.model_fields_set:
+        scheme = plain(t.scheme)
+    scheme_by: Literal["case", "default", "character", "retry"] = "case"
+    if scheme is None and case.choices is not None and case.choices.time_scheme:
+        scheme, scheme_by = case.choices.time_scheme, case.choices.chosen_by
+    elif scheme is None:
+        scheme, scheme_by = "implicit_euler", "default"
+    return TimeSettings(
+        start=float(plain(t.start)) if t.start is not None else 0.0,
+        end=float(plain(t.end)),
+        step=float(plain(t.step)),
+        scheme=scheme,
+        chosen_by=scheme_by,
+    )
 
 
 def _elasticity(

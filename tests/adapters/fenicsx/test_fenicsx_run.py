@@ -180,6 +180,7 @@ SWEEP = {
     "unit_square.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
     "lid_driven_cavity.yaml": ("refused", ["backend.unsupported_physics"]),
+    "heated_channel.yaml": ("refused", ["backend.unsupported_physics"]),
     "coupled_plates.yaml": ("failed", ["mesh.file_not_found"]),
     "coupled_one_way.yaml": ("failed", ["mesh.file_not_found"]),
     "minimal.json": ("refused", ["backend.not_well_posed"]),

@@ -1,0 +1,53 @@
+benchmark: omsys-benchmark/v1
+title: Developed flow in a channel heated through its wall
+problem: |
+  The lower half of a channel, $0 < x < 2$ m and $0 < y < 1$ m, with a wall at $y = 0$ and the
+  channel's plane of symmetry at $y = 1$ m. A fluid of density $\rho = 2$ kg/m³, viscosity
+  $\mu = 0.5$ Pa·s, conductivity $k = 1.5$ W/(m K) and specific heat $c_p = 0.5$ J/(kg K) enters
+  with a parabolic velocity, and the wall supplies 8 W/m². The flow and the temperature are
+  developed: along $x$ the velocity does not change, and the temperature rises everywhere by
+  4 K/m,
+
+  $$u_x = 3\,(2y - y^2), \qquad p = 1 + 3\,(2 - x), \qquad T = 300 + 4x + 8\left(\frac{y^3}{3} - \frac{y^4}{12}\right) - \frac{16}{3}\,y,$$
+
+  which satisfies $0 = -\partial p/\partial x + \mu\, \partial^2 u_x/\partial y^2$ and
+  $\rho c_p u_x\, \partial T/\partial x = k\, \partial^2 T/\partial y^2$.
+
+  Each condition of the flow is used: the velocity at the inlet and the wall, `slip` on the plane
+  of symmetry, a pressure of 1 Pa at the outlet, the temperature at the inlet, and a heat flux
+  through the wall and, since the temperature still rises there, 6 W/m² at the outlet. The run
+  starts from the exact solution and lasts 2 s, as long as the mean flow takes to cross the
+  channel. What the scheme changes on the mesh is then in the result.
+
+  The largest error at a node may be 1 % of how much the velocity (3 m/s) and the temperature
+  (about 12 K) vary, and 5 % of the pressure drop (6 Pa). OpenFOAM's pressure is less accurate
+  along the inlet, where it sets the normal derivative to 0. These bounds are omsys's own. A
+  wrong sign or factor in one of the conditions moves the solution by far more.
+source: >-
+  Exact solution by integration of the equations above. Developed flow between plates:
+  F. P. Incropera, D. P. DeWitt, T. L. Bergman and A. S. Lavine, "Fundamentals of heat and mass
+  transfer", 6th ed., Wiley, 2007, chapter 8.
+case: heated_channel.case.yaml
+exact:
+  velocity: ["3*(2*y - y^2)", "0", "0"]
+  pressure: "1 + 3*(2 - x)"
+  temperature: "300 + 4*x + 8*(y^3/3 - y^4/12) - 16/3*y"
+rules:
+  - rule: max_error
+    field: velocity
+    norm: nodal
+    tolerance: 0.03
+    time: 2
+    reason: 1 % of the largest velocity
+  - rule: max_error
+    field: pressure
+    norm: nodal
+    tolerance: 0.3
+    time: 2
+    reason: 5 % of the pressure drop; the pressure is less accurate along the inlet (ADR 0084)
+  - rule: max_error
+    field: temperature
+    norm: nodal
+    tolerance: 0.12
+    time: 2
+    reason: 1 % of how much the temperature varies

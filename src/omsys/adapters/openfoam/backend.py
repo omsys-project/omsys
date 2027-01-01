@@ -1,4 +1,7 @@
-"""The OpenFOAM backend: steady, laminar, incompressible flow in 2D (ADR 0084).
+"""The OpenFOAM backend: laminar, incompressible flow in 2D, with heat or without.
+
+Steady flow is `incompressible_flow` (ADR 0084), and flow that carries heat, in time,
+`thermal_flow` (ADR 0093).
 
 Its steps run in the ``openfoam`` environment, through the isolated runner; OpenFOAM
 runs in its container, which only the solver process that ``run`` starts uses.
@@ -13,10 +16,16 @@ from typing import Any
 
 from omsys.adapters.environments import environment_python
 from omsys.adapters.native.process import collect_results, read_diagnostics, run_solver
-from omsys.adapters.native.translate import known_dimension, vector_components
+from omsys.adapters.native.translate import (
+    known_dimension,
+    time_settings,
+    value,
+    vector_components,
+)
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.expressions import variables_of
 from omsys.model.generated import plain
-from omsys.model.generated.omsys_v0_1 import IncompressibleFlow, Material
+from omsys.model.generated.omsys_v0_1 import IncompressibleFlow, Material, ThermalFlow
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     CharacterSupport,
@@ -33,7 +42,16 @@ from omsys.pipeline.interfaces import (
 )
 
 from .container import DOCKER_VARIABLE, IMAGE, OPENFOAM_VERSION, unavailable
-from .problem import FLOW_FIELDS, FlowProblem, NonlinearSettings, VelocityBoundary
+from .problem import (
+    FLOW_FIELDS,
+    THERMAL_FIELDS,
+    FlowBoundary,
+    FlowProblem,
+    HeatBoundary,
+    NonlinearSettings,
+    ThermalFlowProblem,
+    VelocityBoundary,
+)
 
 OPENFOAM_BACKEND = "omsys.adapters.openfoam:OpenfoamBackend"
 """Import path of the backend, as the runner's worker loads it."""
@@ -42,6 +60,8 @@ ADAPTER_VERSION = "0.1.0"
 RELATIVE_TOLERANCE = 1e-6
 """Default bound on the initial residuals of the last iteration (ADR 0084)."""
 MAX_ITERATIONS = 10000
+MAX_STEP_ITERATIONS = 1000
+"""The most iterations in each time step, when the case gives none (ADR 0093)."""
 
 
 def openfoam_environment_python() -> list[str]:
@@ -59,7 +79,7 @@ def openfoam_environment_variables() -> dict[str, str]:
 
 
 class OpenfoamBackend:
-    """The ``omsys-backend/v1`` contract for OpenFOAM's ``simpleFoam``."""
+    """The ``omsys-backend/v1`` contract for OpenFOAM's incompressible solvers."""
 
     def capabilities(self) -> Manifest:
         """Return the capability manifest; it needs no Docker, since ``auto`` always asks."""
@@ -72,13 +92,23 @@ class OpenfoamBackend:
             physics={
                 "incompressible_flow": PhysicsSupport(
                     boundary_conditions=["velocity"], analyses=["steady"]
-                )
+                ),
+                "thermal_flow": PhysicsSupport(
+                    boundary_conditions=[
+                        "velocity",
+                        "slip",
+                        "pressure",
+                        "temperature",
+                        "heat_flux",
+                    ],
+                    analyses=["transient"],
+                ),
             },
             mesh_formats=["msh4"],
             dry_run=True,
             parallel=False,
             platforms=["linux-64", "linux-aarch64", "osx-arm64"],
-            characters=CharacterSupport(linearity=["nonlinear"], types=["elliptic"]),
+            characters=CharacterSupport(linearity=["nonlinear"], types=["elliptic", "parabolic"]),
         )
 
     def validate(self, case: SICase) -> CheckReport:
@@ -110,7 +140,9 @@ class OpenfoamBackend:
             command.append("--count")
         if resources.wall_time is not None:
             command += ["--wall-time", f"{resources.wall_time:.3f}"]
-        return run_solver(command, native, resources.wall_time, FLOW_FIELDS)
+        thermal = native.settings["application"] != "simpleFoam"
+        fields = THERMAL_FIELDS if thermal else FLOW_FIELDS
+        return run_solver(command, native, resources.wall_time, fields)
 
     def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
         """Return the result files the solver listed in ``results.json``."""
@@ -121,50 +153,105 @@ class OpenfoamBackend:
         return read_diagnostics(native, outcome)
 
 
-def problem_of(case: SICase, mesh: Mesh) -> FlowProblem:
+def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
     """Translate the case's one flow block on ``mesh``."""
     ((key, block),) = case.case.physics.items()
     physics = block.root
-    if not isinstance(physics, IncompressibleFlow):
+    if not isinstance(physics, IncompressibleFlow | ThermalFlow):
         raise TypeError(f"no native flow problem for {physics.type!r}")
     material = (case.case.materials or {})[plain(physics.material)]
     if not isinstance(material, Material):  # material files are read before any backend runs
         raise TypeError("the material was not read from its file (ADR 0064)")
     properties = {plain(k): plain(v) for k, v in material.root.items()}
     base = f"/physics/{plain(key)}"
-    conditions = []
-    for i, entry in enumerate(physics.boundary_conditions):
-        condition = plain(entry)
-        pointer = f"{base}/boundary_conditions/{i}"
-        region = plain(condition.boundary)
-        conditions.append(
-            VelocityBoundary(
-                pointer=pointer,
-                region=region,
-                tag=mesh.regions[region].tag,
-                components=vector_components(case, f"{pointer}/value", condition.value),
-            )
-        )
+    thermal = isinstance(physics, ThermalFlow)
     asked = case.case.solver.nonlinear if case.case.solver is not None else None
     tolerance = asked.relative_tolerance if asked is not None else None
     most = asked.max_iterations if asked is not None else None
-    return FlowProblem(
-        mesh="mesh.msh",
-        dimension=mesh.dimension,
-        physics=base,
-        domain_tag=mesh.regions[plain(physics.region)].tag,
-        density=float(properties["density"]),
-        dynamic_viscosity=float(properties["dynamic_viscosity"]),
-        conditions=conditions,
-        nonlinear=NonlinearSettings(
+    default = MAX_STEP_ITERATIONS if thermal else MAX_ITERATIONS
+    common: dict[str, Any] = {
+        "mesh": "mesh.msh",
+        "dimension": mesh.dimension,
+        "physics": base,
+        "domain_tag": mesh.regions[plain(physics.region)].tag,
+        "density": float(properties["density"]),
+        "dynamic_viscosity": float(properties["dynamic_viscosity"]),
+        "nonlinear": NonlinearSettings(
             relative_tolerance=RELATIVE_TOLERANCE if tolerance is None else tolerance,
-            max_iterations=MAX_ITERATIONS if most is None else most,
+            max_iterations=default if most is None else most,
         ),
+    }
+    given = []
+    for i, entry in enumerate(physics.boundary_conditions):
+        condition = plain(entry)
+        region = plain(condition.boundary)
+        pointer = f"{base}/boundary_conditions/{i}"
+        where = {"pointer": pointer, "region": region, "tag": mesh.regions[region].tag}
+        given.append((condition, where))
+    if not isinstance(physics, ThermalFlow):
+        conditions = [
+            VelocityBoundary(
+                **where, components=vector_components(case, f"{where['pointer']}/value", c.value)
+            )
+            for c, where in given
+        ]
+        return FlowProblem(**common, conditions=conditions)
+    flow, heat = [], []
+    for condition, where in given:
+        kind, pointer = condition.type, f"{where['pointer']}/value"
+        if kind in ("temperature", "heat_flux"):
+            amount = value(case, pointer, condition.value)
+            assert amount is not None
+            heat.append(HeatBoundary(**where, type=kind, value=amount))
+        elif kind == "velocity":
+            components = vector_components(case, pointer, condition.value)
+            flow.append(FlowBoundary(**where, type=kind, components=components))
+        elif kind == "pressure":
+            amount = value(case, pointer, condition.value)
+            flow.append(FlowBoundary(**where, type=kind, pressure=amount))
+        else:
+            flow.append(FlowBoundary(**where, type=kind))
+    velocity = physics.initial_velocity
+    start = value(case, f"{base}/initial_temperature", physics.initial_temperature)
+    time = time_settings(case)
+    if start is None or time is None:  # the catalog entry asks for both
+        raise TypeError("a thermal flow without a start")
+    return ThermalFlowProblem(
+        **common,
+        conductivity=float(properties["conductivity"]),
+        specific_heat=float(properties["specific_heat"]),
+        conditions=flow,
+        heat=heat,
+        initial_velocity=vector_components(case, f"{base}/initial_velocity", velocity),
+        initial_temperature=start,
+        time=time,
     )
 
 
-def settings_of(problem: FlowProblem) -> dict[str, Any]:
+def settings_of(problem: FlowProblem | ThermalFlowProblem) -> dict[str, Any]:
     """Return the settings the solver applies, for the run record."""
+    if isinstance(problem, ThermalFlowProblem):
+        return {
+            "application": "buoyantBoussinesqPimpleFoam",
+            "container_image": IMAGE,
+            "schemes": "second-order central for the convection and the diffusion",
+            "gravity": "none: the temperature does not act on the flow",
+            "time": problem.time.model_dump(mode="json"),
+            "nonlinear_solver": {
+                "method": "PIMPLE, repeated in each time step",
+                **problem.nonlinear.model_dump(mode="json"),
+            },
+            "node_values": {
+                "velocity": "interpolated: a linear least-squares fit to the cells around each "
+                "node; the velocity prescribed on a boundary that has one",
+                "pressure": "interpolated: a linear least-squares fit to the cells around each "
+                "node that have no face on a `velocity` or `slip` boundary, so extrapolated to "
+                "those; the pressure prescribed on a boundary that has one, and shifted to mean "
+                "0 where none has",
+                "temperature": "interpolated: a linear least-squares fit to the cells around "
+                "each node; the temperature prescribed on a boundary that has one",
+            },
+        }
     return {
         "application": "simpleFoam",
         "container_image": IMAGE,
@@ -208,7 +295,7 @@ def validate_case(case: SICase) -> list[Issue]:
             Issue(
                 "openfoam.setting_not_available",
                 "/solver/linear",
-                "SIMPLE solves its linear systems roughly, many times over, with solvers of its "
+                "OpenFOAM solves its linear systems roughly, many times over, with solvers of its "
                 "own; the OpenFOAM backend cannot apply `solver.linear`",
                 fix="remove `solver.linear`; `solver.nonlinear` says when the iteration stops",
             )
@@ -223,6 +310,23 @@ def validate_case(case: SICase) -> list[Issue]:
                 fix="use `relative_tolerance`",
             )
         )
+    time = solver.time if solver is not None else None
+    if (
+        time is not None
+        and "scheme" in time.model_fields_set
+        and plain(time.scheme) == "crank_nicolson"
+    ):
+        issues.append(
+            Issue(
+                "openfoam.setting_not_available",
+                "/solver/time/scheme",
+                "the OpenFOAM backend has no Crank-Nicolson scheme for a flow",
+                expected="implicit_euler, bdf2",
+                found="crank_nicolson",
+                fix="use `bdf2`, which is of order 2 in time too",
+            )
+        )
+    issues += _time_dependent(case)
     if known_dimension(case) == 3:
         issues.append(
             Issue(
@@ -237,7 +341,36 @@ def validate_case(case: SICase) -> list[Issue]:
     return issues
 
 
+def _time_dependent(case: SICase) -> list[Issue]:
+    """Report the conditions of a thermal flow that change in time, which are not supported."""
+    issues = []
+    for name, block in case.case.physics.items():
+        if not isinstance(block.root, ThermalFlow):
+            continue  # a steady flow refuses `t` in the core (ADR 0056)
+        base = f"/physics/{plain(name)}/boundary_conditions/"
+        issues += [
+            Issue(
+                "openfoam.time_dependent_condition",
+                pointer,
+                "the OpenFOAM backend keeps the conditions on a flow's boundary constant in "
+                "time, and this one depends on `t`",
+                found=given.formula,
+                fix="give a value without `t`",
+            )
+            for pointer, given in case.expressions.items()
+            if pointer.startswith(base) and "t" in variables_of(given.tree)
+        ]
+    return issues
+
+
 register(
+    ErrorCode(
+        "openfoam.time_dependent_condition",
+        "error",
+        "A condition on the boundary of a thermal flow depends on time, which the OpenFOAM "
+        "backend cannot apply.",
+        "Give a value without `t`.",
+    ),
     ErrorCode(
         "openfoam.docker_unavailable",
         "error",
@@ -283,9 +416,9 @@ register(
     ErrorCode(
         "openfoam.uniform_flow",
         "error",
-        "The velocity is the same on the whole boundary, and OpenFOAM's residuals cannot tell "
+        "The velocity prescribed does not vary, and OpenFOAM's residuals cannot tell "
         "when such a flow has converged.",
-        "Prescribe a velocity that varies along the boundary.",
+        "Prescribe a velocity that varies, such as 0 on a wall.",
     ),
     ErrorCode(
         "openfoam.unsupported_element",
@@ -296,7 +429,7 @@ register(
     ErrorCode(
         "openfoam.boundary_inside",
         "error",
-        "A velocity is prescribed on facets inside the domain.",
+        "A condition is prescribed on facets inside the domain.",
         "Prescribe it on the boundary of the domain.",
     ),
 )
