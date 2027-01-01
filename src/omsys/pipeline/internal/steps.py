@@ -93,6 +93,14 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 alternatives=tuple(manifest.platforms),
             )
         )
+    for name in case.case.coupling or {}:
+        issues.append(  # no backend can yet: the coupled launch is task M5-3 (ADR 0089)
+            Issue(
+                "backend.unsupported_coupling",
+                f"/coupling/{name}",
+                f"backend {manifest.name!r} cannot take part in a coupled run",
+            )
+        )
     analysis = case.analysis
     for name, block in case.case.physics.items():
         physics = block.root

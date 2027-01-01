@@ -95,3 +95,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0086](0086-nightly-ci.md) | The nightly CI tier | Accepted |
 | [0087](0087-asynchronous-jobs.md) | Asynchronous jobs: start, status, logs, cancel | Accepted |
 | [0088](0088-dolfinx-0-11.md) | The FEniCSx pin moves to dolfinx 0.11 | Accepted |
+| [0089](0089-coupling-section.md) | The `coupling` section | Accepted |

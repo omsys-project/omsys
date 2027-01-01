@@ -286,6 +286,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_platform",
         "backend.unsupported_character",
         "backend.cannot_run",
+        "backend.unsupported_coupling",
         "backend.run_failed",
         # Produced by a backend; asserted in tests/adapters.
         "backend.boundary_not_in_mesh",
@@ -469,3 +470,10 @@ def test_current_platform(
 def test_non_finite_residual_round_trips_as_none() -> None:
     diagnostics = Diagnostics(convergence=[ConvergenceRecord(iteration=3, residual=None)])
     assert Diagnostics.from_json(diagnostics.to_json()) == diagnostics
+
+
+def test_a_backend_that_cannot_couple_refuses_a_coupled_case() -> None:
+    issues = check_capabilities(manifest(), si_case("coupled_plates.yaml"))
+    assert ("backend.unsupported_coupling", "/coupling/contact") in [
+        (i.code, i.pointer) for i in issues
+    ]

@@ -1,0 +1,39 @@
+# Two plates in contact, each its own physics block (ADR 0089).
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: two_plates.step}
+mesh: {generator: gmsh, size: 2 cm}
+regions:
+  left: {dim: domain, select: {box: {min: [0 m, 0 m], max: [0.5 m, 1 m]}}}
+  right: {dim: domain, select: {box: {min: [0.5 m, 0 m], max: [1 m, 1 m]}}}
+  cold: {dim: boundary, select: {plane: {point: [0 m, 0 m], normal: [1, 0]}}}
+  hot: {dim: boundary, select: {plane: {point: [1 m, 0 m], normal: [1, 0]}}}
+  middle: {dim: boundary, select: {plane: {point: [0.5 m, 0 m], normal: [1, 0]}}}
+materials:
+  steel: {conductivity: 45 W/(m*K), density: 7850 kg/m^3, specific_heat: 460 J/(kg*K)}
+  copper: {conductivity: 400 W/(m*K), density: 8960 kg/m^3, specific_heat: 385 J/(kg*K)}
+physics:
+  plate:
+    type: heat_transfer
+    region: left
+    material: steel
+    initial_temperature: 20 degC
+    boundary_conditions:
+      - {boundary: cold, type: temperature, value: 20 degC}
+  block:
+    type: heat_transfer
+    region: right
+    material: copper
+    initial_temperature: 20 degC
+    boundary_conditions:
+      - {boundary: hot, type: temperature, value: 80 degC}
+coupling:
+  contact:
+    between: [plate, block]
+    interface: middle
+    exchange:
+      - {field: temperature, from: block}
+      - {field: heat_flux, from: plate}
+    strength: strong
+solver:
+  time: {end: 10 min, step: 10 s}

@@ -32,6 +32,7 @@ MODEL_AREAS = {
     "reference",
     "material",
     "units",
+    "coupling",
     "expression",
     "parameter",
 }

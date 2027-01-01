@@ -46,6 +46,7 @@ nav:
           - heat_transfer: reference/catalog/heat_transfer.md
           - incompressible_flow: reference/catalog/incompressible_flow.md
           - linear_elasticity: reference/catalog/linear_elasticity.md
+      - Coupling: reference/coupling.md
       - Expressions: reference/expressions.md
       - Parameters: reference/parameters.md
       - Materials: reference/materials.md

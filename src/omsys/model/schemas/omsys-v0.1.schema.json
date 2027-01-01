@@ -40,12 +40,20 @@
       }
     },
     "physics": {
-      "description": "Physics from the catalog, by a name of your choice. Exactly one in omsys/v0.1; several come with coupling.",
+      "description": "Physics from the catalog, by a name of your choice: one, or two joined by `coupling`.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 2,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/physics_block" }
+    },
+    "coupling": {
+      "description": "How two physics blocks act on each other across a boundary they share, by a name of your choice (ADR 0089). Required with two physics blocks.",
       "type": "object",
       "minProperties": 1,
       "maxProperties": 1,
       "propertyNames": { "$ref": "#/$defs/name" },
-      "additionalProperties": { "$ref": "#/$defs/physics_block" }
+      "additionalProperties": { "$ref": "#/$defs/coupling" }
     },
     "resources": { "$ref": "#/$defs/resources" },
     "solver": { "$ref": "#/$defs/solver" }
@@ -859,6 +867,95 @@
           "description": "Prescribed velocity, by component; components left out are 0.",
           "$ref": "#/$defs/vector_field",
           "x-omsys-dimension": "velocity"
+        }
+      }
+    },
+    "coupling": {
+      "title": "Coupling",
+      "description": "What two physics blocks exchange across an interface, and how strongly they are coupled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["between", "interface", "exchange", "strength"],
+      "properties": {
+        "between": {
+          "description": "The two physics blocks, by name.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "interface": {
+          "description": "The boundary region the two blocks' domains share.",
+          "$ref": "#/$defs/name"
+        },
+        "exchange": {
+          "description": "The fields exchanged, each with the block it comes from. The other block takes the field as its condition on the interface.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/exchange" }
+        },
+        "strength": {
+          "description": "`one_way`: one block acts on the other, which does not act back. `two_way`: both act on each other, each computed once per time step. `strong`: both, repeated within each time step until the exchanged fields no longer change.",
+          "type": "string",
+          "enum": ["one_way", "two_way", "strong"]
+        },
+        "advanced": { "$ref": "#/$defs/coupling_advanced" }
+      }
+    },
+    "exchange": {
+      "title": "Exchange",
+      "description": "One field one block gives the other on the interface.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "from"],
+      "properties": {
+        "field": {
+          "description": "`temperature`: that of the block it comes from. `heat_flux`: the heat leaving that block, which enters the other, per unit area.",
+          "type": "string",
+          "enum": ["temperature", "heat_flux"]
+        },
+        "from": { "description": "The physics block that computes it.", "$ref": "#/$defs/name" }
+      }
+    },
+    "coupling_advanced": {
+      "title": "CouplingAdvanced",
+      "description": "Settings omsys otherwise chooses, and records in the run record. The solution should not depend on them, only whether and how fast it is reached, and how values pass between meshes that do not match.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scheme": {
+          "description": "`serial`: the blocks take turns, the second using what the first just computed. `parallel`: both compute at the same time, from each other's last values.",
+          "type": "string",
+          "enum": ["serial", "parallel"]
+        },
+        "relative_tolerance": {
+          "description": "`strong` only: a time step is done when the temperature exchanged changes by no more than this from one repeat to the next, relative to its norm in kelvin.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        },
+        "max_iterations": {
+          "description": "`strong` only: the most times one time step is repeated. A step that needs more fails the run.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "acceleration": {
+          "description": "`strong` only: how the next guess is made from the last ones.",
+          "type": "string",
+          "enum": ["none", "constant", "aitken", "quasi_newton"]
+        },
+        "relaxation": {
+          "description": "`strong` only: the share of a new value taken into the next guess, for every step with `constant` and for the first with `aitken` and `quasi_newton`.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "mapping": {
+          "description": "How a field passes between the two meshes on the interface: from the `nearest_neighbor`, or interpolated with radial basis functions (`rbf`).",
+          "type": "string",
+          "enum": ["nearest_neighbor", "rbf"]
         }
       }
     },

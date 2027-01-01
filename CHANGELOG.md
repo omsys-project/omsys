@@ -81,6 +81,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Acceptance case of milestone M4: the lid-driven cavity on OpenFOAM matches Ghia et al. within the benchmark's tolerance, FEniCSx and MFEM refuse it and suggest OpenFOAM, and `--backend auto` chooses it, through the `omsys` command line and through a scripted MCP session, in CI (`tests/acceptance/test_lid_driven_cavity.py`).
 - Benchmark rules with `norm: l2` measure vector and tensor fields too, over all components (ADR 0084).
 - Asynchronous jobs: `omsys start` runs `run` or `verify` in a process of its own and returns at once; `omsys status`, `logs` and `cancel` follow and stop it. The same four MCP tools let an agent follow a run that outlasts its client's time limit (ADR 0087).
+- `coupling` section in schema `omsys/v0.1`: a case can hold two physics blocks that exchange a temperature and a heat flux across a boundary they share, one-way, two-way or strongly. `omsys check` validates it; no backend runs it yet (ADR 0089).
 
 ### Changed
 

@@ -289,6 +289,48 @@ register(
         "Give each boundary a condition; a wall at rest is a `velocity` of 0 m/s.",
     ),
     _e(
+        "coupling.required",
+        "The case has two physics blocks and does not say how they act on each other.",
+        "Add a `coupling` section, or run each block as a case of its own.",
+    ),
+    _e(
+        "coupling.unknown_physics",
+        "A coupling names a physics block that is not there, or not one it couples.",
+        "Use a name from `alternatives`.",
+    ),
+    _e(
+        "coupling.time_required",
+        "A coupled case has no `solver.time`; a coupled run steps through time.",
+        "Add `solver.time`. A steady state is where a long enough run ends.",
+    ),
+    _e(
+        "coupling.same_region",
+        "The two coupled blocks are on the same region, so they share no interface.",
+        "Give each block a region of its own.",
+    ),
+    _e(
+        "coupling.invalid_exchange",
+        "The fields exchanged do not fit the coupling's strength.",
+        "Exchange one field for `one_way`, and two, one from each block, for `two_way` and "
+        "`strong`.",
+    ),
+    _e(
+        "coupling.unsupported_field",
+        "A coupled block's physics does not have the field exchanged.",
+        "Exchange a field both blocks' catalog entries list as a coupling field.",
+    ),
+    _e(
+        "coupling.condition_on_interface",
+        "A block has a thermal boundary condition where the coupling already gives it one.",
+        "Remove the block's own temperature, heat flux or convection on the interface.",
+    ),
+    _e(
+        "coupling.setting_not_used",
+        "An advanced setting of a coupling would have no effect with its strength or its "
+        "acceleration.",
+        "Remove the setting, or make the change `fix` names.",
+    ),
+    _e(
         "model.invalid_time_range",
         "The end time is not after the start time.",
         "Make `solver.time.end` greater than `solver.time.start`.",
