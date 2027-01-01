@@ -23,7 +23,8 @@ from omsys.adapters.native.vtkhdf import write_field
 from omsys.adapters.openfoam.foam import (
     EMPTY,
     PRESSURE_CONDITION,
-    TimeStep,
+    judged,
+    largest,
     patch,
     read_internal,
     read_steps,
@@ -59,26 +60,6 @@ SYSTEMS = {"velocity": ("Ux", "Uy"), "pressure": ("p_rgh",), "temperature": ("T"
 
 MARGIN = 0.5
 """The share of the tolerance OpenFOAM stops at."""
-
-
-def judged(step: TimeStep) -> tuple[int, dict[str, float]]:
-    """Return the iteration a time step is judged by, counted from 1, and its residuals.
-
-    OpenFOAM makes one more iteration after the one that met the tolerance. Near a steady
-    state the residuals of that one are round-off and can be above the tolerance again, so
-    the better of the last two counts. Without an iteration it is 0 with no residuals.
-    """
-    count = len(step.residuals)
-    if count == 0:
-        return 0, {}
-    last = range(max(count - 1, 1), count + 1)
-    best = min(last, key=lambda n: _largest(step.residuals[n - 1]))
-    return best, step.residuals[best - 1]
-
-
-def _largest(residuals: dict[str, float]) -> float:
-    values = residuals.values()
-    return max(values, default=0.0) if all(map(math.isfinite, values)) else math.inf
 
 
 def _listed(kind: str, rows: str, count: int) -> str:
@@ -330,7 +311,7 @@ class ThermalSolver(PlaneSolver):
         for step in done:
             now = problem.time.start + step.time
             count, residuals = judged(step)
-            worst = _largest(residuals)
+            worst = largest(residuals)
             for system, names in SYSTEMS.items():
                 values = [residuals[n] for n in names if n in residuals]
                 if not values:

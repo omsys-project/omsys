@@ -25,8 +25,7 @@ from omsys.adapters.openfoam.container import (
     docker_command,
     run_openfoam,
 )
-from omsys.adapters.openfoam.foam import read_steps
-from omsys.adapters.openfoam.thermal import judged
+from omsys.adapters.openfoam.foam import judged, read_steps
 from omsys.pipeline.interfaces import Resources, manifest_schema
 
 CAVITY = (VALID / "lid_driven_cavity.yaml").read_text("utf-8")

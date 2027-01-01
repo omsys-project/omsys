@@ -7,6 +7,7 @@ without a search.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -231,6 +232,27 @@ def read_steps(log: str) -> list[TimeStep]:
                 residuals[-1].setdefault(name, float(value))
         found[time] = TimeStep(float(time), residuals)
     return list(found.values())
+
+
+def judged(step: TimeStep) -> tuple[int, dict[str, float]]:
+    """Return the iteration a time step is judged by, counted from 1, and its residuals.
+
+    OpenFOAM makes one more iteration after the one that met the tolerance. Near a steady
+    state the residuals of that one are round-off and can be above the tolerance again, so
+    the better of the last two counts. Without an iteration it is 0 with no residuals.
+    """
+    count = len(step.residuals)
+    if count == 0:
+        return 0, {}
+    last = range(max(count - 1, 1), count + 1)
+    best = min(last, key=lambda n: largest(step.residuals[n - 1]))
+    return best, step.residuals[best - 1]
+
+
+def largest(residuals: dict[str, float]) -> float:
+    """Return the largest residual: 0 without any, infinite when one is not a number."""
+    values = residuals.values()
+    return max(values, default=0.0) if all(map(math.isfinite, values)) else math.inf
 
 
 def times_written(directory: Path) -> list[Path]:
