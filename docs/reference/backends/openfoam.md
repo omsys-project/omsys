@@ -21,7 +21,7 @@ The second command downloads the image, pinned by its digest, for Linux on x86_6
 
 `OMSYS_DOCKER` names the `docker` command when it is not on the `PATH` or in Docker's usual places. `OMSYS_OPENFOAM_PYTHON` names another Python with numpy, h5py and Gmsh's Python module.
 
-The container has no network and sees only the run's OpenFOAM case, `native/openfoam`. It stops when the run stops, and at the wall time.
+The container has no network and sees only the run's OpenFOAM case, `native/openfoam`; in a coupled run, also what is [below](#coupled-runs). It stops when the run stops, and at the wall time.
 
 ## What it supports
 
@@ -33,10 +33,23 @@ The container has no network and sees only the run's OpenFOAM case, `native/open
 | Mesh | Gmsh `.msh` 4.1 with physical groups; triangles of order 1, in the x-y plane, in one piece |
 | Schemes | second-order central differences, corrected for skewed and non-orthogonal faces |
 | Ranks | one: `parallel: false` |
+| Coupled runs | `thermal_flow`: takes a heat flux, gives a temperature |
 | Dry runs | yes: `omsys dry-run` counts the unknowns, two of `velocity` and one each of `pressure` and `temperature` per cell; it needs Docker's image to be present, as `omsys check` does |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
 | Characters | nonlinear; elliptic and parabolic |
 | Results | `velocity.vtkhdf`, `pressure.vtkhdf` and, for `thermal_flow`, `temperature.vtkhdf`, at the mesh nodes. In time, at the start and every step; the pressure has no value at the start |
+
+## Coupled runs
+
+In a [coupled case](../coupling.md), a `thermal_flow` block exchanges heat with another block, such as a solid on FEniCSx ([ADR 0094](../../adr/0094-openfoam-in-a-coupled-run.md)). This needs preCICE and its OpenFOAM adapter as libraries the container can load:
+
+```bash
+pixi run openfoam-precice
+```
+
+It builds them in OpenCFD's development image, which it downloads, and puts them into the `openfoam` environment. `OMSYS_OPENFOAM_PRECICE` names another folder that holds them. The adapter is under the GPL; omsys does not distribute it.
+
+A coupled run mounts that folder, read-only, and the run's `coupling` folder into the container. The container still has no network: the backend carries the other solver's connection into it.
 
 ## When it stops
 
@@ -71,6 +84,8 @@ OpenFOAM computes one value per cell. The backend interpolates them to the mesh 
 - `backend.timed_out`: the run passed its wall time and was stopped.
 - `openfoam.docker_unavailable`, `openfoam.image_missing`: the container cannot start.
 - `openfoam.container_failed`: the container ended before solving; `native/engine.log` has what Docker said.
+- `backend.precice_missing`: a coupled case needs the libraries `pixi run openfoam-precice` builds.
+- `openfoam.port_unavailable`: in a coupled run, the port for the other solver was taken in the meantime.
 - `openfoam.two_dimensions_only`, `openfoam.outside_xy_plane`, `openfoam.unsupported_element`, `openfoam.boundary_inside`: the mesh is not one the backend solves on.
 - `backend.not_well_posed`: the domain is in pieces that share no edge, so nothing relates their pressures.
 - `openfoam.time_dependent_condition`: a condition on the boundary depends on `t`.

@@ -1,0 +1,40 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: cooling_layers.geo}
+mesh: {generator: gmsh, size: 0.04 m}
+materials:
+  fluid:
+    density: 2 kg/m^3
+    dynamic_viscosity: 1 Pa*s
+    conductivity: 1.2 W/(m*K)
+    specific_heat: 3 J/(kg*K)
+  solid: {conductivity: 1.2 W/(m*K), density: 3 kg/m^3, specific_heat: 2 J/(kg*K)}
+physics:
+  fluid_layer:
+    type: thermal_flow
+    region: upper
+    material: fluid
+    initial_velocity: {x: 0 m/s}
+    initial_temperature: {expression: "300 + 10*sin(pi*y/2)", unit: K}
+    boundary_conditions:
+      - {boundary: left, type: velocity, value: {x: 0 m/s}}
+      - {boundary: right, type: velocity, value: {x: 0 m/s}}
+      - {boundary: top, type: velocity, value: {x: 0 m/s}}
+      - {boundary: shared, type: velocity, value: {x: 0 m/s}}
+  solid_layer:
+    type: heat_transfer
+    region: lower
+    material: solid
+    initial_temperature: {expression: "300 + 10*sin(pi*y/2)", unit: K}
+    boundary_conditions:
+      - {boundary: bottom, type: temperature, value: 300 K}
+coupling:
+  contact:
+    between: [fluid_layer, solid_layer]
+    interface: shared
+    exchange:
+      - {field: temperature, from: fluid_layer}
+      - {field: heat_flux, from: solid_layer}
+    strength: strong
+solver:
+  time: {end: 1 s, step: 0.1 s, scheme: implicit_euler}

@@ -3,7 +3,7 @@
 A case can hold two physics blocks that act on each other across a boundary they share, each solved by an engine of its own ([ADR 0089](../adr/0089-coupling-section.md)).
 
 !!! note "What is solved so far"
-    FEniCSx takes part in a coupled run, for heat conduction in both blocks ([ADR 0092](../adr/0092-fenicsx-in-a-coupled-run.md)). OpenFOAM and MFEM refuse a coupled case with `backend.unsupported_coupling`. A fluid beside a solid comes with milestone M5 ([roadmap](../roadmap.md)).
+    FEniCSx takes part in a coupled run with `heat_transfer`, in one block or both ([ADR 0092](../adr/0092-fenicsx-in-a-coupled-run.md)), and OpenFOAM with `thermal_flow` ([ADR 0094](../adr/0094-openfoam-in-a-coupled-run.md)). MFEM refuses a coupled case with `backend.unsupported_coupling`.
 
 ```yaml
 physics:
@@ -48,7 +48,7 @@ The fields are those both blocks have as coupling fields in the [catalog](catalo
 - `temperature`: the temperature of the block it comes from.
 - `heat_flux`: the heat leaving that block per unit area. It enters the other block, as a `heat_flux` condition does.
 
-Which block gives which field does not change what a `strong` coupling solves, but it can change whether its steps converge.
+Which block gives which field does not change what a `strong` coupling solves, but it can change whether its steps converge. FEniCSx can take and give either field. OpenFOAM takes a heat flux and gives a temperature, so beside a flow write `{ field: temperature, from: <flow> }` and `{ field: heat_flux, from: <solid> }`.
 
 ## Strength
 
@@ -99,3 +99,5 @@ omsys query runs/plates-1 stats temperature --block plate
 omsys couples solvers with [preCICE](https://precice.org) and writes its configuration from this section ([ADR 0090](../adr/0090-precice-configuration.md)). There is nothing to write by hand.
 
 FEniCSx needs preCICE in its own environment, where `pixi run precice` builds it. Without it, FEniCSx refuses a coupled case with `backend.precice_missing`. It couples the time schemes `implicit_euler` and `bdf2`, not `crank_nicolson`.
+
+OpenFOAM needs it in its container, for which `pixi run openfoam-precice` builds it, with preCICE's OpenFOAM adapter ([OpenFOAM backend](backends/openfoam.md#coupled-runs)).

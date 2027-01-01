@@ -1,9 +1,10 @@
-"""Running OpenFOAM in its official container image, and stopping it (ADR 0084).
+"""Running OpenFOAM in its official container image, and stopping it (ADR 0084, ADR 0094).
 
 The image is pinned by digest and never pulled by a run. The container has no network
-and sees one folder, the OpenFOAM case. It ends with the process that started it: its
-script stops the solver when its standard input closes, which happens however that
-process dies, and ``timeout`` stops it at the wall time in any event.
+and sees one folder, the OpenFOAM case; in a coupled run also preCICE's libraries, to read,
+and the folder in which the two solvers find each other (ADR 0094). It ends with the process
+that started it: its script stops the solver when its standard input closes, which happens
+however that process dies, and ``timeout`` stops it at the wall time in any event.
 """
 
 from __future__ import annotations
@@ -11,9 +12,14 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
+import uuid
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
+from omsys.adapters.openfoam.relay import relay
 from omsys.model.errors import Issue
+from omsys.pipeline.interfaces import CouplingPart
 
 OPENFOAM_VERSION = "v2512"
 IMAGE = (
@@ -33,11 +39,22 @@ _PLACES = (
 LABEL = "omsys.openfoam"
 """Label of every container omsys starts; its value is the case folder."""
 
+PRECICE_VARIABLE = "OMSYS_OPENFOAM_PRECICE"
+"""Names the folder with preCICE's libraries for the container, when it is another."""
+PRECICE_FOLDER = Path(
+    os.environ.get(PRECICE_VARIABLE) or Path(sys.prefix) / "share" / "omsys" / "openfoam-precice"
+)
+"""Where `pixi run openfoam-precice` puts preCICE and its OpenFOAM adapter."""
+PRECICE_LIBRARY = "libpreciceAdapterFunctionObject.so"
+_INSIDE = "/opt/omsys-precice"
+"""Where the container sees them."""
+
 QUERY_TIMEOUT = 20.0
 """Seconds Docker has to answer a question about itself."""
 
 _SCRIPT = f"""
 source /usr/lib/openfoam/openfoam{OPENFOAM_VERSION[1:]}/etc/bashrc > /dev/null 2>&1
+export LD_LIBRARY_PATH="{_INSIDE}:$LD_LIBRARY_PATH"
 exec 3<&0
 ( checkMesh > checkMesh.log 2>&1; exec "$1" > "$1.log" 2>&1 ) < /dev/null &
 work=$!
@@ -107,6 +124,18 @@ def unavailable() -> Issue | None:
     return None
 
 
+def precice_missing(pointer: str) -> Issue | None:
+    """Return that the container has no preCICE to load, or None when it has."""
+    if (PRECICE_FOLDER / PRECICE_LIBRARY).is_file():
+        return None
+    return Issue(
+        "backend.precice_missing",
+        pointer,
+        f"preCICE's libraries for OpenFOAM's container are not in {PRECICE_FOLDER}",
+        fix="build them: pixi run openfoam-precice",
+    )
+
+
 def image_platform() -> str:
     """Return the platform of the image on this machine, such as ``linux/arm64``."""
     known, said = _ask("image", "inspect", IMAGE, "--format", "{{.Os}}/{{.Architecture}}")
@@ -125,15 +154,19 @@ def _user() -> list[str]:
     return [f"--user={os.getuid()}:{os.getgid()}"]
 
 
-def _mount(directory: Path) -> str:
-    source = f"source={directory}".replace('"', '""')
-    return f'type=bind,"{source}",target=/case'
+def _mount(directory: Path, target: str, *options: str) -> str:
+    source, place = (v.replace('"', '""') for v in (f"source={directory}", f"target={target}"))
+    return ",".join(["--mount=type=bind", f'"{source}"', f'"{place}"', *options])
 
 
-def run_openfoam(directory: Path, application: str, wall_time: float | None) -> int:
+def run_openfoam(
+    directory: Path, application: str, wall_time: float | None, part: CouplingPart | None = None
+) -> int:
     """Check the mesh and run ``application`` on the case in ``directory``; return its status.
 
-    Their output goes to ``checkMesh.log`` and ``<application>.log`` there.
+    Their output goes to ``checkMesh.log`` and ``<application>.log`` there. ``part`` is the
+    solver's part in a coupled run: the other solver then reaches it on ``part.port``, and
+    ``relay.PortUnavailable`` says that the port is taken.
     """
     docker = docker_command()
     if docker is None:
@@ -142,8 +175,16 @@ def run_openfoam(directory: Path, application: str, wall_time: float | None) -> 
     command = [docker, "run", "--rm", "--interactive", "--pull=never", "--network=none"]
     command += ["--cap-drop=ALL", "--security-opt=no-new-privileges"]
     command += [*_user(), f"--label={LABEL}={directory}"]
-    command += [f"--mount={_mount(directory)}", "--workdir=/case", "--entrypoint="]
+    command += [_mount(directory, "/case"), "--workdir=/case", "--entrypoint="]
+    name = f"omsys-{uuid.uuid4().hex}"
+    carried: AbstractContextManager[None] = nullcontext()
+    if part is not None:
+        assert part.configuration is not None and part.port is not None
+        shared = part.configuration.parent  # both solvers must see it under one path
+        command += [f"--name={name}", _mount(shared, str(shared))]
+        command += [_mount(PRECICE_FOLDER, _INSIDE, "readonly")]
+        carried = relay(docker, name, part.port)
     command += [IMAGE, *limit, "/bin/bash", "-c", _SCRIPT, "omsys", application]
-    with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
+    with carried, subprocess.Popen(command, stdin=subprocess.PIPE) as process:
         # Nothing is written to the pipe; it closes when this process ends, however it does.
         return process.wait()

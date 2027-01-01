@@ -25,6 +25,7 @@ pixi install -e fenicsx  # the FEniCSx backend's own environment, for its tests
 pixi run precice         # builds preCICE into it, for the coupling tests
 pixi install -e openfoam # the OpenFOAM backend's, whose tests also need Docker and:
 pixi run openfoam-image  # the OpenFOAM container image
+pixi run openfoam-precice  # builds preCICE for that container, for the coupled tests
 pixi install -e vtk      # VTK alone, to open result files in tests
 pixi run pre-commit install
 ```

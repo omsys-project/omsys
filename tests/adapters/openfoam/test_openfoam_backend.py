@@ -7,27 +7,36 @@ used through the command line and MCP in ``tests/acceptance/test_lid_driven_cavi
 import json
 import os
 import signal
+import socket
 import subprocess
+import threading
 import time
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from engines import ROOT, VALID, backend, case_from, mesh_of, require, run_on, solve
+from engines import ENGINES, GMSH, ROOT, VALID, backend, case_from, mesh_of, require, run_on, solve
 from jsonschema import Draft202012Validator
 
+from omsys.adapters.gmsh import GMSH_MESHER
 from omsys.adapters.openfoam.backend import OpenfoamBackend, validate_case
 from omsys.adapters.openfoam.container import (
     DOCKER_VARIABLE,
     IMAGE,
     LABEL,
     OPENFOAM_VERSION,
+    PRECICE_LIBRARY,
     docker_command,
     run_openfoam,
 )
 from omsys.adapters.openfoam.foam import judged, read_steps
+from omsys.adapters.openfoam.relay import PortUnavailable, relay
 from omsys.pipeline.interfaces import Resources, manifest_schema
+from omsys.pipeline.internal.coupling import parts
+from omsys.pipeline.internal.run import Component, PerBlock, RunResult, run_case
 
+COUPLED = ROOT / "benchmarks" / "coupled"
 CAVITY = (VALID / "lid_driven_cavity.yaml").read_text("utf-8")
 CHANNEL = (VALID / "heated_channel.yaml").read_text("utf-8")
 SOLVER = "\nsolver: {nonlinear: {%s}}\n"
@@ -116,6 +125,107 @@ def geometry(text: str) -> str:
     start = next(n for n, line in enumerate(lines) if line.startswith("geometry:"))
     end = next(n for n in range(start + 1, len(lines)) if lines[n][:1].strip())
     return "\n".join(lines[start:end]).rstrip()
+
+
+# --- in a coupled run (ADR 0094) --------------------------------------------------------------
+
+
+def test_the_libraries_are_built_for_the_release_the_container_runs() -> None:
+    text = (ROOT / "tools" / "openfoam_precice" / "Dockerfile").read_text("utf-8")
+    assert f"/openfoam{OPENFOAM_VERSION.removeprefix('v')}/etc/bashrc" in text
+
+
+def test_a_coupled_case_needs_precice_for_the_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = tmp_path / "docker"
+    command.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    command.chmod(0o755)
+    monkeypatch.setenv(DOCKER_VARIABLE, str(command))
+    monkeypatch.setattr("omsys.adapters.openfoam.container.PRECICE_FOLDER", tmp_path)
+    whole = case_from((COUPLED / "channel_on_slab.case.yaml").read_text("utf-8"), COUPLED)
+    case = parts(whole)["flow"]
+    assert [i.code for i in OpenfoamBackend().validate(case).issues] == ["backend.precice_missing"]
+    (tmp_path / PRECICE_LIBRARY).touch()
+    assert OpenfoamBackend().validate(case).ok
+
+
+@pytest.fixture
+def relayed(tmp_path: Path) -> Iterator[tuple[int, int]]:
+    """Relay a port with a stand-in for ``docker exec`` that runs here, on another port."""
+    with socket.create_server(("127.0.0.1", 0)) as one, socket.create_server(("127.0.0.1", 0)) as b:
+        outside, inside = one.getsockname()[1], b.getsockname()[1]
+    command = tmp_path / "docker"
+    command.write_text(f'#!/bin/sh\nshift 3\nexec "$1" "$2" "$3" {inside}\n', encoding="utf-8")
+    command.chmod(0o755)
+    with relay(str(command), "container", outside):
+        yield outside, inside
+
+
+def test_the_relay_carries_both_ways_to_the_end(relayed: tuple[int, int]) -> None:
+    outside, inside = relayed
+    sent = os.urandom(3_000_000)  # more than any buffer on the way
+
+    def read(peer: socket.socket) -> bytes:
+        return b"".join(iter(lambda: peer.recv(65536), b""))
+
+    def answer() -> None:
+        peer, _ = server.accept()
+        with peer:
+            peer.sendall(read(peer)[::-1])  # once the other side has sent all of it
+
+    with socket.create_connection(("127.0.0.1", outside), timeout=60) as client:
+        # Nothing listened inside when it connected: preCICE may take a while to.
+        time.sleep(0.5)
+        with socket.create_server(("127.0.0.1", inside)) as server:
+            thread = threading.Thread(target=answer)
+            thread.start()
+            client.sendall(sent)
+            client.shutdown(socket.SHUT_WR)
+            assert read(client) == sent[::-1]
+            thread.join()
+
+
+def test_a_port_that_is_taken_is_reported() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        with pytest.raises(PortUnavailable, match=str(port)), relay("docker", "container", port):
+            pass
+
+
+def test_a_flow_cannot_take_a_temperature(tmp_path: Path) -> None:
+    text = (COUPLED / "channel_on_slab.case.yaml").read_text("utf-8")
+    swapped = text.replace("temperature, from: flow", "temperature, from: plate").replace(
+        "heat_flux, from: plate", "heat_flux, from: flow"
+    )
+    assert swapped != text
+    result = run_coupled(swapped, tmp_path)
+    record = json.loads((result.directory / "run.json").read_text("utf-8"))
+    assert record["status"] == "refused"
+    assert {i.code for i in result.issues} == {"backend.unsupported_coupling"}
+
+
+def test_the_container_stops_when_the_other_solver_fails(tmp_path: Path) -> None:
+    text = (COUPLED / "channel_on_slab.case.yaml").read_text("utf-8")
+    result = run_coupled(f"{text}  linear: {{method: cg, max_iterations: 1}}\n", tmp_path)
+    assert not result.ok
+    wait_for(False, result.directory / "blocks" / "flow" / "native")
+
+
+def run_coupled(text: str, tmp_path: Path) -> RunResult:
+    """Run a case in ``benchmarks/coupled``, the flow on OpenFOAM and the plate on FEniCSx."""
+    require("gmsh", "precice", "openfoam", "openfoam_precice")
+    case = tmp_path / "case.yaml"
+    case.write_text(text, "utf-8")
+    return run_case(
+        case,
+        tmp_path / "run",
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=PerBlock(
+            {"flow": Component(*ENGINES["openfoam"]), "plate": Component(*ENGINES["fenicsx"])}
+        ),
+        source_directory=COUPLED,
+    )
 
 
 # --- with the container -----------------------------------------------------------------------
@@ -357,8 +467,6 @@ def test_the_container_stops_at_the_wall_time(tmp_path: Path) -> None:
 
 
 def test_the_container_stops_when_the_solver_process_is_killed(tmp_path: Path) -> None:
-    from engines import ENGINES
-
     case = case_from(SLOW)
     remote = backend("openfoam", tmp_path)
     native = remote.translate(case, mesh_of(case, tmp_path), tmp_path / "native")

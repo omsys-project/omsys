@@ -17,7 +17,7 @@ htmlcov/
 # pixi environments (pixi.lock is committed)
 .pixi/
 
-# preCICE, built by `pixi run precice`
+# preCICE, built by `pixi run precice` and `pixi run openfoam-precice`
 .cache/
 
 # Documentation build

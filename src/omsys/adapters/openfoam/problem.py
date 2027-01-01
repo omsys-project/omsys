@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from omsys.adapters.native.problem import Axis, TimeSettings, Value
-from omsys.pipeline.interfaces import Message
+from omsys.pipeline.interfaces import CouplingPart, Message
 
 FLOW_FIELDS = ("velocity", "pressure")
 THERMAL_FIELDS = ("velocity", "pressure", "temperature")
@@ -91,3 +91,6 @@ class ThermalFlowProblem(Message):
     initial_temperature: Value
     time: TimeSettings
     nonlinear: NonlinearSettings
+    coupling: CouplingPart | None = None
+    interface_tag: int | None = None
+    """The physical group of the interface, in a coupled run."""

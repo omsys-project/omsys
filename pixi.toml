@@ -78,6 +78,9 @@ python-gmsh = "*"
 numpy = ">=2"
 h5py = "*"
 
+[feature.openfoam.tasks]
+openfoam-precice = { cmd = "python tools/build_openfoam_precice.py", description = "Build preCICE and its OpenFOAM adapter for OpenFOAM's container (ADR 0094)" }
+
 # VTK alone, to open result files with the reader ParaView uses (tests only; ADR 0058).
 [feature.vtk.dependencies]
 vtk-base = "*"

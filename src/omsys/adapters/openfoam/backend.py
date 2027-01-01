@@ -30,6 +30,7 @@ from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     CharacterSupport,
     CheckReport,
+    CouplingSupport,
     Diagnostics,
     Manifest,
     Mesh,
@@ -41,7 +42,13 @@ from omsys.pipeline.interfaces import (
     SICase,
 )
 
-from .container import DOCKER_VARIABLE, IMAGE, OPENFOAM_VERSION, unavailable
+from .container import (
+    DOCKER_VARIABLE,
+    IMAGE,
+    OPENFOAM_VERSION,
+    precice_missing,
+    unavailable,
+)
 from .problem import (
     FLOW_FIELDS,
     THERMAL_FIELDS,
@@ -102,6 +109,9 @@ class OpenfoamBackend:
                         "heat_flux",
                     ],
                     analyses=["transient"],
+                    coupling=CouplingSupport(
+                        takes=["heat_flux"], gives=["temperature"], listens=True
+                    ),
                 ),
             },
             mesh_formats=["msh4"],
@@ -114,6 +124,9 @@ class OpenfoamBackend:
     def validate(self, case: SICase) -> CheckReport:
         """Report what the manifest cannot express, and whether the container can start."""
         issues = validate_case(case)
+        if case.coupling is not None:
+            lacking = precice_missing(case.coupling.pointer)
+            issues += [] if lacking is None else [lacking]
         missing = unavailable()
         return CheckReport(issues=issues if missing is None else [*issues, missing])
 
@@ -225,6 +238,8 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
         initial_velocity=vector_components(case, f"{base}/initial_velocity", velocity),
         initial_temperature=start,
         time=time,
+        coupling=case.coupling,
+        interface_tag=None if case.coupling is None else mesh.regions[case.coupling.interface].tag,
     )
 
 
@@ -364,6 +379,12 @@ def _time_dependent(case: SICase) -> list[Issue]:
 
 
 register(
+    ErrorCode(
+        "openfoam.port_unavailable",
+        "error",
+        "In a coupled run, the port on which the other solver reaches OpenFOAM is taken.",
+        "Run it again: another port is chosen.",
+    ),
     ErrorCode(
         "openfoam.time_dependent_condition",
         "error",

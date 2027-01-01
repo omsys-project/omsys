@@ -82,4 +82,4 @@ Decided on what was measured while they were written:
 
 - `omsys/v0.1` is still open ([0046](0046-schema-v0-1-part-1.md)), so no version bump is needed.
 - A long time step on a fine mesh in a viscous fluid takes hundreds of iterations in each step.
-- The coupled run with OpenFOAM is a step of its own. Until then OpenFOAM refuses a coupled case.
+- The coupled run with OpenFOAM is a step of its own ([0094](0094-openfoam-in-a-coupled-run.md)).

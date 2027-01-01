@@ -38,6 +38,13 @@ jobs:
           restore-keys: precice-${{ runner.os }}-${{ runner.arch }}-
       - name: preCICE
         run: pixi run precice
+      - name: preCICE for OpenFOAM's container, as built before
+        uses: actions/cache@v5
+        with:
+          path: .cache/openfoam-precice
+          key: openfoam-precice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build_openfoam_precice.py', 'tools/openfoam_precice/**') }}
+      - name: preCICE for OpenFOAM's container
+        run: pixi run openfoam-precice
       - name: Tests
         run: pixi run test
 
@@ -47,7 +54,7 @@ jobs:
     timeout-minutes: 90
     env:
       # GitHub's Apple silicon runners have no nested virtualization, so no containers.
-      OMSYS_TESTS_WITHOUT: openfoam
+      OMSYS_TESTS_WITHOUT: openfoam openfoam_precice
     steps:
       - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.3
@@ -73,6 +80,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     continue-on-error: true
+    env:
+      # preCICE is built for the pinned engines. The coupled benchmarks are left out here.
+      OMSYS_TESTS_WITHOUT: precice openfoam_precice
     strategy:
       fail-fast: false
       matrix:
