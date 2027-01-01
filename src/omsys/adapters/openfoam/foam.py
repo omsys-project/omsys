@@ -211,9 +211,8 @@ class TimeStep:
     """What the log of a transient solver says of one time step."""
 
     time: float
-    iterations: int
-    residuals: dict[str, float]
-    """The initial residual by equation in the last outer iteration."""
+    residuals: list[dict[str, float]]
+    """The initial residual by equation, in each outer iteration."""
 
 
 def read_steps(log: str) -> list[TimeStep]:
@@ -225,10 +224,12 @@ def read_steps(log: str) -> list[TimeStep]:
     parts = re.split(r"^Time = (\S+)\s*$", log, flags=re.MULTILINE)
     for time, text in zip(parts[1::2], parts[2::2], strict=True):
         iterations = re.split(r"^PIMPLE: iteration \d+\s*$", text, flags=re.MULTILINE)[1:]
-        residuals: dict[str, float] = {}
-        for name, value in _SOLVE.findall(iterations[-1]) if iterations else ():
-            residuals.setdefault(name, float(value))
-        found[time] = TimeStep(float(time), len(iterations), residuals)
+        residuals: list[dict[str, float]] = []
+        for iteration in iterations:
+            residuals.append({})
+            for name, value in _SOLVE.findall(iteration):
+                residuals[-1].setdefault(name, float(value))
+        found[time] = TimeStep(float(time), residuals)
     return list(found.values())
 
 

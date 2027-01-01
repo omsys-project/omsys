@@ -23,6 +23,7 @@ from omsys.adapters.native.vtkhdf import write_field
 from omsys.adapters.openfoam.foam import (
     EMPTY,
     PRESSURE_CONDITION,
+    TimeStep,
     patch,
     read_internal,
     read_steps,
@@ -57,8 +58,27 @@ SYSTEMS = {"velocity": ("Ux", "Uy"), "pressure": ("p_rgh",), "temperature": ("T"
 """The equations OpenFOAM names in its log, by field."""
 
 MARGIN = 0.5
-"""The share of the tolerance OpenFOAM stops at. It makes one more iteration after the one
-that met it, and that one's residuals, which are reported, can be a little larger."""
+"""The share of the tolerance OpenFOAM stops at."""
+
+
+def judged(step: TimeStep) -> tuple[int, dict[str, float]]:
+    """Return the iteration a time step is judged by, counted from 1, and its residuals.
+
+    OpenFOAM makes one more iteration after the one that met the tolerance. Near a steady
+    state the residuals of that one are round-off and can be above the tolerance again, so
+    the better of the last two counts. Without an iteration it is 0 with no residuals.
+    """
+    count = len(step.residuals)
+    if count == 0:
+        return 0, {}
+    last = range(max(count - 1, 1), count + 1)
+    best = min(last, key=lambda n: _largest(step.residuals[n - 1]))
+    return best, step.residuals[best - 1]
+
+
+def _largest(residuals: dict[str, float]) -> float:
+    values = residuals.values()
+    return max(values, default=0.0) if all(map(math.isfinite, values)) else math.inf
 
 
 def _listed(kind: str, rows: str, count: int) -> str:
@@ -309,16 +329,16 @@ class ThermalSolver(PlaneSolver):
         failed: str | None = None
         for step in done:
             now = problem.time.start + step.time
-            worst = 0.0
+            count, residuals = judged(step)
+            worst = _largest(residuals)
             for system, names in SYSTEMS.items():
-                values = [step.residuals[n] for n in names if n in step.residuals]
+                values = [residuals[n] for n in names if n in residuals]
                 if not values:
                     continue
                 finite = all(map(math.isfinite, values))
-                worst = max(worst, *values) if finite else math.inf
                 self.convergence.append(
                     ConvergenceRecord(
-                        iteration=step.iterations,
+                        iteration=count,
                         residual=max(values) if finite else None,
                         time=now,
                         system=system,
@@ -327,8 +347,8 @@ class ThermalSolver(PlaneSolver):
                 )
             if failed is None and not worst <= limit.relative_tolerance:
                 failed = (
-                    f"the time step to t = {now:g} s did not converge: after {step.iterations} "
-                    f"iterations its largest residual is {worst:.3g}, above "
+                    f"the time step to t = {now:g} s did not converge: after "
+                    f"{len(step.residuals)} iterations its largest residual is {worst:.3g}, above "
                     f"{limit.relative_tolerance:g}"
                 )
         if status != 0 or len(done) != self.steps:

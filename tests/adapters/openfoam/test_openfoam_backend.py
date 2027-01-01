@@ -25,6 +25,8 @@ from omsys.adapters.openfoam.container import (
     docker_command,
     run_openfoam,
 )
+from omsys.adapters.openfoam.foam import read_steps
+from omsys.adapters.openfoam.thermal import judged
 from omsys.pipeline.interfaces import Resources, manifest_schema
 
 CAVITY = (VALID / "lid_driven_cavity.yaml").read_text("utf-8")
@@ -267,6 +269,32 @@ def test_a_uniform_flow_is_refused_before_it_iterates(tmp_path: Path) -> None:
         ("openfoam.uniform_flow", "/physics/cavity/boundary_conditions")
     ]
     assert not (tmp_path / "native" / "openfoam" / "simpleFoam.log").exists()
+
+
+def iterations(*residuals: float) -> str:
+    """Return the log of one time step with these residuals, one for each iteration."""
+    solved = "DILUPBiCGStab:  Solving for T, Initial residual = %s, Final residual = 1e-9, No"
+    return "Time = 0.5\n\n" + "".join(
+        f"PIMPLE: iteration {n}\n{solved % value} Iterations 6\n"
+        for n, value in enumerate(residuals, 1)
+    )
+
+
+@pytest.mark.parametrize(
+    ("residuals", "iteration", "largest"),
+    [
+        ((1e-3, 4e-7, 1e-7), 3, 1e-7),
+        ((1e-3, 3.9e-7, 1.3e-6), 2, 3.9e-7),  # round-off in the iteration after it converged
+        ((1e-9, 1e-3, 1e-2), 2, 1e-3),  # an iteration before those two does not count
+        ((1e-3, float("nan")), 1, 1e-3),
+        ((1e-3,), 1, 1e-3),
+    ],
+)
+def test_a_time_step_is_judged_by_the_better_of_its_last_two_iterations(
+    residuals: tuple[float, ...], iteration: int, largest: float
+) -> None:
+    (step,) = read_steps(iterations(*residuals))
+    assert judged(step) == (iteration, {"T": largest})
 
 
 @pytest.mark.parametrize(("options", "as_user"), [("[]", True), ('["name=rootless"]', False)])
