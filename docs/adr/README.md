@@ -96,3 +96,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0087](0087-asynchronous-jobs.md) | Asynchronous jobs: start, status, logs, cancel | Accepted |
 | [0088](0088-dolfinx-0-11.md) | The FEniCSx pin moves to dolfinx 0.11 | Accepted |
 | [0089](0089-coupling-section.md) | The `coupling` section | Accepted |
+| [0090](0090-precice-configuration.md) | The generated preCICE configuration, and where preCICE comes from | Accepted |

@@ -17,6 +17,9 @@ htmlcov/
 # pixi environments (pixi.lock is committed)
 .pixi/
 
+# preCICE, built by `pixi run precice`
+.cache/
+
 # Documentation build
 site/
 

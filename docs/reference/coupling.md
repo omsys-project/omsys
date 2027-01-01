@@ -64,13 +64,17 @@ A coupled run steps through time, so the case needs `solver.time`. A steady stat
 
 omsys chooses these, and the run record will name what it chose. Under `advanced`, a case can set:
 
-| Key | Values | For |
-|---|---|---|
-| `scheme` | `serial`: the blocks take turns; `parallel`: both at once, from each other's last values | every strength |
-| `mapping` | `nearest_neighbor`, or `rbf`, interpolation with radial basis functions | every strength |
-| `relative_tolerance` | The change of the interface temperature from one repeat to the next, relative to its norm in kelvin, at which a time step is done | `strong` |
-| `max_iterations` | The most times a time step is repeated; one that needs more fails the run | `strong` |
-| `acceleration` | `none`, `constant`, `aitken` or `quasi_newton` | `strong` |
-| `relaxation` | The share of a new value taken into the next guess, above 0 and at most 1 | `strong` |
+| Key | Values | Default | For |
+|---|---|---|---|
+| `scheme` | `serial`: the blocks take turns; `parallel`: both at once, from each other's last values | `serial`, the block that gives the temperature first | every strength |
+| `mapping` | `nearest_neighbor`, or `rbf`, interpolation with radial basis functions | `rbf` | every strength |
+| `relative_tolerance` | The change of the interface temperature from one repeat to the next, relative to its norm in kelvin, at which a time step is done | 1e-6 | `strong` |
+| `max_iterations` | The most times a time step is repeated; one that needs more fails the run | 50 | `strong` |
+| `acceleration` | `none`, `constant`, `aitken` or `quasi_newton` | `quasi_newton` | `strong` |
+| `relaxation` | The share of a new value taken into the next guess, above 0 and at most 1 | 0.5 | `strong` |
 
 One that would have no effect is refused with `coupling.setting_not_used`.
+
+## preCICE
+
+omsys couples solvers with [preCICE](https://precice.org) and writes its configuration from this section ([ADR 0090](../adr/0090-precice-configuration.md)). There is nothing to write by hand.

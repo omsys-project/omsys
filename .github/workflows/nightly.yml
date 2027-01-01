@@ -30,6 +30,14 @@ jobs:
           environments: default gmsh fenicsx vtk mfem openfoam
       - name: OpenFOAM container image
         run: pixi run openfoam-image
+      - name: preCICE, as built before
+        uses: actions/cache@v5
+        with:
+          path: .cache/precice
+          key: precice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pixi.lock', 'tools/build_precice.py') }}
+          restore-keys: precice-${{ runner.os }}-${{ runner.arch }}-
+      - name: preCICE
+        run: pixi run precice
       - name: Tests
         run: pixi run test
 
@@ -46,6 +54,14 @@ jobs:
         with:
           locked: true
           environments: default gmsh fenicsx vtk mfem
+      - name: preCICE, as built before
+        uses: actions/cache@v5
+        with:
+          path: .cache/precice
+          key: precice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pixi.lock', 'tools/build_precice.py') }}
+          restore-keys: precice-${{ runner.os }}-${{ runner.arch }}-
+      - name: preCICE
+        run: pixi run precice
       - name: Tests
         run: pixi run test
 

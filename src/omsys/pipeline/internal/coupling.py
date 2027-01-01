@@ -1,0 +1,204 @@
+"""How a coupled case is solved with preCICE: the settings and its configuration (ADR 0090).
+
+omsys writes preCICE's XML from the ``coupling`` section; users never do (ADR 0018). Each
+physics block is a participant with its name, and gives preCICE the points of the interface
+its solver knows the field at.
+"""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from dataclasses import asdict, dataclass
+from typing import Any, Literal
+
+from omsys.model.generated import plain
+from omsys.pipeline.interfaces import SICase
+
+DATA = {"temperature": "Temperature", "heat_flux": "Heat-Flux"}
+"""What preCICE calls each field. preCICE's OpenFOAM adapter knows a field by these names."""
+
+DEFAULTS: dict[str, Any] = {
+    "scheme": "serial",
+    "mapping": "rbf",
+    "relative_tolerance": 1e-6,
+    "max_iterations": 50,
+    "acceleration": "quasi_newton",
+    "relaxation": 0.5,
+}
+"""What omsys chooses where ``advanced`` says nothing."""
+
+
+@dataclass(frozen=True)
+class CouplingSettings:
+    """How one coupling is solved: the case's ``advanced`` settings, and omsys's defaults.
+
+    A setting that does not apply to the coupling's strength is None.
+    """
+
+    scheme: Literal["serial", "parallel"]
+    mapping: Literal["nearest_neighbor", "rbf"]
+    relative_tolerance: float | None
+    max_iterations: int | None
+    acceleration: Literal["none", "constant", "aitken", "quasi_newton"] | None
+    relaxation: float | None
+    chosen_by: dict[str, Literal["case", "omsys"]]
+    """Who chose each setting that applies."""
+
+    def record(self) -> dict[str, Any]:
+        """Return the settings as the run record keeps them."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Exchange:
+    """One field passing from a block to the other."""
+
+    field: str
+    sender: str
+    receiver: str
+
+
+def exchanges(si: SICase) -> list[Exchange]:
+    """Return the fields exchanged, the first being the one each time step starts with.
+
+    The block that gives the temperature goes first: the heat flux of the other is then
+    found from a temperature just computed, and is what the acceleration works on.
+    """
+    (coupling,) = (si.case.coupling or {}).values()
+    first, second = (plain(name) for name in coupling.between)
+    found = []
+    for item in coupling.exchange:
+        sender = plain(item.from_)
+        found.append(Exchange(plain(item.field), sender, second if sender == first else first))
+    return sorted(found, key=lambda e: e.field != "temperature")
+
+
+def settings(si: SICase) -> CouplingSettings:
+    """Return the settings of the case's coupling, with omsys's where it gives none."""
+    (coupling,) = (si.case.coupling or {}).values()
+    given = {} if coupling.advanced is None else coupling.advanced.model_dump(exclude_none=True)
+    iterated = ("relative_tolerance", "max_iterations", "acceleration", "relaxation")
+    unused = set() if coupling.strength == "strong" else set(iterated)
+    if given.get("acceleration") == "none":
+        unused.add("relaxation")
+    values: dict[str, Any] = {
+        k: None if k in unused else given.get(k, v) for k, v in DEFAULTS.items()
+    }
+    return CouplingSettings(
+        **values,
+        chosen_by={k: "case" if k in given else "omsys" for k in DEFAULTS if k not in unused},
+    )
+
+
+def configuration(
+    si: SICase, dimension: int, *, listener: str | None = None, port: int | None = None
+) -> str:
+    """Return preCICE's configuration for the coupled case, as XML.
+
+    ``dimension`` is the mesh's. ``listener`` is the block whose solver waits for the
+    other to connect, on ``port``; by default the first, on a port preCICE finds.
+    """
+    (coupling,) = (si.case.coupling or {}).values()
+    chosen, fields = settings(si), exchanges(si)
+    first, second = fields[0].sender, fields[0].receiver
+    time = si.case.solver.time if si.case.solver is not None else None
+    assert time is not None  # validated: a coupled case has one
+
+    root = ET.Element("precice-configuration")
+    log = ET.SubElement(root, "log")
+    _add(log, "sink", filter="%Severity% > debug and %Rank% = 0", enabled="true",
+         format="[precice] %Severity% %Message%")  # fmt: skip
+    for item in fields:
+        _add(root, "data:scalar", name=DATA[item.field])
+    for block in (first, second):
+        mesh = _add(root, "mesh", name=mesh_name(block), dimensions=str(dimension))
+        for item in fields:
+            _add(mesh, "use-data", name=DATA[item.field])
+    for block in (first, second):
+        participant = _add(root, "participant", name=block)
+        _add(participant, "provide-mesh", name=mesh_name(block))
+        for item in fields:
+            if item.receiver == block:
+                _add(participant, "receive-mesh",
+                     attributes={"name": mesh_name(item.sender), "from": item.sender})  # fmt: skip
+        for item in fields:
+            kind = "write-data" if item.sender == block else "read-data"
+            _add(participant, kind, name=DATA[item.field], mesh=mesh_name(block))
+        for item in fields:
+            if item.receiver == block:
+                _mapping(participant, item, chosen.mapping)
+    waits = first if listener is None else listener
+    # preCICE 3.5 has the participant it calls the connector listen. One connection, between
+    # the first processes of the two solvers, also passes where others cannot.
+    _add(root, "m2n:sockets", acceptor=second if waits == first else first, connector=waits,
+         attributes={
+             **({} if port is None else {"port": str(port)}),
+             "exchange-directory": "..",
+             "enforce-gather-scatter": "true",
+         })  # fmt: skip
+
+    kind = "implicit" if coupling.strength == "strong" else "explicit"
+    scheme = _add(root, f"coupling-scheme:{chosen.scheme}-{kind}")
+    _add(scheme, "participants", first=first, second=second)
+    _add(scheme, "time-window-size", value=repr(float(plain(time.step))))
+    duration = float(plain(time.end)) - float(plain(time.start) if time.start is not None else 0)
+    _add(scheme, "max-time", value=repr(duration))
+    for item in fields:
+        # The one that goes first in a serial scheme gives its field before it is asked for.
+        starts = chosen.scheme == "serial" and item.sender == first
+        _add(scheme, "exchange",
+             attributes={"data": DATA[item.field], "mesh": mesh_name(item.sender),
+                         "from": item.sender, "to": item.receiver,
+                         "initialize": "false" if starts else "true"})  # fmt: skip
+    if kind == "implicit":
+        _iteration(scheme, chosen, fields)
+    ET.indent(root)
+    return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
+
+
+def mesh_name(block: str) -> str:
+    """Return what preCICE calls the interface points of ``block``."""
+    return f"{block}-mesh"
+
+
+def _add(
+    parent: ET.Element, tag: str, attributes: dict[str, str] | None = None, **more: str
+) -> ET.Element:
+    return ET.SubElement(parent, tag, {**more, **(attributes or {})})
+
+
+def _mapping(participant: ET.Element, item: Exchange, mapping: str) -> None:
+    attributes = {
+        "direction": "read",
+        "from": mesh_name(item.sender),
+        "to": mesh_name(item.receiver),
+        "constraint": "consistent",  # both are values at a point, not sums over an area
+    }
+    if mapping == "nearest_neighbor":
+        _add(participant, "mapping:nearest-neighbor", attributes)
+        return
+    # Thin-plate splines have no radius to choose, so the mapping does not depend on
+    # how fine the meshes are; the partition of unity keeps its cost near linear.
+    rbf = _add(participant, "mapping:rbf-pum-direct", attributes)
+    _add(rbf, "basis-function:thin-plate-splines")
+
+
+def _iteration(scheme: ET.Element, chosen: CouplingSettings, fields: list[Exchange]) -> None:
+    """Add how a time step is repeated: until when, and from what guess."""
+    _add(scheme, "max-iterations", value=str(chosen.max_iterations))
+    temperature, flux = fields
+    _add(scheme, "relative-convergence-measure", limit=repr(chosen.relative_tolerance),
+         data=DATA[temperature.field], mesh=mesh_name(temperature.sender),
+         strict="true")  # fmt: skip
+    if chosen.acceleration == "none":
+        return
+    tag = {"constant": "constant", "aitken": "aitken", "quasi_newton": "IQN-ILS"}
+    acceleration = _add(scheme, f"acceleration:{tag[str(chosen.acceleration)]}")
+    if chosen.acceleration == "constant":
+        _add(acceleration, "relaxation", value=repr(chosen.relaxation))
+        return
+    # In a parallel scheme both fields are accelerated; preCICE scales each by its residuals.
+    both = chosen.scheme == "parallel"
+    for item in fields if both else [flux]:
+        _add(acceleration, "data", mesh=mesh_name(item.sender), name=DATA[item.field])
+    _add(acceleration, "initial-relaxation", value=repr(chosen.relaxation))

@@ -35,6 +35,21 @@ fenics-dolfinx = "0.11.*"
 mpich = "*"
 python-gmsh = "*"
 h5py = "*"  # names the field in the result file it writes
+# To build preCICE, which couples two solvers, into this environment (ADR 0090).
+cmake = "*"
+ninja = "*"
+cxx-compiler = "*"
+libboost-devel = "*"
+eigen = "*"
+libxml2-devel = "*"
+pkgconfig = "*"
+cython = "*"
+numpy = ">=2"
+pip = "*"
+setuptools = "*"
+
+[feature.fenicsx.tasks]
+precice = { cmd = "python tools/build_precice.py", description = "Build preCICE into the fenicsx environment (ADR 0090)" }
 
 # The MFEM backend's own environment: PyMFEM from PyPI, serial, on the platforms it
 # ships wheels for (ADR 0026, ADR 0070). SciPy factorises the assembled matrix for a
