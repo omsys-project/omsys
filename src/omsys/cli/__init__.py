@@ -183,10 +183,12 @@ def _text_verify(result: dict[str, Any]) -> None:
         value = "" if level["value"] is None else f" ({level['value']})"
         print(f"  {level['directory']}: {level['status']}, {cells} cells{value}")
     for rule in result["rules"]:
+        of = "" if rule["block"] is None else f"{rule['block']} "
         if rule["rule"] == "point_value":
             values = ", ".join("-" if v is None else f"{v:.6g}" for v in rule["values"])
             print(
-                f"  {rule['status']}: {rule['field']} at {rule['value']}, {rule['expected']:.6g}"
+                f"  {rule['status']}: {of}{rule['field']} at {rule['value']},"
+                f" {rule['expected']:.6g}"
                 f" within {rule['tolerance']:.3g} relative: {values}"
             )
             continue
@@ -194,7 +196,7 @@ def _text_verify(result: dict[str, Any]) -> None:
             at = "" if rule["time"] is None else f" at t = {rule['time']:g} s"
             errors = ", ".join("-" if e is None else f"{e:.3g}" for e in rule["errors"])
             print(
-                f"  {rule['status']}: {rule['field']} along {rule['profile']}{at}"
+                f"  {rule['status']}: {of}{rule['field']} along {rule['profile']}{at}"
                 f" ≤ {rule['tolerance']:g}: {errors}"
             )
             continue
@@ -202,14 +204,14 @@ def _text_verify(result: dict[str, Any]) -> None:
             at = "" if rule["time"] is None else f" at t = {rule['time']:g} s"
             errors = ", ".join("-" if e is None else f"{e:.3g}" for e in rule["errors"])
             print(
-                f"  {rule['status']}: {rule['field']} {rule['norm']} error{at}"
+                f"  {rule['status']}: {of}{rule['field']} {rule['norm']} error{at}"
                 f" ≤ {rule['tolerance']:g}: {errors}"
             )
             continue
         rates = ", ".join(f"{r:.3f}" for r in rule["rates"]) or "not measured"
         against = "rate in time" if rule["rule"] == "temporal_rate" else "rate"
         print(
-            f"  {rule['status']}: {rule['field']} {rule['norm']} {against} {rule['expected']}"
+            f"  {rule['status']}: {of}{rule['field']} {rule['norm']} {against} {rule['expected']}"
             f" ± {rule['tolerance']}: {rates}"
         )
     print(f"runs: {result['directory']}")

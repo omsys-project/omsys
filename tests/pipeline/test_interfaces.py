@@ -294,6 +294,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.net_boundary_flow",
         "backend.non_finite_value",
         "backend.not_well_posed",
+        "backend.precice_missing",
         "backend.setting_not_used",
         "backend.solver_failed",
         "backend.timed_out",

@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from omsys.adapters.native.problem import LinearSolverSettings, PhysicsProblem
+from omsys.pipeline.interfaces import CouplingPart
 
 
 class FenicsxProblem(PhysicsProblem):
@@ -19,6 +20,10 @@ class FenicsxProblem(PhysicsProblem):
     format: Literal["omsys-fenicsx/v1"] = "omsys-fenicsx/v1"
     petsc_options: dict[str, str | int | float | bool] = Field(default_factory=dict)
     """``solver.backend_options.fenicsx.petsc_options``, applied after omsys's own options."""
+    coupling: CouplingPart | None = None
+    """The part to play in a coupled run (ADR 0092)."""
+    interface_tag: int | None = None
+    """The tag of the boundary shared with the other solver."""
 
 
 def petsc_options(

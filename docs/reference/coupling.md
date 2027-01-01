@@ -2,8 +2,8 @@
 
 A case can hold two physics blocks that act on each other across a boundary they share, each solved by an engine of its own ([ADR 0089](../adr/0089-coupling-section.md)).
 
-!!! note "Not solved yet"
-    omsys can run two solvers together, and no installed backend takes part yet: each refuses a coupled case with `backend.unsupported_coupling`. They come with milestone M5 ([roadmap](../roadmap.md)).
+!!! note "What is solved so far"
+    FEniCSx takes part in a coupled run, for heat conduction in both blocks ([ADR 0092](../adr/0092-fenicsx-in-a-coupled-run.md)). OpenFOAM and MFEM refuse a coupled case with `backend.unsupported_coupling`. A fluid beside a solid comes with milestone M5 ([roadmap](../roadmap.md)).
 
 ```yaml
 physics:
@@ -58,6 +58,8 @@ Which block gives which field does not change what a `strong` coupling solves, b
 | `two_way` | two, one from each block | Each block is solved once, with the other's last values. The two sides agree only as far as the time step is short. |
 | `strong` | two, one from each block | The blocks are solved again and again until the exchanged fields no longer change. |
 
+A `two_way` coupling can be unstable: the error grows from step to step, and a shorter step does not help. It depends on the materials and on which block gives the temperature. When the result grows without reason, give the temperature from the other block, or use `strong`.
+
 A coupled run steps through time, so the case needs `solver.time`. A steady state is where a long enough run ends.
 
 ## Advanced settings
@@ -95,3 +97,5 @@ omsys query runs/plates-1 stats temperature --block plate
 ## preCICE
 
 omsys couples solvers with [preCICE](https://precice.org) and writes its configuration from this section ([ADR 0090](../adr/0090-precice-configuration.md)). There is nothing to write by hand.
+
+FEniCSx needs preCICE in its own environment, where `pixi run precice` builds it. Without it, FEniCSx refuses a coupled case with `backend.precice_missing`. It couples the time schemes `implicit_euler` and `bdf2`, not `crank_nicolson`.

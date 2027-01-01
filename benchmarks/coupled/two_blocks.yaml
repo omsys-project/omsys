@@ -1,0 +1,51 @@
+benchmark: omsys-benchmark/v1
+title: Two blocks in contact in 3D, strongly coupled, with implicit Euler and BDF2
+problem: |
+  Transient heat conduction in two blocks side by side, $a$ on $0 < x < 1$ m and $b$ on
+  $1 < x < 2$ m, both 0.5 m wide and 0.5 m high:
+
+  $$\rho c\, \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q.$$
+
+  Block $a$ has $k = 2$ W/(m K) and $\rho c = 3$ J/(m³ K), block $b$ has $k = 1$ W/(m K) and
+  $\rho c = 2$ J/(m³ K). Each is solved by a solver of its own, on a mesh of its own.
+
+  With the source $Q = 30 x$ W/m³ in $a$ and $Q = 40 x - 20$ W/m³ in $b$, the temperature
+  held at 300 K on $x = 0$ and at $330 + 30 t$ K on $x = 2$ m, the solution is
+
+  $$T = 300 + (1 + t) \cdot \begin{cases} 10 x & x \le 1 \\ 20 x - 10 & x \ge 1 \end{cases}$$
+
+  The temperature and the heat flux $20 (1 + t)$ W/m² are continuous at $x = 1$ m, and both
+  change with time there.
+
+  The bottom of $a$ is held at this temperature too, and that face meets the one the blocks
+  share along an edge. Every other side is insulated. Block $b$ gives its temperature to
+  $a$, and $a$ its heat flux to $b$, until the temperature changes by no more than $10^{-6}$
+  of its norm in each time step. Linear elements and both schemes hold the solution
+  exactly, so the error must stay below $10^{-3}$ K.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.
+  Coupling: G. Chourdakis et al., "preCICE v2: a sustainable and user-friendly coupling library",
+  Open Research Europe 2, 51, 2022.'
+case: two_blocks.case.yaml
+exact:
+  temperature: "300 + (1 + t)*(15*x + 5*abs(x - 1) - 5)"
+refinement:
+  pointer: /solver/time/scheme
+  values:
+  - implicit_euler
+  - bdf2
+rules:
+- rule: max_error
+  block: a
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-03
+  reason: the solution is linear in space and in time, so the discretisation is exact and only the
+    tolerance of the coupling is left, 1e-6 of about 330 K or 3.3e-4 K
+- rule: max_error
+  block: b
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-03
+  reason: the solution is linear in space and in time, so the discretisation is exact and only the
+    tolerance of the coupling is left, 1e-6 of about 330 K or 3.3e-4 K

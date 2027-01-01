@@ -1,0 +1,41 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: two_slabs.geo}
+mesh: {generator: gmsh, size: 0.25 m}
+regions:
+  left: {dim: domain, select: {box: {min: [0, 0], max: [1, 0.5]}}}
+  right: {dim: domain, select: {box: {min: [1, 0], max: [2, 0.5]}}}
+  cold: {dim: boundary, select: {plane: {point: [0, 0], normal: [1, 0]}}}
+  middle: {dim: boundary, select: {plane: {point: [1, 0], normal: [1, 0]}}}
+  hot: {dim: boundary, select: {plane: {point: [2, 0], normal: [1, 0]}}}
+materials:
+  good: {conductivity: 2 W/(m*K), density: 3 kg/m^3, specific_heat: 1 J/(kg*K)}
+  poor: {conductivity: 1 W/(m*K), density: 2 kg/m^3, specific_heat: 1 J/(kg*K)}
+physics:
+  a:
+    type: heat_transfer
+    region: left
+    material: good
+    source: {expression: "30*x", unit: W/m^3}
+    initial_temperature: {expression: "300 + 10*x", unit: K}
+    boundary_conditions:
+      - {boundary: cold, type: temperature, value: 300 K}
+  b:
+    type: heat_transfer
+    region: right
+    material: poor
+    source: {expression: "40*x - 20", unit: W/m^3}
+    initial_temperature: {expression: "290 + 20*x", unit: K}
+    boundary_conditions:
+      - {boundary: hot, type: temperature, value: {expression: "330 + 30*t", unit: K}}
+coupling:
+  contact:
+    between: [a, b]
+    interface: middle
+    exchange:
+      - {field: temperature, from: b}
+      - {field: heat_flux, from: a}
+    strength: strong
+solver:
+  time: {end: 1 s, step: 0.25 s}
+resources: {ranks: 1}

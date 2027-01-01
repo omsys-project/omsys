@@ -292,37 +292,42 @@ def _tolerance(rule: dict[str, Any], field: str | None = None) -> str:
     return " ".join(filter(None, [f"≤ {rule['tolerance']:g}", unit, at]))
 
 
+def _subject(rule: dict[str, Any], key: str) -> str:
+    """Return what the rule measures and, for a coupled case, on which physics block."""
+    return _code(rule[key]) + (f" of {_code(rule['block'])}" if "block" in rule else "")
+
+
 def _rule(rule: dict[str, Any], fields: dict[str, str]) -> str:
     if rule["rule"] == "profile":
         return (
-            f"| {RULE_NAMES['profile']} | {_code(rule['profile'])} | largest difference at its"
+            f"| {RULE_NAMES['profile']} | {_subject(rule, 'profile')} | largest difference at its"
             f" points | the published values | {_tolerance(rule, fields[rule['profile']])} |"
             f" {_cell(rule['reason'])} |"
         )
     if rule["rule"] == "point_value":
         return (
-            f"| {RULE_NAMES['point_value']} | {_code(rule['value'])} | at its point |"
+            f"| {RULE_NAMES['point_value']} | {_subject(rule, 'value')} | at its point |"
             f" the published value | {_tolerance(rule)} | {_cell(rule['reason'])} |"
         )
     expected = f"{rule['expected']:g}" if "expected" in rule else ""
     return (
-        f"| {RULE_NAMES[rule['rule']]} | {_code(rule['field'])} | {NORMS[rule['norm']]} |"
+        f"| {RULE_NAMES[rule['rule']]} | {_subject(rule, 'field')} | {NORMS[rule['norm']]} |"
         f" {expected} | {_tolerance(rule)} | {_cell(rule['reason'])} |"
     )
 
 
 def _summary(rule: dict[str, Any], fields: dict[str, str]) -> str:
     if rule["rule"] == "profile":
-        return f"{rule['profile']} {_tolerance(rule, fields[rule['profile']])}"
-    if rule["rule"] == "point_value":
-        return f"{rule['value']} {_tolerance(rule)}"
-    if rule["rule"] == "max_error":
+        what = [rule["profile"], _tolerance(rule, fields[rule["profile"]])]
+    elif rule["rule"] == "point_value":
+        what = [rule["value"], _tolerance(rule)]
+    elif rule["rule"] == "max_error":
         what = [rule["field"], NORMS[rule["norm"]], "error", _tolerance(rule)]
     else:
         against = "rate in time" if rule["rule"] == "temporal_rate" else "rate"
         what = [rule["field"], NORMS[rule["norm"]], against, f"{rule['expected']:g}"]
         what.append(_tolerance(rule))
-    return " ".join(what)
+    return " ".join([rule["block"], *what] if "block" in rule else what)
 
 
 @cache

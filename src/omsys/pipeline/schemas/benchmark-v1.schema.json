@@ -217,6 +217,11 @@
         "rule": {
           "const": "convergence_rate"
         },
+        "block": {
+          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "type": "string",
+          "minLength": 1
+        },
         "field": {
           "type": "string",
           "minLength": 1
@@ -258,6 +263,11 @@
         "rule": {
           "const": "temporal_rate"
         },
+        "block": {
+          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "type": "string",
+          "minLength": 1
+        },
         "field": {
           "type": "string",
           "minLength": 1
@@ -297,6 +307,11 @@
       "properties": {
         "rule": {
           "const": "max_error"
+        },
+        "block": {
+          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "type": "string",
+          "minLength": 1
         },
         "field": {
           "type": "string",
@@ -604,6 +619,11 @@
         "rule": {
           "const": "point_value"
         },
+        "block": {
+          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "type": "string",
+          "minLength": 1
+        },
         "value": {
           "description": "The name of a value under `published`.",
           "type": "string",
@@ -639,6 +659,11 @@
       "properties": {
         "rule": {
           "const": "profile"
+        },
+        "block": {
+          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "type": "string",
+          "minLength": 1
         },
         "profile": {
           "description": "The name of a profile under `published`.",

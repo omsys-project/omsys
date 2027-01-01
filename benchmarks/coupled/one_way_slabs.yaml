@@ -1,0 +1,46 @@
+benchmark: omsys-benchmark/v1
+title: A slab heated by another that does not feel it, one-way coupled
+problem: |
+  Transient heat conduction in two slabs side by side, $a$ on $0 < x < 1$ m and $b$ on
+  $1 < x < 2$ m, both 0.5 m high and insulated at the top and bottom:
+
+  $$\rho c\, \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q.$$
+
+  Slab $a$ has $k = 2$ W/(m K) and $\rho c = 3$ J/(m³ K), slab $b$ has $k = 1$ W/(m K) and
+  $\rho c = 2$ J/(m³ K). Each is solved by a solver of its own, on a mesh of its own.
+
+  Slab $b$ has the source $Q = 20$ W/m³ and the temperature $310 + 10 t$ K on $x = 2$ m, and
+  is insulated at $x = 1$ m, so its temperature is $310 + 10 t$ K everywhere. Slab $a$ has the
+  source $Q = 30 x$ W/m³, 300 K on $x = 0$, and on $x = 1$ m the temperature of $b$:
+
+  $$T = 300 + 10 (1 + t) \min(x, 1).$$
+
+  Linear elements and implicit Euler hold the solution exactly. $a$ gets the temperature of
+  $b$ at the end of the same time step, so the coupling adds no error either. The case runs
+  with each of the two mappings between the meshes; the temperature is uniform on the
+  interface, which both carry over exactly.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.
+  Coupling: G. Chourdakis et al., "preCICE v2: a sustainable and user-friendly coupling library",
+  Open Research Europe 2, 51, 2022.'
+case: one_way_slabs.case.yaml
+exact:
+  temperature: "300 + 5*(1 + t)*(x + 1 - abs(x - 1))"
+refinement:
+  pointer: /coupling/contact/advanced/mapping
+  values:
+  - rbf
+  - nearest_neighbor
+rules:
+- rule: max_error
+  block: a
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-08
+  reason: nothing in the run is approximate for this solution, so only rounding is left
+- rule: max_error
+  block: b
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-08
+  reason: nothing in the run is approximate for this solution, so only rounding is left

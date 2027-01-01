@@ -7,6 +7,7 @@ for its version.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import shutil
@@ -24,6 +25,7 @@ from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     CharacterSupport,
     CheckReport,
+    CouplingSupport,
     Diagnostics,
     Manifest,
     Mesh,
@@ -81,6 +83,9 @@ class FenicsxBackend:
                 "heat_transfer": PhysicsSupport(
                     boundary_conditions=["temperature", "heat_flux", "convection"],
                     analyses=["steady", "transient"],
+                    coupling=CouplingSupport(
+                        takes=["temperature", "heat_flux"], gives=["temperature", "heat_flux"]
+                    ),
                 ),
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "traction", "pressure"],
@@ -173,7 +178,36 @@ def validate_case(case: SICase) -> list[Issue]:
                 for option, setting in value.items()
                 if (issue := _check_petsc_option(f"{pointer}/{option}", option, setting))
             ]
-    return issues + physics_issues(case)
+    return issues + physics_issues(case) + _coupling_issues(case)
+
+
+def _coupling_issues(case: SICase) -> list[Issue]:
+    """Report what stops the solver from taking its part in a coupled run (ADR 0092)."""
+    if case.coupling is None:
+        return []
+    issues = []
+    solver = case.case.solver
+    if solver is not None and solver.time is not None and solver.time.scheme == "crank_nicolson":
+        issues.append(
+            Issue(
+                "backend.unsupported_coupling",
+                "/solver/time/scheme",
+                "FEniCSx does not couple a block solved with crank_nicolson, whose heat flux is "
+                "that of the middle of a time step and not of its end",
+                found="crank_nicolson",
+                alternatives=("implicit_euler", "bdf2"),
+            )
+        )
+    if importlib.util.find_spec("precice") is None:
+        issues.append(
+            Issue(
+                "backend.precice_missing",
+                case.coupling.pointer,
+                "preCICE is not installed in the environment of FEniCSx",
+                fix="build it there with `pixi run precice`",
+            )
+        )
+    return issues
 
 
 PETSC_OPTION = re.compile(
@@ -252,6 +286,8 @@ def build_problem(case: SICase, mesh: Mesh) -> FenicsxProblem:
     return FenicsxProblem(
         **problem_fields(case, mesh, default_preconditioner="amg"),
         petsc_options=dict(_backend_options(case).get("petsc_options") or {}),
+        coupling=case.coupling,
+        interface_tag=None if case.coupling is None else mesh.regions[case.coupling.interface].tag,
     )
 
 

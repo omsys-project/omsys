@@ -201,6 +201,7 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
                     fix="point at a value the case sets, such as /mesh/size",
                 )
             )
+        issues += _block_issues(data["rules"], case)
     if issues:
         return None, issues
     return _Benchmark(path.absolute(), data, case_file, case, exact, published, profiles), []
@@ -288,6 +289,31 @@ def _rule_issues(
     return []
 
 
+def _block_issues(rules: list[dict[str, Any]], case: Any) -> list[Issue]:
+    """Check that the rules name a physics block of a coupled case, and of no other."""
+    coupled = isinstance(case, dict) and bool(case.get("coupling"))
+    blocks = list(case["physics"]) if coupled and isinstance(case.get("physics"), dict) else []
+    issues = []
+    for i, rule in enumerate(rules):
+        if "block" in rule and not coupled:
+            issues.append(
+                _invalid(
+                    f"/rules/{i}/block",
+                    "the case is not coupled, so its results have no block",
+                    fix="leave `block` out",
+                )
+            )
+        elif coupled and rule.get("block") not in blocks:
+            issues.append(
+                _invalid(
+                    f"/rules/{i}/block",
+                    "a rule on a coupled case must name the physics block it measures",
+                    fix=f"use one of: {', '.join(blocks)}",
+                )
+            )
+    return issues
+
+
 def rates(sizes: list[float], errors: list[float]) -> list[float]:
     """Return the rate between each two consecutive levels of size ``h`` and error ``e``."""
     return [
@@ -338,7 +364,7 @@ def verify_benchmark(
             source_directory=benchmark.case_file.parent,
         )
         runs.append(run)
-        mesh = run.record.get("mesh") or {}
+        mesh = _mesh_size(run)
         levels.append(
             {
                 "value": value,
@@ -400,12 +426,27 @@ PUBLISHED_RULES = {"point_value": "value", "profile": "profile"}
 """The rules on a published reference, with the key that names what each compares with."""
 
 
+def _mesh_size(run: RunResult) -> dict[str, Any]:
+    """Return the mesh's dimension, nodes and cells: for a coupled case, of both meshes."""
+    blocks = run.record.get("blocks")
+    if not blocks:
+        return run.record.get("mesh") or {}
+    meshes = [block["mesh"] for block in blocks.values()]
+    if None in meshes:
+        return {}
+    return {
+        "dimension": meshes[0]["dimension"],
+        "nodes": sum(m["nodes"] for m in meshes),
+        "cells": sum(m["cells"] for m in meshes),
+    }
+
+
 def _sizes(kind: str, runs: list[RunResult]) -> list[float | None]:
     """Each level's h: cells^(-1/dimension) in space, the time step in time."""
     sizes: list[float | None] = []
     for run in runs:
         if kind == "convergence_rate":
-            mesh = run.record.get("mesh") or {}
+            mesh = _mesh_size(run)
             cells, dimension = mesh.get("cells"), mesh.get("dimension")
             sizes.append(None if not cells or not dimension else float(cells) ** (-1 / dimension))
         else:
@@ -422,7 +463,7 @@ def _refines(kind: str, runs: list[RunResult]) -> Issue | None:
     if all(a > b for a, b in itertools.pairwise(sizes)):  # type: ignore[operator]
         return None
     if kind == "convergence_rate":
-        found = ", ".join(str((run.record.get("mesh") or {}).get("cells")) for run in runs)
+        found = ", ".join(str(_mesh_size(run).get("cells")) for run in runs)
         found += " cells"
     else:
         found = "steps of " + ", ".join(f"{h:g}" for h in sizes) + " s"
@@ -438,20 +479,22 @@ def _per_level(
     index: int,
     field_name: str,
     key: str,
+    block: str | None,
     runs: list[RunResult],
     issues: list[Issue],
     measure: Callable[[Path], T],
 ) -> list[T | None]:
     """Apply ``measure`` to the field's result at every level; None where it cannot be.
 
-    ``key`` is the rule's key that names the field, for the pointer of a missing one.
+    ``key`` is the rule's key that names the field, for the pointer of a missing one,
+    and ``block`` the physics block of a coupled case whose result is measured.
     """
     measured: list[T | None] = []
     for n, run in enumerate(runs, start=1):
         if not run.ok:
             measured.append(None)
             continue
-        file = _result_file(run, field_name)
+        file = _result_file(run, field_name, block)
         if file is None:
             issues.append(
                 Issue(
@@ -490,7 +533,7 @@ def _measure(
             return nodal_error(file, field_name, exact, time)
         return l2_error(file, field_name, exact, time)
 
-    return _per_level(index, field_name, "field", runs, issues, measure)
+    return _per_level(index, field_name, "field", rule.get("block"), runs, issues, measure)
 
 
 def _rate(
@@ -530,6 +573,7 @@ def _rate(
         )
     return {
         "rule": rule["rule"],
+        "block": rule.get("block"),
         "field": rule["field"],
         "norm": rule["norm"],
         "expected": rule["expected"],
@@ -567,6 +611,7 @@ def _max_error(
         )
     return {
         "rule": "max_error",
+        "block": rule.get("block"),
         "field": rule["field"],
         "norm": rule["norm"],
         "tolerance": rule["tolerance"],
@@ -590,6 +635,7 @@ def _point_value(
         index,
         field_name,
         "value",
+        rule.get("block"),
         runs,
         issues,
         lambda file: value_at(file, field_name, component, point, time),
@@ -616,6 +662,7 @@ def _point_value(
         )
     return {
         "rule": "point_value",
+        "block": rule.get("block"),
         "value": rule["value"],
         "field": field_name,
         "component": component,
@@ -643,6 +690,7 @@ def _profile(
         index,
         field_name,
         "profile",
+        rule.get("block"),
         runs,
         issues,
         lambda file: _along(file, field_name, component, points, time),
@@ -680,6 +728,7 @@ def _profile(
         )
     return {
         "rule": "profile",
+        "block": rule.get("block"),
         "profile": rule["profile"],
         "field": field_name,
         "component": component,
@@ -730,9 +779,9 @@ def _along(
     return found
 
 
-def _result_file(run: RunResult, field_name: str) -> Path | None:
+def _result_file(run: RunResult, field_name: str, block: str | None) -> Path | None:
     for result in run.record["results"]:
-        if any(f["name"] == field_name for f in result["fields"]):
+        if result.get("block") == block and any(f["name"] == field_name for f in result["fields"]):
             return run.directory / str(result["file"])
     return None
 

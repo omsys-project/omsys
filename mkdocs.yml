@@ -54,6 +54,11 @@ nav:
       - Verification benchmarks: reference/verification.md
       - Benchmarks:
           - reference/benchmarks/index.md
+          - reference/benchmarks/coupled/curved_slabs.md
+          - reference/benchmarks/coupled/one_way_slabs.md
+          - reference/benchmarks/coupled/strong_slabs.md
+          - reference/benchmarks/coupled/two_blocks.md
+          - reference/benchmarks/coupled/two_way_slabs.md
           - reference/benchmarks/heat_transfer/fixed_temperature.md
           - reference/benchmarks/heat_transfer/fixed_temperature_iterative.md
           - reference/benchmarks/heat_transfer/linear_convection.md

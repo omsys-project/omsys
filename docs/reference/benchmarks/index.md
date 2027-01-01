@@ -6,6 +6,11 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 
 | Benchmark | Rules |
 |---|---|
+| [Convergence of a strong coupling with a heat flux that varies along the interface](coupled/curved_slabs.md) | a temperature L2 rate 2 ± 0.1; b temperature L2 rate 2 ± 0.1 |
+| [A slab heated by another that does not feel it, one-way coupled](coupled/one_way_slabs.md) | a temperature nodal error ≤ 1e-08 K; b temperature nodal error ≤ 1e-08 K |
+| [Two slabs in contact, strongly coupled, on one and on two MPI ranks each](coupled/strong_slabs.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
+| [Two blocks in contact in 3D, strongly coupled, with implicit Euler and BDF2](coupled/two_blocks.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
+| [Order in time of a two-way coupling](coupled/two_way_slabs.md) | a temperature L2 rate in time 1 ± 0.15; b temperature L2 rate in time 1 ± 0.15 |
 | [Steady heat conduction with a fixed temperature and insulated sides](heat_transfer/fixed_temperature.md) | temperature nodal error ≤ 1e-09 K |
 | [Steady heat conduction with a fixed temperature, solved iteratively](heat_transfer/fixed_temperature_iterative.md) | temperature nodal error ≤ 1e-06 K |
 | [Steady heat conduction with convection, linear exact solution](heat_transfer/linear_convection.md) | temperature nodal error ≤ 1e-08 K |

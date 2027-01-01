@@ -126,6 +126,9 @@ class _Builder:
         self._check_references(regions)
         if any(issue.severity == "error" for issue in self.issues):
             return MeshOutcome(mesh=None, issues=self.issues)
+        regions = self._own(regions)
+        if any(issue.severity == "error" for issue in self.issues):
+            return MeshOutcome(mesh=None, issues=self.issues)
         groups = self._groups(regions)
         if groups is None:
             return MeshOutcome(mesh=None, issues=self.issues)
@@ -146,8 +149,7 @@ class _Builder:
         gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
         gmsh.option.setNumber("Mesh.SaveAll", 0)
         gmsh.write(str(path))
-        node_tags, _, _ = gmsh.model.mesh.getNodes()
-        _, cell_tags, _ = gmsh.model.mesh.getElements(self.dim)
+        nodes, cells = self._size(regions)
         return MeshOutcome(
             mesh=Mesh(
                 path=path,
@@ -157,11 +159,25 @@ class _Builder:
                     name: MeshRegion(kind=regions[name].kind, tag=tag)
                     for name, tag in sorted(tags.items())
                 },
-                nodes=len(node_tags),
-                cells=sum(len(t) for t in cell_tags),
+                nodes=nodes,
+                cells=cells,
             ),
             issues=self.issues,
         )
+
+    def _size(self, regions: dict[str, _Region]) -> tuple[int, int]:
+        """Return the numbers of nodes and cells in the file."""
+        mesh = self.gmsh.model.mesh
+        if self.case.coupling is None:
+            _, cells, _ = mesh.getElements(self.dim)
+            return len(mesh.getNodes()[0]), sum(len(t) for t in cells)
+        nodes: set[int] = set()
+        count = 0
+        for entity in {e for r in regions.values() if r.kind == "domain" for e in r.entities}:
+            _, cells, found = mesh.getElements(self.dim, entity)
+            count += sum(len(t) for t in cells)
+            nodes.update(int(n) for block in found for n in block)
+        return len(nodes), count
 
     def _geometry(self) -> None:
         gmsh = self.gmsh
@@ -433,7 +449,43 @@ class _Builder:
             for i, c in enumerate(physics.boundary_conditions or []):
                 pointer = f"{base}/boundary_conditions/{i}/boundary"
                 uses.append((pointer, plain(plain(c).boundary), "boundary"))
+        if self.case.coupling is not None:
+            pointer = f"{self.case.coupling.pointer}/interface"
+            uses.append((pointer, self.case.coupling.interface, "boundary"))
         return uses
+
+    def _own(self, regions: dict[str, _Region]) -> dict[str, _Region]:
+        """Return what a block of a coupled case needs of the regions (ADR 0092).
+
+        The geometry holds the other block's domain too. That block has a mesh of its own, so
+        here the domains are this block's, and the boundaries the parts of them on its domain.
+        """
+        if self.case.coupling is None:
+            return regions
+        domain, *used = self._uses()
+        mine = set(regions[domain[1]].entities)
+        around = self.gmsh.model.getBoundary(
+            [(self.dim, e) for e in sorted(mine)], combined=False, oriented=False
+        )
+        edge = {abs(tag) for _, tag in around}
+        kept = {}
+        for name, region in regions.items():
+            entities = [e for e in region.entities if e in (mine, edge)[region.kind == "boundary"]]
+            if region.kind == "domain" and len(entities) < len(region.entities):
+                continue
+            kept[name] = _Region(region.kind, entities)
+        for pointer, name, _ in used:
+            if not kept[name].entities:
+                self.issues.append(
+                    Issue(
+                        "mesh.boundary_of_other_domain",
+                        pointer,
+                        f"no part of {name!r} is on the boundary of {domain[1]!r}, the region "
+                        "of this physics",
+                        found=name,
+                    )
+                )
+        return kept
 
     def _check_references(self, regions: dict[str, _Region]) -> None:
         for pointer, region_name, kind in self._uses():
@@ -575,6 +627,13 @@ register(
         "Two regions share part of the geometry but not all of it, so the mesh cannot say "
         "which of them a facet or cell belongs to.",
         "Use regions that are the same or share nothing.",
+    ),
+    ErrorCode(
+        "mesh.boundary_of_other_domain",
+        "error",
+        "In a coupled case, a boundary condition or the interface is on a boundary that is "
+        "not one of the block's own region.",
+        "Name a boundary of the block's region; the interface must be one of both blocks'.",
     ),
     ErrorCode(
         "mesh.domain_without_physics",

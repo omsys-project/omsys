@@ -1,0 +1,50 @@
+benchmark: omsys-benchmark/v1
+title: Order in time of a two-way coupling
+problem: |
+  Transient heat conduction in two slabs side by side, $a$ on $0 < x < 1$ m and $b$ on
+  $1 < x < 2$ m, both 0.5 m high and insulated at the top and bottom:
+
+  $$\rho c\, \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q.$$
+
+  Slab $a$ has $k = 2$ W/(m K) and $\rho c = 3$ J/(m³ K), slab $b$ has $k = 1$ W/(m K) and
+  $\rho c = 2$ J/(m³ K). Each is solved by a solver of its own, on a mesh of its own.
+
+  With the source $Q = 30 x$ W/m³ in $a$ and $Q = 40 x - 20$ W/m³ in $b$, the temperature
+  held at 300 K on $x = 0$ and at $330 + 30 t$ K on $x = 2$ m, the solution is
+
+  $$T = 300 + (1 + t) \cdot \begin{cases} 10 x & x \le 1 \\ 20 x - 10 & x \ge 1 \end{cases}$$
+
+  The temperature and the heat flux $20 (1 + t)$ W/m² are continuous at $x = 1$ m, and both
+  change with time there.
+
+  Slab $a$ gives its temperature to $b$, and $b$ its heat flux to $a$, once in each time
+  step. So $a$ always works with the heat flux of the step before, which is off by the change
+  in one step. Linear elements and implicit Euler hold the solution exactly, and what is left
+  is the error of the coupling. It is of order 1 in the time step: halving the step must
+  halve it, a rate within 0.15 of 1.
+source: 'Coupling once per time step: C. Farhat and M. Lesoinne, "Two efficient staggered
+  algorithms for the serial and parallel solution of three-dimensional nonlinear transient
+  aeroelastic problems", Computer Methods in Applied Mechanics and Engineering 182, 2000.'
+case: two_way_slabs.case.yaml
+exact:
+  temperature: "300 + (1 + t)*(15*x + 5*abs(x - 1) - 5)"
+refinement:
+  pointer: /solver/time/step
+  values:
+  - 0.05 s
+  - 0.025 s
+rules:
+- rule: temporal_rate
+  block: a
+  field: temperature
+  norm: l2
+  expected: 1
+  tolerance: 0.15
+  reason: a value of the step before is off by an amount of order 1 in the time step
+- rule: temporal_rate
+  block: b
+  field: temperature
+  norm: l2
+  expected: 1
+  tolerance: 0.15
+  reason: a value of the step before is off by an amount of order 1 in the time step

@@ -24,7 +24,7 @@ import time
 import traceback
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import ufl
@@ -61,6 +61,9 @@ from omsys.model.expressions import (
     evaluate,
 )
 from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
+
+if TYPE_CHECKING:
+    from omsys.adapters.fenicsx.participant import Participant
 
 RECURSION_LIMIT = 10_000
 """UFL visits an expression by recursion, several calls for each level. Python's own limit
@@ -158,6 +161,8 @@ class Solver:
         assert data.cell_tags is not None and data.facet_tags is not None
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
+        self.link: Participant | None = None
+        """The other solver, in a coupled run (ADR 0092)."""
         for condition in self.problem.boundary_conditions:
             facets = self.facet_tags.find(condition.tag).size
             if comm.allreduce(int(facets), op=MPI.SUM) == 0:
@@ -263,12 +268,20 @@ class Solver:
                 assert condition.coefficient is not None
                 ambient = self.value(condition.ambient, t, f"{condition.pointer}/ambient")
                 form -= condition.coefficient * (ambient - u) * v * ds
+        if self.link is not None and "heat_flux" in self.link.part.takes:
+            form -= self.link.received * v * self.link.ds
         return form
 
     def dirichlet(self, t: fem.Constant) -> list[tuple[fem.DirichletBC, Callable[[], None]]]:
         """Return each temperature condition with a function that updates it to ``t``."""
         tdim = self.mesh.topology.dim
         conditions: list[tuple[fem.DirichletBC, Callable[[], None]]] = []
+        if self.link is not None and "temperature" in self.link.part.takes:
+            # First, so that at a point they share a condition of the case comes after it
+            # and wins.
+            bc = fem.dirichletbc(self.link.received, self.link.dofs)
+            self.fixed[id(bc)] = (bc, self.link.part.pointer, None)
+            conditions.append((bc, lambda: None))
         for condition in self.problem.conditions:
             if condition.type != "temperature":
                 continue
@@ -345,6 +358,15 @@ class Solver:
         dof counts once, for the first condition that fixes it, and ranks add up.
         """
         a, L, bcs = self.systems[id(problem)]
+        if self.link is not None and "heat_flux" in self.link.part.takes:
+            supplied = fem.assemble_scalar(fem.form(self.link.received * self.link.ds))
+            pointer = self.link.part.pointer
+            self.reactions[(system, pointer)] = Reaction(
+                condition=pointer,
+                system=system,
+                time=t,
+                values=[float(self.comm.allreduce(supplied, op=MPI.SUM))],
+            )
         if not bcs:
             return
         u = problem.u
@@ -488,6 +510,7 @@ class Solver:
             u_old,
         )
         self.write(output, u_old, p.time.start)
+        self.link = self.meet()
         bcs = self.dirichlet(t_new)
         bc_list = [bc for bc, _ in bcs]
         updates = [update for _, update in bcs] + self.ambient_checks(t_new)
@@ -507,6 +530,8 @@ class Solver:
             form = euler
         first = self.linear_problem(euler, uh, bc_list) if p.time.scheme == "bdf2" else None
         problem = self.linear_problem(form, uh, bc_list)
+        if self.link is not None:
+            self.link.start(u_old)
 
         for n in range(1, steps + 1):
             t_old.value = p.time.start + (n - 1) * dt
@@ -514,15 +539,63 @@ class Solver:
             for update in updates:
                 update()
             step_problem = first if (first is not None and n == 1) else problem
-            step_problem.solve()
-            self.check(step_problem, field, float(t_new.value), last=n == steps)
+            self.step(step_problem, field, float(t_new.value), last=n == steps)
             u_older.x.array[:] = u_old.x.array
             u_old.x.array[:] = uh.x.array
             self.write(output, uh, float(t_new.value))
+        if self.link is not None:
+            self.link.finish()
         self.timings["solve"] = time.perf_counter() - start
         self.messages.append(
             EngineMessage(severity="info", text=f"{steps} steps of {dt:g} s with {p.time.scheme}")
         )
+
+    def meet(self) -> Participant | None:
+        """Return the link to the other solver of a coupled run, if this is one."""
+        part = self.problem.coupling
+        if part is None:
+            return None
+        from omsys.adapters.fenicsx.participant import Participant
+
+        assert self.problem.interface_tag is not None and self.problem.conductivity is not None
+        facets = self.facet_tags.find(self.problem.interface_tag)
+        ds = self.ds(self.problem.interface_tag)
+        return Participant(part, self.V, facets, ds, self.problem.conductivity)
+
+    def step(self, problem: LinearProblem, field: str, t: float, last: bool) -> None:
+        """Solve one time step; in a coupled run, again until the two solvers agree."""
+        solves = len(self.convergence)
+        while True:
+            if self.link is not None:
+                self.link.read()
+                self.require_finite(
+                    self.link.received.x.array,
+                    self.link.part.pointer,
+                    f"what the other solver gave at t = {t:g} s",
+                )
+            problem.solve()
+            self.check(problem, field, t, last=last)
+            if self.link is None or not self.link.give(problem.u, *self.held(problem)):
+                return
+            del self.convergence[solves:]  # only the solve that stands is recorded
+
+    def held(self, problem: LinearProblem) -> tuple[Any, np.ndarray]:
+        """Return the residual that holds the heat through the interface, and where it does not.
+
+        None when no temperature is fixed on the interface; otherwise the residual as a form,
+        and the degrees of freedom that conditions on other boundaries fix.
+        """
+        a, L, bcs = self.systems[id(problem)]
+        tag = self.problem.interface_tag
+        on = {c.pointer for c in self.problem.conditions if c.tag == tag}
+        assert self.link is not None
+        on.add(self.link.part.pointer)
+        pointers = [self.fixed[id(bc)][1] for bc in bcs]
+        if not on & set(pointers):
+            return None, np.empty(0, dtype=np.int32)
+        others = [bc.dof_indices()[0] for bc, p in zip(bcs, pointers, strict=True) if p not in on]
+        fixed = np.unique(np.concatenate(others)) if others else np.empty(0, dtype=np.int32)
+        return ufl.action(a, problem.u) - L, fixed
 
     # --- linear elasticity ------------------------------------------------------------------
 

@@ -180,8 +180,8 @@ SWEEP = {
     "unit_square.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
     "lid_driven_cavity.yaml": ("refused", ["backend.unsupported_physics"]),
-    "coupled_plates.yaml": ("refused", ["backend.unsupported_coupling"] * 2),
-    "coupled_one_way.yaml": ("refused", ["backend.unsupported_coupling"] * 2),
+    "coupled_plates.yaml": ("failed", ["mesh.file_not_found"]),
+    "coupled_one_way.yaml": ("failed", ["mesh.file_not_found"]),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
     "elastic_plate.yaml": ("succeeded", []),
     "elastic_cube.yaml": ("succeeded", []),
@@ -213,6 +213,29 @@ def test_valid_case_runs_or_is_refused_with_codes(name: str, tmp_path: Path) -> 
     )
     status, codes = SWEEP[name]
     assert (result.record["status"], [i.code for i in result.issues]) == (status, codes)
+
+
+def test_a_coupling_that_does_not_converge_says_in_which_step(tmp_path: Path) -> None:
+    """preCICE stops both solvers there, and its message is in an engine's log only."""
+    require("precice", "gmsh")
+    folder = ROOT / "benchmarks" / "coupled"
+    shutil.copy(folder / "two_slabs.geo", tmp_path)
+    text = (folder / "strong_slabs.case.yaml").read_text("utf-8")
+    case = tmp_path / "slabs.yaml"
+    case.write_text(
+        text.replace("strength: strong", "strength: strong\n    advanced: {max_iterations: 2}"),
+        "utf-8",
+    )
+    result = run_case(
+        case,
+        tmp_path / "run",
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=Component(FENICSX_BACKEND, ENGINES["fenicsx"][1]),
+    )
+    assert result.record["status"] == "failed"
+    (issue,) = [i for i in result.issues if i.code == "run.coupling_not_converged"]
+    assert "time step 1 of 4" in issue.message
+    assert result.record["coupling"]["steps_done"] == 0
 
 
 def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:
