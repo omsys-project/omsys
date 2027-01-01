@@ -26,7 +26,7 @@ STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 NO_FLOW = NO_SOLIDS = "backend.unsupported_physics"  # one solves solids, the other flow
 NO_COUPLING = "backend.unsupported_coupling"
 COUPLED = [name for name in NAMES if name.startswith("coupled/")]
-FLOWS = [name for name in NAMES if name.startswith("incompressible_flow/")]
+FLOWS = [name for name in NAMES if name.startswith(("incompressible_flow/", "thermal_flow/"))]
 REFUSED = {
     # engine: benchmarks it refuses, with the code its manifest refuses them with.
     # Every other pair must pass.

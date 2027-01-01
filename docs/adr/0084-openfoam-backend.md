@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-29
+- Refined by: [0093](0093-thermal-flow.md) (flow that carries heat, in time)
 - Amends: [0032](0032-benchmark-tolerances.md) (a wider tolerance for one rate), [0054](0054-gmsh-mesher.md) (a backend's solver process reads meshes with Gmsh), [0076](0076-diagnostics-measured-alike.md) and [0077](0077-checks-after-the-solve.md) (a segregated solver reports a nonlinear residual), [0071](0071-benchmarks-for-every-end-to-end-check.md) (the L2 norm measures vectors)
 - Refines: [0012](0012-isolated-backend-runners.md), [0057](0057-fenicsx-backend.md), [0083](0083-incompressible-flow.md)
 

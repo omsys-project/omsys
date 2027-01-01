@@ -1,0 +1,33 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [2, 1]}
+mesh: {generator: gmsh, size: 0.05}
+materials:
+  fluid:
+    density: 2 kg/m^3
+    dynamic_viscosity: 0.5 Pa*s
+    conductivity: 1.5 W/(m*K)
+    specific_heat: 0.5 J/(kg*K)
+physics:
+  flow:
+    type: thermal_flow
+    region: domain
+    material: fluid
+    initial_velocity:
+      x: {expression: "3*(2*y - y^2)", unit: m/s}
+    initial_temperature: {expression: "300 + 4*x + 8*(y^3/3 - y^4/12) - 16/3*y", unit: K}
+    boundary_conditions:
+      - boundary: xmin
+        type: velocity
+        value:
+          x: {expression: "3*(2*y - y^2)", unit: m/s}
+      - boundary: xmin
+        type: temperature
+        value: {expression: "300 + 8*(y^3/3 - y^4/12) - 16/3*y", unit: K}
+      - {boundary: xmax, type: pressure, value: 1 Pa}
+      - {boundary: xmax, type: heat_flux, value: 6 W/m^2}
+      - {boundary: ymin, type: velocity, value: {x: 0 m/s}}
+      - {boundary: ymin, type: heat_flux, value: 8 W/m^2}
+      - {boundary: ymax, type: slip}
+solver:
+  time: {end: 2 s, step: 0.1 s}

@@ -1,0 +1,53 @@
+benchmark: omsys-benchmark/v1
+title: Kovasznay flow that carries heat
+description: >-
+  Two Gmsh meshes, the second with elements a quarter the size. The L2 errors of the velocity
+  and the temperature must fall as h^2.
+problem: |
+  Kovasznay's steady solution of the Navier-Stokes equations on the square $(-0.5, 0.5)^2$ m, for
+  $\rho = 2$ kg/m³ and $\mu = 0.05$ Pa·s, a Reynolds number of 40. With
+  $\lambda = Re/2 - \sqrt{Re^2/4 + 4\pi^2}$,
+
+  $$u_x = 1 - e^{\lambda x}\cos 2\pi y, \qquad u_y = \frac{\lambda}{2\pi} e^{\lambda x} \sin 2\pi y.$$
+
+  In a steady plane flow the vorticity is carried and diffused as a temperature is when
+  $k / (\rho c_p) = \mu/\rho$. So with $k = 0.15$ W/(m K) and $c_p = 3$ J/(kg K) a multiple of this
+  flow's vorticity is a temperature it can have:
+
+  $$T = 300 + 5\, e^{\lambda x} \sin 2\pi y.$$
+
+  The velocity and the temperature are prescribed on all four sides. The run starts from the exact
+  solution and lasts 2 s, twice as long as the mean flow takes to cross the square, so that the
+  error at the end is that of the schemes in space.
+
+  The central schemes used are of second order, so both errors are $O(h^2)$. Gmsh's meshes differ
+  at every size, which scatters the rate between two of them. Between meshes a factor 4 apart the
+  scatter counts half as much as at a factor 2.
+source: >-
+  Exact solution: L. I. G. Kovasznay, "Laminar flow behind a two-dimensional grid", Proc.
+  Camb. Phil. Soc. 44(1), 58-62, 1948. Order of central finite volume schemes: J. H. Ferziger
+  and M. Peric, "Computational methods for fluid dynamics", 3rd ed., Springer, 2002,
+  chapters 4 and 8.
+case: kovasznay_heat.case.yaml
+exact:
+  velocity:
+    - "1 - exp((20 - sqrt(400 + 4*pi^2))*x)*cos(2*pi*y)"
+    - "(20 - sqrt(400 + 4*pi^2))/(2*pi)*exp((20 - sqrt(400 + 4*pi^2))*x)*sin(2*pi*y)"
+    - "0"
+  temperature: "300 + 5*exp((20 - sqrt(400 + 4*pi^2))*x)*sin(2*pi*y)"
+refinement:
+  pointer: /mesh/size
+  values: [0.05, 0.0125]
+rules:
+  - rule: convergence_rate
+    field: velocity
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: central schemes with a correction for skewed faces are second-order accurate
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: central schemes with a correction for skewed faces are second-order accurate

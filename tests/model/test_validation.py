@@ -275,3 +275,38 @@ def test_a_face_may_be_covered_by_a_region_of_another_name() -> None:
     }
     data["physics"]["cavity"]["boundary_conditions"][3]["boundary"] = "lid"
     assert validate_case(data).issues == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        # A boundary has one condition on the flow, whatever its type, and one on the heat.
+        ("{boundary: ymin, type: slip}", [("model.conflicting_conditions", "ymin")]),
+        (
+            "{boundary: ymin, type: temperature, value: 300 K}",
+            [("model.conflicting_conditions", "ymin")],
+        ),
+        ("{boundary: ymax, type: temperature, value: 300 K}", []),
+    ],
+)
+def test_a_thermal_flow_has_one_condition_of_each_kind_on_a_boundary(
+    extra: str, expected: list[tuple[str, str]]
+) -> None:
+    data = parse_case_text((CASES / "valid" / "heated_channel.yaml").read_text("utf-8"))
+    data["physics"]["flow"]["boundary_conditions"] += parse_case_text(f"c: [{extra}]")["c"]
+    assert [(i.code, i.found) for i in validate_case(data).issues] == expected
+
+
+def test_a_condition_on_the_heat_does_not_close_a_flow() -> None:
+    data = parse_case_text((CASES / "valid" / "heated_channel.yaml").read_text("utf-8"))
+    conditions = data["physics"]["flow"]["boundary_conditions"]
+    conditions[:] = [c for c in conditions if (c["boundary"], c["type"]) != ("ymin", "velocity")]
+    (issue,) = validate_case(data).issues
+    assert issue.code == "model.boundary_without_condition"
+    assert "ymin" in issue.message
+
+
+def test_a_thermal_flow_is_transient() -> None:
+    data = parse_case_text((CASES / "valid" / "heated_channel.yaml").read_text("utf-8"))
+    del data["solver"]
+    assert [i.code for i in validate_case(data).issues] == ["model.unsupported_analysis"]

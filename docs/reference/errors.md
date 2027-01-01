@@ -108,14 +108,15 @@ returns this list.
 | `model.plane_not_allowed` | error | `plane` is given, but the mesh is three-dimensional. | Remove `plane`. |
 | `model.plane_required` | error | A two-dimensional mesh needs `plane`: plane stress or plane strain. | Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long body. |
 | `model.unsupported_analysis` | error | The case asks for a transient run of a physics that has only a steady form, or the other way round. | Remove `solver.time` for a steady run, or choose a physics with a transient form. |
-| `openfoam.boundary_inside` | error | A velocity is prescribed on facets inside the domain. | Prescribe it on the boundary of the domain. |
+| `openfoam.boundary_inside` | error | A condition is prescribed on facets inside the domain. | Prescribe it on the boundary of the domain. |
 | `openfoam.container_failed` | error | The container ended before OpenFOAM solved anything. | Read the engine log; Docker may not share the run's folder. |
 | `openfoam.docker_unavailable` | error | OpenFOAM runs in a container, and Docker is not installed or does not answer. | Install and start Docker, or name its command in `OMSYS_DOCKER`. |
 | `openfoam.image_missing` | error | The OpenFOAM container image is not on this machine; a run never downloads it. | Run the `docker pull` command the message gives. |
 | `openfoam.outside_xy_plane` | error | The geometry is a surface that does not lie flat in the x-y plane. | Draw it in the x-y plane. |
 | `openfoam.setting_not_available` | error | The case gives a solver setting that OpenFOAM's segregated solver cannot apply. | Remove it, or use `solver.nonlinear` as the message says. |
+| `openfoam.time_dependent_condition` | error | A condition on the boundary of a thermal flow depends on time, which the OpenFOAM backend cannot apply. | Give a value without `t`. |
 | `openfoam.two_dimensions_only` | error | The case is three-dimensional, and the OpenFOAM backend solves flow in 2D only. | Pose the flow in a plane. |
-| `openfoam.uniform_flow` | error | The velocity is the same on the whole boundary, and OpenFOAM's residuals cannot tell when such a flow has converged. | Prescribe a velocity that varies along the boundary. |
+| `openfoam.uniform_flow` | error | The velocity prescribed does not vary, and OpenFOAM's residuals cannot tell when such a flow has converged. | Prescribe a velocity that varies, such as 0 on a wall. |
 | `openfoam.unknown_option` | error | `solver.backend_options.openfoam` is given, but the backend has no options. | Remove it. |
 | `openfoam.unsupported_element` | error | The mesh has elements other than triangles of order 1. | Mesh with triangles of order 1. |
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |

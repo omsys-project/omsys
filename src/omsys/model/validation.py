@@ -1014,14 +1014,19 @@ def conflicting_condition_issues(
     """Return the boundary conditions that fix what an earlier one fixes on the same boundary.
 
     A solver keeps one of two such values, so the other would be dropped silently. Loads
-    are not compared: they add up. ``group`` says which names are one boundary: during
-    validation the name itself, and after meshing the mesh tag, which two names may share.
+    on a solid are not compared: they add up. In a thermal flow, a boundary has one
+    condition on the flow and one on the heat at most. ``group`` says which names are one
+    boundary: during validation the name itself, and after meshing the mesh tag, which two
+    names may share.
     """
     issues: list[Issue] = []
     for name, block in data["physics"].items():
         held: dict[tuple[object, str], tuple[int, str]] = {}
         for n, condition in enumerate(block.get("boundary_conditions", [])):
-            if condition["type"] == "temperature":
+            if block["type"] == "thermal_flow":
+                on_flow = condition["type"] in FLOW_CONDITIONS
+                fixed = {"flow" if on_flow else "heat"}
+            elif condition["type"] == "temperature":
                 fixed = {"temperature"}
             elif condition["type"] == "displacement":
                 fixed = {"x", "y", "z"} & set(condition)
@@ -1035,6 +1040,7 @@ def conflicting_condition_issues(
                 if first[0] == n:
                     continue
                 what = f"{quantity} displacement" if quantity in ("x", "y", "z") else quantity
+                what = "temperature or heat flux" if quantity == "heat" else what
                 issues.append(
                     Issue(
                         "model.conflicting_conditions",
@@ -1046,6 +1052,17 @@ def conflicting_condition_issues(
                     )
                 )
     return issues
+
+
+FLOWS = ("incompressible_flow", "thermal_flow")
+"""Physics whose every boundary needs a condition on the flow (ADR 0083, ADR 0093)."""
+FLOW_CONDITIONS = ("velocity", "slip", "pressure")
+
+
+def flow_boundaries(block: dict[str, Any]) -> set[str]:
+    """Return the boundaries of a flow block that have a condition on the flow."""
+    conditions = block["boundary_conditions"]
+    return {c["boundary"] for c in conditions if c["type"] in FLOW_CONDITIONS}
 
 
 def _uncovered_face_issues(data: dict[str, Any]) -> list[Issue]:
@@ -1060,17 +1077,18 @@ def _uncovered_face_issues(data: dict[str, Any]) -> list[Issue]:
     faces = _BOX_BOUNDARIES[: 2 * dimension]
     issues: list[Issue] = []
     for name, block in data["physics"].items():
-        if block["type"] != "incompressible_flow":
+        if block["type"] not in FLOWS:
             continue
-        covered = {c["boundary"] for c in block["boundary_conditions"]}
+        named = {c["boundary"] for c in block["boundary_conditions"]}
+        covered = flow_boundaries(block)
         missing = [face for face in faces if face not in covered]
-        if missing and covered <= set(faces):
+        if missing and named <= set(faces):
             issues.append(
                 Issue(
                     "model.boundary_without_condition",
                     f"/physics/{escape(name)}/boundary_conditions",
-                    f"{block['type']} needs a condition on every boundary; without one: "
-                    + ", ".join(missing),
+                    f"{block['type']} needs a condition on the flow on every boundary; "
+                    "without one: " + ", ".join(missing),
                     expected=", ".join(faces),
                     found=", ".join(sorted(covered)),
                     fix=f"add a `velocity` condition on {', '.join(missing)}; "

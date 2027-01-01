@@ -39,7 +39,7 @@ QUERY_TIMEOUT = 20.0
 _SCRIPT = f"""
 source /usr/lib/openfoam/openfoam{OPENFOAM_VERSION[1:]}/etc/bashrc > /dev/null 2>&1
 exec 3<&0
-( checkMesh > checkMesh.log 2>&1; exec simpleFoam > simpleFoam.log 2>&1 ) < /dev/null &
+( checkMesh > checkMesh.log 2>&1; exec "$1" > "$1.log" 2>&1 ) < /dev/null &
 work=$!
 ( cat <&3 > /dev/null; kill -9 -1 ) &
 wait $work
@@ -130,10 +130,10 @@ def _mount(directory: Path) -> str:
     return f'type=bind,"{source}",target=/case'
 
 
-def run_openfoam(directory: Path, wall_time: float | None) -> int:
-    """Check the mesh and run ``simpleFoam`` on the case in ``directory``; return its status.
+def run_openfoam(directory: Path, application: str, wall_time: float | None) -> int:
+    """Check the mesh and run ``application`` on the case in ``directory``; return its status.
 
-    Their output goes to ``checkMesh.log`` and ``simpleFoam.log`` there.
+    Their output goes to ``checkMesh.log`` and ``<application>.log`` there.
     """
     docker = docker_command()
     if docker is None:
@@ -143,7 +143,7 @@ def run_openfoam(directory: Path, wall_time: float | None) -> int:
     command += ["--cap-drop=ALL", "--security-opt=no-new-privileges"]
     command += [*_user(), f"--label={LABEL}={directory}"]
     command += [f"--mount={_mount(directory)}", "--workdir=/case", "--entrypoint="]
-    command += [IMAGE, *limit, "/bin/bash", "-c", _SCRIPT]
+    command += [IMAGE, *limit, "/bin/bash", "-c", _SCRIPT, "omsys", application]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
         # Nothing is written to the pipe; it closes when this process ends, however it does.
         return process.wait()

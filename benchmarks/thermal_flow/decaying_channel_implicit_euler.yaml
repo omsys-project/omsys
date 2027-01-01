@@ -1,0 +1,35 @@
+benchmark: omsys-benchmark/v1
+title: Order of the implicit Euler scheme in a flow that carries heat
+problem: |
+  The lower half of a channel, 1 m long, with a wall at $y = 0$, the plane of symmetry at
+  $y = 1$ m and the same pressure at both ends. Nothing drives the flow, so friction at the wall
+  stops it, and the fluid cools to the wall's 300 K:
+
+  $$u_x = \sin\frac{\pi y}{2}\, e^{-\nu \pi^2 t / 4}, \qquad p = 0, \qquad T = 300 + 10 \sin\frac{\pi y}{2}\, e^{-\alpha \pi^2 t / 4},$$
+
+  with $\nu = \mu/\rho = 0.2$ m²/s and $\alpha = k/(\rho c_p) = 0.2$ m²/s. The implicit Euler scheme
+  is of order 1: halving the step from 0.1 s to 0.05 s must halve the error at $t = 1$ s, a rate
+  within 0.1 of 1. At 0.04 m the mesh's own error is small beside it.
+source: 'Time integration orders: E. Hairer and G. Wanner, "Solving ordinary differential
+  equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapter
+  IV.3. Exact solution by separation of variables.'
+case: decaying_channel_implicit_euler.case.yaml
+exact:
+  velocity: ["sin(pi*y/2)*exp(-0.05*pi^2*t)", "0", "0"]
+  temperature: "300 + 10*sin(pi*y/2)*exp(-0.05*pi^2*t)"
+refinement:
+  pointer: /solver/time/step
+  values: [0.1 s, 0.05 s]
+rules:
+  - rule: temporal_rate
+    field: velocity
+    norm: l2
+    expected: 1
+    tolerance: 0.1
+    reason: the implicit Euler scheme is of order 1 in time
+  - rule: temporal_rate
+    field: temperature
+    norm: l2
+    expected: 1
+    tolerance: 0.1
+    reason: the implicit Euler scheme is of order 1 in time

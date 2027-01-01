@@ -85,6 +85,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `pixi run precice` builds preCICE 3.5.0 into the `fenicsx` environment, for the coupled runs to come (ADR 0090).
 - Coupled runs: `omsys run`, `dry-run`, `check` and jobs take a case with two physics blocks, run their two solvers at once, stop both when one fails, and record each block in a run directory of its own. `--backend BLOCK=NAME,BLOCK=NAME` names a backend for each, and `omsys query --block` asks about one (ADR 0091).
 - FEniCSx solves heat conduction in a coupled run, on either side or both, with each block meshed on its own domain. Five coupled benchmarks with exact solutions check it; the rules of a benchmark on a coupled case name the physics block they measure (ADR 0092).
+- `thermal_flow` catalog entry in schema `omsys/v0.1`: laminar flow of an incompressible fluid that carries heat, in time, without buoyancy, with `velocity`, `slip`, `pressure`, `temperature` and `heat_flux` conditions. The OpenFOAM backend solves it in 2D with `buoyantBoussinesqPimpleFoam`, by implicit Euler or BDF2, until each time step converges. Conditions that depend on time are refused with `openfoam.time_dependent_condition`. Five benchmarks with exact solutions (ADR 0093).
 
 ### Changed
 

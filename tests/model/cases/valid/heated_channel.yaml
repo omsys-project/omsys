@@ -1,0 +1,23 @@
+# Flow over a warm wall: an inlet, an outlet, a wall and a plane of symmetry.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [2, 1]}
+mesh: {generator: gmsh, size: 0.25}
+materials:
+  fluid: {density: 1 kg/m^3, dynamic_viscosity: 0.1 Pa*s, conductivity: 1 W/(m*K), specific_heat: 2 J/(kg*K)}
+physics:
+  flow:
+    type: thermal_flow
+    region: domain
+    material: fluid
+    initial_velocity: {x: 1 m/s}
+    initial_temperature: 300 K
+    boundary_conditions:
+      - {boundary: xmin, type: velocity, value: {x: 1 m/s}}
+      - {boundary: xmin, type: temperature, value: 300 K}
+      - {boundary: xmax, type: pressure, value: 0 Pa}
+      - {boundary: ymin, type: velocity, value: {x: 0 m/s}}
+      - {boundary: ymin, type: heat_flux, value: 5 W/m^2}
+      - {boundary: ymax, type: slip}
+solver:
+  time: {end: 0.2 s, step: 0.1 s}
