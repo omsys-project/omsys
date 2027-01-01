@@ -14,7 +14,7 @@ import copy
 import itertools
 import json
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cache
 from importlib.resources import files
@@ -39,7 +39,7 @@ from omsys.pipeline.internal.fields import (
 )
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.query import QueryError, interpolate, read_file
-from omsys.pipeline.internal.run import Component, RunResult, claim, run_case
+from omsys.pipeline.internal.run import Backends, Component, RunResult, claim, run_case
 
 T = TypeVar("T")
 
@@ -301,7 +301,7 @@ def verify_benchmark(
     directory: Path,
     *,
     mesher: Component,
-    backend: Component | Mapping[str, Component],
+    backend: Backends,
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
 ) -> VerificationResult:

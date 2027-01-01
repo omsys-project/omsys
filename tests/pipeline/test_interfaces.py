@@ -33,6 +33,7 @@ from omsys.pipeline.interfaces import (
     SICase,
     manifest_schema,
 )
+from omsys.pipeline.internal.coupling import parts
 from omsys.pipeline.internal.steps import (
     Alternatives,
     BackendRun,
@@ -307,6 +308,10 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "run.no_backend_accepts",
         "run.retried",
         "run.report_failed",
+        "run.backend_for_each_block",
+        "run.no_coupled_retry",
+        "run.coupling_not_converged",
+        "run.other_block_stopped",
         "run.record_unreadable",
         "runner.timeout",
         "runner.no_response",
@@ -473,7 +478,8 @@ def test_non_finite_residual_round_trips_as_none() -> None:
 
 
 def test_a_backend_that_cannot_couple_refuses_a_coupled_case() -> None:
-    issues = check_capabilities(manifest(), si_case("coupled_plates.yaml"))
-    assert ("backend.unsupported_coupling", "/coupling/contact") in [
-        (i.code, i.pointer) for i in issues
-    ]
+    for case in parts(si_case("coupled_plates.yaml")).values():
+        issues = check_capabilities(manifest(), case)
+        assert ("backend.unsupported_coupling", "/coupling/contact") in [
+            (i.code, i.pointer) for i in issues
+        ]

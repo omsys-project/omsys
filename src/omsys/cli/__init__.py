@@ -119,6 +119,11 @@ def _text_check(result: dict[str, Any]) -> None:
         verdict = "accepts" if result["backend"]["accepted"] else "refuses"
         print(f"{result['backend']['name']} {verdict} it")
     _text_selection(result["selection"])
+    for name, block in (result["blocks"] or {}).items():
+        if block["backend"] is not None:
+            verdict = "accepts" if block["backend"]["accepted"] else "refuses"
+            print(f"{block['backend']['name']} {verdict} {name}")
+        _text_selection(block["selection"])
 
 
 def _text_selection(selection: dict[str, Any] | None) -> None:
@@ -132,21 +137,38 @@ def _text_run(result: dict[str, Any]) -> None:
         method = f", {a['linear_method']}" if a["linear_method"] else ""
         print(f"attempt {a['attempt']}: {a['backend']}{method}: {a['status']}")
     print(f"{result['status']}: {result['directory']}")
-    for c in result["checks"] or []:
-        of = "" if c["physics"] is None else f" of {c['physics']}"
-        print(f"{c['check']}{of}: {c['status'].replace('_', ' ')}")
+    _text_checks(result["checks"])
+    for name, block in (result["blocks"] or {}).items():
+        _text_selection(block["selection"])
+        print(f"{name} on {block['backend'] or 'no backend'}: {block['status']}")
+        _text_checks(block["checks"], "  ")
     if result["report"] is not None:
         print(f"report: {Path(result['directory']) / result['report']['markdown']}")
+
+
+def _text_checks(checks: list[dict[str, Any]] | None, indent: str = "") -> None:
+    for c in checks or []:
+        of = "" if c["physics"] is None else f" of {c['physics']}"
+        print(f"{indent}{c['check']}{of}: {c['status'].replace('_', ' ')}")
 
 
 def _text_dry_run(result: dict[str, Any]) -> None:
     _text_selection(result["selection"])
     print(f"{result['status']}" + (f" on {result['backend']}" if result["backend"] else ""))
-    mesh = result["mesh"]
+    _text_counted(result)
+    for name, block in (result["blocks"] or {}).items():
+        _text_selection(block["selection"])
+        print(f"{name} on {block['backend'] or 'no backend'}")
+        _text_counted(block, "  ")
+
+
+def _text_counted(counted: dict[str, Any], indent: str = "") -> None:
+    mesh = counted["mesh"]
     if mesh is not None:
-        print(f"mesh: {mesh['dimension']}D, {mesh['nodes']} nodes, {mesh['cells']} cells")
-    for system, count in (result["dofs"] or {}).items():
-        print(f"{system}: {count} unknowns")
+        size = f"{mesh['dimension']}D, {mesh['nodes']} nodes, {mesh['cells']} cells"
+        print(f"{indent}mesh: {size}")
+    for system, count in (counted["dofs"] or {}).items():
+        print(f"{indent}{system}: {count} unknowns")
 
 
 def _text_report(result: dict[str, Any]) -> None:
@@ -212,6 +234,8 @@ def _text_query(result: dict[str, Any]) -> None:
     kind = result["query"]
     if kind == "contents":
         print(f"{result['status']}: {result['directory']}")
+        for b in result["blocks"] or []:
+            print(f"  block {b['block']} ({b['status']}): {', '.join(b['fields']) or '-'}")
         for f in result["fields"]:
             times = f["times"]
             steps = (
@@ -343,6 +367,7 @@ def _call(args: argparse.Namespace) -> Outcome:
         return commands.query(
             Path(args.directory),
             args.kind,
+            block=args.block,
             field=args.field,
             region=args.region,
             point=args.point,
@@ -397,7 +422,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wall-time", help="with --backend: the wall time a run would ask for")
     p = command("run", "run a case into a new run directory, with its run.json and report")
     p.add_argument("case", help="the case file")
-    p.add_argument("--backend", help="the backend to use; needed when several are installed")
+    p.add_argument(
+        "--backend",
+        help="the backend to use; needed when several are installed. For a coupled case, "
+        "one for both physics blocks, or one each: BLOCK=NAME,BLOCK=NAME",
+    )
     p.add_argument("--output", "-o", help="the new run directory (default: runs/<case name>-<n>)")
     p.add_argument(
         "--wall-time",
@@ -426,6 +455,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("directory", help="the run directory")
     p.add_argument("kind", help="contents, stats, probe, integral, convergence or checks")
     p.add_argument("field", nargs="?", help="a result field, for stats, probe and integral")
+    p.add_argument("--block", help="for a coupled run: the physics block to query")
     p.add_argument("--region", help="a region or boundary of the mesh (default: the whole mesh)")
     p.add_argument(
         "--point", nargs="+", type=float, metavar="X", help="for probe: the point, in metres"

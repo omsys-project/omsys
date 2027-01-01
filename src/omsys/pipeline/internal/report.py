@@ -727,6 +727,60 @@ def _post_solve(record: dict[str, Any]) -> list[Block]:
     return blocks
 
 
+def _coupling(record: dict[str, Any]) -> list[Block]:
+    """Show how the two blocks of a coupled case were solved, and where each one's run is."""
+    coupling = record["coupling"]
+    blocks: list[Block] = [
+        Heading(2, "Coupling"),
+        Paragraph(
+            (
+                "Two solvers ran at the same time and exchanged fields on ",
+                Code(coupling["interface"]),
+                " through preCICE. Each physics block has a run directory of its own, whose "
+                "report holds its mesh, backend, convergence and checks.",
+            )
+        ),
+        Table(
+            ("Physics", "Status", "Backend", "Cells", "Run directory"),
+            tuple(
+                (
+                    (Code(name),),
+                    (Code(block["status"]),),
+                    (Code(block["backend"]),) if block["backend"] else ("—",),
+                    _or_dash(block["mesh"] and number(block["mesh"]["cells"])),
+                    (Code(block["directory"]),),
+                )
+                for name, block in record["blocks"].items()
+            ),
+        ),
+        Table(
+            ("Field", "From", "To"),
+            tuple(
+                ((Code(e["field"]),), (Code(e["sender"]),), (Code(e["receiver"]),))
+                for e in coupling["exchange"]
+            ),
+        ),
+    ]
+    counts = (
+        ("Strength", coupling["strength"]),
+        ("Time steps", coupling["steps"]),
+        ("Time steps done", coupling["steps_done"]),
+        ("Solves of each block", coupling["iterations"]),
+        ("Most solves in a time step", coupling["most_iterations"]),
+        ("Time steps not converged", coupling["steps_not_converged"]),
+    )
+    rows = tuple(((item,), _or_dash(None if v is None else number(v))) for item, v in counts)
+    settings = _flatten(coupling["settings"])
+    return [
+        *blocks,
+        Table(("Item", "Value"), rows),
+        Table(
+            ("Setting", "Value"),
+            tuple(((Code(name),), _setting(value)) for name, value in settings),
+        ),
+    ]
+
+
 def _results(record: dict[str, Any]) -> list[Block]:
     blocks: list[Block] = [Heading(2, "Results")]
     if not record["results"]:
@@ -850,16 +904,14 @@ def _timing(record: dict[str, Any]) -> list[Block]:
 def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
     """Return the report's title and its blocks."""
     title = f"Run report: {Path(record['case']['file']).name}"
+    coupled = bool(record.get("blocks"))
     blocks: list[Block] = [Heading(1, title)]
     for section in (
         _summary,
         _issues,
         _formulation,
         _inputs,
-        _mesh,
-        _backend,
-        _convergence,
-        _checks,
+        *((_coupling,) if coupled else (_mesh, _backend, _convergence, _checks)),
         _results,
         _environments,
         _steps,

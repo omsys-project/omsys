@@ -19,6 +19,17 @@ RUN/
 
 A run never writes into a directory that already holds files (`run.directory_not_empty`). A run that the limits or the backend's checks refuse is never meshed.
 
+## Coupled runs
+
+A [coupled case](coupling.md) has two physics blocks, each solved by its own engine ([ADR 0091](../adr/0091-coupled-runs.md)). Each block's run is a whole run directory, and the run's own holds what joins them:
+
+```text
+RUN/
+  run.json, report.*, case/   as above, for the coupled run
+  coupling/                   preCICE's configuration
+  blocks/<block>/             the run directory of each physics block
+```
+
 ## Results
 
 Results are VTKHDF files that ParaView opens directly. Fields carry the names of the [physics catalog](catalog/index.md), such as `temperature`, in SI units, and transient runs hold one time step per output time.
@@ -43,6 +54,8 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `diagnostics` | whether the solver converged; the unknowns of each system solved (`dofs`); one record per linear solve with its system, iterations and true relative residual ‖b − A x‖ / ‖b‖ ([ADR 0076](../adr/0076-diagnostics-measured-alike.md)), or, from a segregated solver, one per equation with its nonlinear residual, as `measure` says ([ADR 0084](../adr/0084-openfoam-backend.md)); what each fixed boundary condition supplies to the body (`reactions`); and engine messages |
 | `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results`, `post_solve` |
 | `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the energy or force balance of each physics block with every term ([ADR 0077](../adr/0077-checks-after-the-solve.md)); null when the run did not get that far |
+| `coupling` | for a coupled case: the settings applied and who chose each, the time steps, and how often they were repeated; null otherwise |
+| `blocks` | for a coupled case: each physics block's run directory, status, backend and mesh size; `mesh`, `backend`, `diagnostics` and `post_solve` are then null here and in the block's own `run.json`; null otherwise |
 | `issues` | everything found, with [error codes](errors.md) |
 | `steps` | each step, the environment it ran in, its exit status and its log |
 | `volatile` | start and end times, timings, and result-file sizes and digests |

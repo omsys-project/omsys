@@ -22,7 +22,7 @@ jobs = 1             # runs going at the same time
 
 | Setting | Default | Enforced |
 |---|---|---|
-| `ranks` | the number of CPUs | Before the run: a case asking for more ranks is rejected (`limits.ranks_exceeded`). |
+| `ranks` | the number of CPUs | Before the run: a case asking for more ranks is rejected (`limits.ranks_exceeded`). A [coupled](coupling.md) case asks for them twice, once for each solver. |
 | `wall_time` | `"24 h"` | From the start of the run, over every step: meshing, the engine and the steps around it. A step still going when the time is up is stopped (`runner.timeout`). A run may ask for less with `--wall-time`; asking for more is rejected before the run (`limits.wall_time_exceeded`). |
 | `disk` | no limit | Everything in the run directory, measured about once a second while each step runs and after it ends: a step that passes the limit is stopped (`limits.disk_exceeded`). |
 | `jobs` | `1` | Before the run: when as many runs are already going, it is rejected (`limits.too_many_jobs`). |

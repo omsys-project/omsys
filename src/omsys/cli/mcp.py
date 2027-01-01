@@ -77,7 +77,8 @@ BACKEND = Annotated[
     str | None,
     _shown(
         'An installed backend\'s name, as `backends` lists them, or "auto" to have omsys '
-        "choose by its recorded rules. Needed when several are installed."
+        "choose by its recorded rules. Needed when several are installed. For a coupled "
+        'case, one for both physics blocks, or one each: "BLOCK=NAME,BLOCK=NAME".'
     ),
 ]
 WALL_TIME = Annotated[
@@ -319,13 +320,18 @@ def build_server() -> MCPServer:
             "`checks` (the checks after the solve: convergence, and the energy or force "
             "balance, each passed, failed or not checked, with its terms). "
             "`field` names a result field; `region` a region or boundary of the mesh "
-            "(default: the whole mesh); `time` a step's time in seconds (default: the last)."
+            "(default: the whole mesh); `time` a step's time in seconds (default: the last). "
+            "A coupled run has results for each physics block: `contents` lists the blocks, "
+            "and every other question needs one as `block`."
         ),
         annotations=_READ_ONLY,
     )
     async def query(
         run: Annotated[str, _shown("Absolute path of a run directory.")],
         kind: Annotated[str, _shown("What to ask.", choices=KINDS)],
+        block: Annotated[
+            str | None, _shown("For a coupled run: the physics block, as `contents` lists them.")
+        ] = None,
         field: Annotated[str | None, _shown("A result field, as `contents` lists them.")] = None,
         region: Annotated[
             str | None,
@@ -342,7 +348,13 @@ def build_server() -> MCPServer:
         return await _in_thread(
             "query",
             lambda: commands.query(
-                Path(run), kind, field=field, region=region, point=point, time=time
+                Path(run),
+                kind,
+                block=block,
+                field=field,
+                region=region,
+                point=point,
+                time=time,
             ),
         )
 

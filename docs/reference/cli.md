@@ -11,7 +11,7 @@ omsys dry-run CASE [--backend NAME] [--wall-time TIME]
                                                mesh a case and count the unknowns of each
                                                system, without solving
 omsys report DIR                               write a run's report again from its run.json
-omsys query DIR KIND [FIELD] [--region NAME] [--point X Y [Z]] [--time T]
+omsys query DIR KIND [FIELD] [--block NAME] [--region NAME] [--point X Y [Z]] [--time T]
                                                query a run's results: contents, stats, probe,
                                                integral, convergence or checks
 omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
@@ -122,6 +122,8 @@ The field is evaluated with the shape functions of its own cells, curved quadrat
 When the backend's capability manifest refuses the case, `check` and `run` add a `backend.cannot_run` issue whose `alternatives` lists the installed backends that can run it, for example a parallel backend for a case asking for several MPI ranks. Its `fix` names the first one. A backend whose environment does not start is not listed.
 
 When `--backend` is left out and only one backend is installed, that backend is used. When several are registered, as FEniCSx, MFEM and OpenFOAM are, name one, even if only one of them is installed: otherwise the command stops with `cli.backend_required`, listing them.
+
+For a [coupled case](coupling.md), `--backend` names one backend for both physics blocks, or one for each: `--backend plate=fenicsx,block=auto`. A query of a coupled run needs `--block`, except `contents`, which lists the blocks.
 
 ## Trusted input
 

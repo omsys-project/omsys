@@ -3,7 +3,7 @@
 A case can hold two physics blocks that act on each other across a boundary they share, each solved by an engine of its own ([ADR 0089](../adr/0089-coupling-section.md)).
 
 !!! note "Not solved yet"
-    omsys checks a coupled case, and no backend can run one yet: each refuses it with `backend.unsupported_coupling`. Running them is milestone M5 ([roadmap](../roadmap.md)).
+    omsys can run two solvers together, and no installed backend takes part yet: each refuses a coupled case with `backend.unsupported_coupling`. They come with milestone M5 ([roadmap](../roadmap.md)).
 
 ```yaml
 physics:
@@ -62,7 +62,7 @@ A coupled run steps through time, so the case needs `solver.time`. A steady stat
 
 ## Advanced settings
 
-omsys chooses these, and the run record will name what it chose. Under `advanced`, a case can set:
+omsys chooses these, and the run record names what it chose. Under `advanced`, a case can set:
 
 | Key | Values | Default | For |
 |---|---|---|---|
@@ -74,6 +74,23 @@ omsys chooses these, and the run record will name what it chose. Under `advanced
 | `relaxation` | The share of a new value taken into the next guess, above 0 and at most 1 | 0.5 | `strong` |
 
 One that would have no effect is refused with `coupling.setting_not_used`.
+
+## Running
+
+```bash
+omsys run plates.yaml --backend plate=fenicsx,block=fenicsx
+```
+
+`--backend` names one backend for each physics block, or one for both. `auto` has omsys choose, for both blocks or for one: `plate=fenicsx,block=auto`.
+
+The two solvers run at the same time ([ADR 0091](../adr/0091-coupled-runs.md)). Each runs on the number of MPI ranks under `resources`, and together they count against the [limits](configuration.md). When one fails, omsys stops the other.
+
+Each block has a [run directory](run-record.md#coupled-runs) of its own, with its mesh, its checks and its report. Name the block to query its results:
+
+```bash
+omsys query runs/plates-1 contents
+omsys query runs/plates-1 stats temperature --block plate
+```
 
 ## preCICE
 

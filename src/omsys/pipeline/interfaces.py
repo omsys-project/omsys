@@ -148,6 +148,41 @@ class SolverChoices(Message):
     reason: str = ""
 
 
+CouplingField = Literal["temperature", "heat_flux"]
+"""The fields two physics blocks can exchange (ADR 0089)."""
+
+
+class CouplingPart(Message):
+    """What one physics block does in a coupled run (ADR 0091).
+
+    The block is a participant of preCICE. Its solver gives preCICE the points of the
+    interface, each once, and in every time step reads what it ``takes`` there, solves,
+    and writes what it ``gives``. It repeats the step for as long as preCICE asks it to.
+    """
+
+    pointer: str
+    """JSON pointer to the coupling in the case; also names the condition it stands for."""
+    participant: str
+    """The block's name, and the participant's."""
+    interface: str
+    """The boundary region the block shares with the other."""
+    mesh: str
+    """What preCICE calls the block's points of the interface."""
+    takes: dict[CouplingField, str] = Field(default_factory=dict)
+    """Each field the block gets as its condition on the interface, and preCICE's name for it.
+    A heat flux is positive into the block."""
+    gives: dict[CouplingField, str] = Field(default_factory=dict)
+    """Each field the block computes for the other, and preCICE's name for it. A heat flux
+    is positive out of the block."""
+    steps: int = Field(ge=1)
+    """The number of time steps, which both blocks take together."""
+    configuration: Path | None = None
+    """preCICE's configuration, which the core writes; None until the run starts."""
+    port: int | None = None
+    """The TCP port the solver is to wait for the other on, when its manifest says it
+    ``listens``."""
+
+
 class SICase(Message):
     """The case as backends receive it: every number in SI (ADR 0013, ADR 0051).
 
@@ -166,6 +201,9 @@ class SICase(Message):
     choices: SolverChoices | None = None
     """Solver settings omsys chose for what the case leaves out (ADR 0080); not part of
     ``case_hash``, which is the case's own."""
+    coupling: CouplingPart | None = None
+    """This block's part in a coupled run. ``case`` then holds this block only, and no
+    ``coupling`` section: each backend gets one physics block, as in any other run."""
 
     @property
     def analysis(self) -> Analysis:
@@ -224,12 +262,27 @@ class SICase(Message):
 # --- capabilities ----------------------------------------------------------------
 
 
+class CouplingSupport(Message):
+    """The part a backend can play in a coupled run, for one physics (ADR 0091)."""
+
+    takes: list[CouplingField]
+    """The fields it can get as its condition on the interface."""
+    gives: list[CouplingField]
+    """The fields it can compute on the interface for the other solver."""
+    listens: bool = False
+    """Whether the other solver must connect to it, on a port omsys chooses: true for a
+    solver in a container without a network, which can connect to nothing."""
+
+
 class PhysicsSupport(Message):
     """What a backend supports of one physics catalog entry."""
 
     boundary_conditions: list[str]
     """Boundary condition types, as named in the catalog."""
     analyses: list[Analysis]
+    coupling: CouplingSupport | None = None
+    """What it can exchange with another solver through preCICE; None when it cannot be
+    coupled (ADR 0091)."""
 
 
 class CharacterSupport(Message):
