@@ -56,6 +56,13 @@ returns this list.
 | `file.non_finite_number` | error | A number is NaN or infinite. | Give a finite number. |
 | `file.non_string_key` | error | A key is not text: YAML reads `on`, `yes`, `no` and numbers as booleans or numbers. | Quote the key, e.g. `'on':`, or rename it. |
 | `file.not_a_mapping` | error | The file does not hold a mapping of keys to values at the top level. | Start the file with `schema: omsys/v0.1`. |
+| `job.already_ended` | warning | The job to cancel had already ended, so nothing was stopped. | Read its outcome with `omsys status`. |
+| `job.invalid_request` | error | A job command was given a value it cannot use. | Give a value of the kind in `expected`. |
+| `job.not_started` | error | The process of a job ended, or did nothing, before the job began. | Report it as a fault in omsys, with the message. |
+| `job.still_stopping` | warning | The job was asked to stop and is still stopping its engines. | Ask for its status again. |
+| `job.unknown` | error | There is no job with this name. | Use a name `omsys status` lists. |
+| `job.unknown_command` | error | Only a run or a verification can be started as a job. | Start `run` or `verify`; the other commands answer at once. |
+| `job.unknown_log` | error | The job has no log with this name. | Use one of the names in `alternatives`. |
 | `limits.disk_exceeded` | error | The run wrote more to disk than the user's limit allows, and was stopped. | Make the case smaller, or raise `disk` under [limits] in the configuration. |
 | `limits.ranks_exceeded` | error | The case asks for more MPI ranks than the user's limits allow. | Lower `resources.ranks`, or raise `ranks` under [limits] in the configuration. |
 | `limits.too_many_jobs` | error | As many runs as the user's limit allows are already going. | Wait for a run to finish, or raise `jobs` under [limits] in the configuration. |

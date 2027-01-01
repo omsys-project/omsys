@@ -23,6 +23,7 @@ import tomllib
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -261,12 +262,32 @@ def _held(lock: Path) -> bool:
         return False
 
 
+_HELD: ContextVar[Path | None] = ContextVar("held job slot", default=None)
+"""The slot :func:`holding_slot` holds for the runs started inside it."""
+
+
+@contextmanager
+def holding_slot(limits: Limits, directory: Path | None = None) -> Iterator[Path]:
+    """Hold one slot for everything in the block: runs inside it take no other (ADR 0087)."""
+    with job_slot(limits, directory) as slot:
+        token = _HELD.set(slot)
+        try:
+            yield slot
+        finally:
+            _HELD.reset(token)
+
+
 @contextmanager
 def job_slot(limits: Limits, directory: Path | None = None) -> Iterator[Path]:
     """Hold one of the ``limits.jobs`` slots while the block runs.
 
     A slot is a lock file held by this process, so a job that dies frees its slot.
+    Inside :func:`holding_slot`, the slot is the one already held.
     """
+    held = _HELD.get()
+    if held is not None:
+        yield held
+        return
     directory = directory or state_dir() / "jobs"
     directory.mkdir(parents=True, exist_ok=True)
     guard_path = directory / ".guard"

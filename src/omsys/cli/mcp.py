@@ -21,7 +21,7 @@ from omsys import __version__
 from omsys.pipeline.internal.query import KINDS
 
 from . import commands
-from .commands import SCHEMAS, Outcome
+from .commands import JOB_COMMANDS, SCHEMAS, Outcome
 
 INSTRUCTIONS = """\
 omsys checks and runs engineering simulations described in case files (YAML, schema
@@ -36,8 +36,11 @@ directory. Give `backend` "auto" to have omsys choose the backend by recorded ru
 Query `checks` first: take numbers only from a run whose checks passed, and say which
 were not checked. Then query `stats`, `probe` or `integral` for the numbers you need rather than
 estimating them. With `retry_alternatives`, a failed solve is tried again with the
-settings the case leaves open; every attempt is recorded. omsys reports only numbers its
-solvers computed.
+settings the case leaves open; every attempt is recorded. A `run` or `verify` that may
+take longer than your client waits for a tool: `start` it as a job, follow it with
+`status` (its `wait` returns as soon as the job ends) and `logs`, and `cancel` it if it
+goes wrong; the finished job's `outcome` is the document the command would have returned.
+omsys reports only numbers its solvers computed.
 """
 
 TOOL_NAMES = (
@@ -48,6 +51,10 @@ TOOL_NAMES = (
     "verify",
     "compare",
     "query",
+    "start",
+    "status",
+    "logs",
+    "cancel",
     "schema",
     "catalog",
     "backends",
@@ -88,6 +95,8 @@ OUTPUT = Annotated[
 BENCHMARK = Annotated[
     str, _shown("Absolute path of a verification benchmark file (omsys-benchmark/v1).")
 ]
+
+JOB = Annotated[str, _shown("A job, as `start` named it.")]
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 
@@ -336,6 +345,102 @@ def build_server() -> MCPServer:
                 Path(run), kind, field=field, region=region, point=point, time=time
             ),
         )
+
+    @server.tool(
+        title="Start a run or a verification as a job",
+        description=(
+            "Start `run` or `verify` in a process of its own and return at once with the "
+            "job's name and the directory it writes into. The job goes on if this server "
+            "stops. `file` is the case file for `run`, the benchmark file for `verify`; the "
+            "other arguments are those of the command. Refused with `limits.too_many_jobs` "
+            "when as many runs as the user's limit allows are going. Follow the job with "
+            "`status` and `logs`; stop it with `cancel`."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def start(
+        file: Annotated[str, _shown("Absolute path of the case or benchmark file.")],
+        command: Annotated[str, _shown("What to start.", choices=JOB_COMMANDS)] = "run",
+        output: OUTPUT = None,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
+        retry_alternatives: Annotated[
+            bool, _shown("For `run` only: as its argument of this name.")
+        ] = False,
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        return await _in_thread(
+            "start",
+            lambda: commands.start(
+                Path(file),
+                command=command,
+                output=directory,
+                backend=backend,
+                wall_time=wall_time,
+                retry_alternatives=retry_alternatives,
+            ),
+        )
+
+    @server.tool(
+        title="Follow a job",
+        description=(
+            "Return a job's state: `running` with its current step, `finished`, `cancelled`, "
+            "or `lost` when its process died. A job that ended has its `outcome`, the "
+            "document the command would have returned: read its `ok` and `issues`, since "
+            "this tool's own `ok` only says that the question was answered. `wait`, such as "
+            '"2 min", returns as soon as the job ends, or after that time. Without `job`, '
+            "lists every job, the newest first."
+        ),
+        annotations=_READ_ONLY,
+    )
+    async def status(
+        job: Annotated[str | None, _shown("A job, as `start` named it; omit to list them.")] = None,
+        wait: Annotated[
+            str | float | None,
+            _shown(
+                'How long to wait for the job to end, at most an hour: a time such as "2 min", '
+                "or seconds. Keep it below what your client allows a tool."
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        return await _in_thread("status", lambda: commands.status(job, wait=wait))
+
+    @server.tool(
+        title="Read a job's logs",
+        description=(
+            "Return the last `lines` of one of a job's logs, while it runs or after: its "
+            "own, each step's, or an engine's. Without `file`, the log written to last. "
+            "`files` lists them all."
+        ),
+        annotations=_READ_ONLY,
+    )
+    async def logs(
+        job: JOB,
+        file: Annotated[str | None, _shown("A log, as `files` lists them.")] = None,
+        lines: Annotated[int, _shown("How many lines, 1 to 1000.")] = 50,
+    ) -> dict[str, Any]:
+        return await _in_thread("logs", lambda: commands.logs(job, file=file, lines=lines))
+
+    @server.tool(
+        title="Cancel a job",
+        description=(
+            "Stop a job and every engine it started, and return its state once it has "
+            "stopped. Its run directory stays, with a run.json that says it was interrupted."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=True,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+    )
+    async def cancel(job: JOB) -> dict[str, Any]:
+        return await _in_thread("cancel", lambda: commands.cancel(job))
 
     @server.tool(
         title="Get a published schema",

@@ -29,4 +29,6 @@ jobs = 1             # runs going at the same time
 
 Sizes take the units `B`, `kB`, `MB`, `GB`, `TB` (powers of 1000) and `KiB`, `MiB`, `GiB`, `TiB` (powers of 1024). Times take any time unit, such as `s`, `min` or `h`.
 
-Running jobs are counted with lock files in `$XDG_STATE_HOME/omsys/jobs` (by default `~/.local/state/omsys/jobs`). A job that ends without cleaning up frees its slot.
+[Asynchronous jobs](cli.md#jobs) count like any run, and a job takes one slot for its whole life, also a verification with several levels. A job over the limit is refused, not queued ([ADR 0087](../adr/0087-asynchronous-jobs.md)).
+
+Running jobs are counted with lock files in `$XDG_STATE_HOME/omsys/jobs` (by default `~/.local/state/omsys/jobs`). A job that ends without cleaning up frees its slot. The jobs started with `omsys start` are described in `omsys/started` beside it.

@@ -18,6 +18,11 @@ omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a verification benchmark and judge its rules
 omsys compare BENCHMARK [--backend NAME]... [--output DIR] [--wall-time TIME]
                                                run a benchmark on several backends, side by side
+omsys start COMMAND FILE [the options of COMMAND]
+                                               start a run or a verification as a job
+omsys status [JOB] [--wait TIME]               tell a job's state, step and outcome, or list them
+omsys logs JOB [--file NAME] [--lines N]       print the end of one of a job's logs
+omsys cancel JOB                               stop a job and the engines it started
 omsys schema [NAME]                            print a published schema: case, run, output,
                                                benchmark or manifest
 omsys catalog [NAME]                           list the physics catalog, or show one entry
@@ -64,6 +69,29 @@ omsys run case.yaml --backend auto --retry-alternatives
 ```bash
 omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --backend mfem
 ```
+
+## Jobs
+
+`omsys start` runs `omsys run` or `omsys verify` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
+
+```bash
+omsys start run case.yaml --backend fenicsx
+omsys status
+omsys status case-1a2b3c4d --wait "5 min"
+omsys logs case-1a2b3c4d
+omsys cancel case-1a2b3c4d
+```
+
+| State | Meaning |
+|---|---|
+| `running` | The job is going; `step` names the step it is at, such as `backend.run` |
+| `finished` | The command ended, well or not; `outcome` is the document it would have printed with `--json` |
+| `cancelled` | `omsys cancel` stopped it; the run directory stays, and its `run.json` says the run was interrupted |
+| `lost` | The process was killed, or the machine restarted, before it could leave an outcome |
+
+`omsys status` exits with 0 for a job whose run failed, since it answered the question: read `ok` in the `outcome`. `--wait` returns as soon as the job ends, or after the time given, at most an hour.
+
+A job takes one of the slots of the [`jobs` limit](configuration.md), 1 by default, until it ends. Another is refused with `limits.too_many_jobs`; jobs are not queued. `omsys logs` shows the log written to last: the job's own (`job`), a step's or an engine's. `--file` picks another from those the JSON result lists.
 
 ## Querying results
 
