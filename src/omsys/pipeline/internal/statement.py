@@ -362,6 +362,20 @@ class _Words:
                 f"{self.where(part.interface)}: coupled with the other physics; it takes the "
                 f"{takes} from there and gives the {gives}."
             )
+        if si.monolithic:
+            ((_, coupling),) = self.case["coupling"].items()
+            if name != coupling["between"][-1]:
+                return []  # both blocks share the boundary that is left: said once
+            given |= {
+                c["boundary"]
+                for b in self.case["physics"].values()
+                for c in b.get("boundary_conditions") or []
+            } | {coupling["interface"]}
+            both = " and ".join(f"`{b}`" for b in coupling["between"])
+            sentences.append(
+                f"{self.where(coupling['interface'])}: {both} are joined, with the same "
+                "temperature and heat flux on both sides, and solved as one system."
+            )
         regions = self.mesh["regions"]
         tags = {regions[n]["tag"] for n in given if n in regions}
         bare = sorted(

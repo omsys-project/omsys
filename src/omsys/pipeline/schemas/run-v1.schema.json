@@ -476,7 +476,7 @@
     "coupling": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "between", "interface", "exchange", "strength", "settings", "steps", "steps_done", "iterations", "most_iterations", "steps_not_converged"],
+      "required": ["name", "between", "interface", "exchange", "strategy", "strength", "settings", "steps", "steps_done", "iterations", "most_iterations", "steps_not_converged"],
       "properties": {
         "name": { "type": "string" },
         "between": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
@@ -491,9 +491,10 @@
             "properties": { "field": { "type": "string" }, "sender": { "type": "string" }, "receiver": { "type": "string" } }
           }
         },
+        "strategy": { "description": "`partitioned`: a solver for each block, through preCICE. `monolithic`: one system for both, so the counts below are null, `settings` is empty and the run has no `blocks` (ADR 0124).", "enum": ["partitioned", "monolithic"] },
         "strength": { "enum": ["one_way", "two_way", "strong"] },
         "settings": { "description": "The settings applied, those of the case's `advanced` and omsys's own, with who chose each in `chosen_by` (ADR 0090).", "type": "object", "additionalProperties": true },
-        "steps": { "description": "The time steps both solvers were to take.", "type": "integer", "minimum": 1 },
+        "steps": { "description": "The time steps both solvers were to take.", "type": ["integer", "null"], "minimum": 1 },
         "steps_done": { "description": "The time steps in preCICE's log of iterations; null, as are the counts below, when there is no such log.", "type": ["integer", "null"], "minimum": 0 },
         "iterations": { "description": "Solves of each block, over all time steps: one for each step unless the coupling is strong.", "type": ["integer", "null"], "minimum": 0 },
         "most_iterations": { "description": "The most in one time step.", "type": ["integer", "null"], "minimum": 0 },
@@ -695,7 +696,7 @@
       "required": ["check", "physics", "status", "reason"],
       "properties": {
         "check": { "enum": ["convergence", "balance"] },
-        "physics": { "description": "The physics block a balance is of; null for convergence.", "type": ["string", "null"] },
+        "physics": { "description": "The physics block a balance is of; null for convergence, and for two blocks solved as one system.", "type": ["string", "null"] },
         "status": { "enum": ["passed", "failed", "not_checked"] },
         "reason": { "type": "string" },
         "bound": { "description": "Convergence: the largest residual of the worst solve's `measure` that passes.", "type": "number" },

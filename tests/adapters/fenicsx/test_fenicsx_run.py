@@ -192,6 +192,7 @@ SWEEP = {
     "heated_channel.yaml": ("refused", ["backend.unsupported_physics"]),
     "coupled_plates.yaml": ("failed", ["mesh.file_not_found"]),
     "coupled_one_way.yaml": ("failed", ["mesh.file_not_found"]),
+    "coupled_as_one.yaml": ("failed", ["mesh.file_not_found"]),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
     "domain_materials.yaml": ("failed", ["mesh.file_not_found"]),
     "elastic_plate.yaml": ("succeeded", []),
@@ -251,6 +252,55 @@ def test_a_coupling_that_does_not_converge_says_in_which_step(tmp_path: Path) ->
     (issue,) = [i for i in result.issues if i.code == "run.coupling_not_converged"]
     assert "time step 1 of 4" in issue.message
     assert result.record["coupling"]["steps_done"] == 0
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "pointers"),
+    [
+        ("{point: [1, 0]", "{point: [2, 0]", ["/coupling/contact/interface"]),
+        ("{boundary: cold,", "{boundary: hot,", ["/physics/a/boundary_conditions/0/boundary"]),
+    ],
+    ids=["interface", "condition"],
+)
+def test_one_system_joins_its_blocks_on_the_interface_only(
+    old: str, new: str, pointers: list[str], tmp_path: Path
+) -> None:
+    result = as_one(tmp_path, (old, new))
+    assert result.record["status"] == "refused"
+    found = [(i.code, i.pointer) for i in result.issues if i.severity == "error"]
+    assert found == [("mesh.blocks_do_not_fit", p) for p in pointers]
+
+
+def test_blocks_that_start_apart_start_at_the_mean_where_they_meet(tmp_path: Path) -> None:
+    result = as_one(tmp_path, ('"290 + 20*x"', '"300 + 20*x"'))
+    assert result.record["status"] == "succeeded", result.issues
+    record = result.record
+    messages = [m["text"] for m in record["diagnostics"]["messages"] if m["severity"] == "warning"]
+    assert any("10 K apart where they meet" in text for text in messages)
+    # one balance for both blocks, and one set of results
+    balances = [c for c in record["post_solve"] if c["check"] == "balance"]
+    assert [(c["physics"], c["status"]) for c in balances] == [(None, "passed")]
+    assert record["blocks"] is None
+    assert record["coupling"]["strategy"] == "monolithic"
+    joined = [s for s in record["problem"]["statement"] if "solved as one system" in s]
+    assert len(joined) == 1
+
+
+def as_one(tmp_path: Path, change: tuple[str, str]) -> RunResult:
+    """Run the benchmark of two blocks solved as one system, with a change to its case."""
+    require("gmsh", "fenicsx")
+    folder = ROOT / "benchmarks" / "coupled"
+    shutil.copy(folder / "two_slabs.geo", tmp_path)
+    text = (folder / "joined_slabs.case.yaml").read_text("utf-8")
+    assert text.count(change[0]) == 1
+    case = tmp_path / "slabs.yaml"
+    case.write_text(text.replace(*change), "utf-8")
+    return run_case(
+        case,
+        tmp_path / "run",
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=Component(FENICSX_BACKEND, ENGINES["fenicsx"][1]),
+    )
 
 
 def test_scripted_mcp_session_calls_every_tool(tmp_path: Path) -> None:

@@ -897,14 +897,18 @@ def _one_coupling(base: str, coupling: dict[str, Any], data: dict[str, Any]) -> 
             )
     if issues:
         return issues
-    if analysis_of(data) == "steady":
+    monolithic = coupling.get("strategy") == "monolithic"
+    if monolithic:
+        issues += _monolithic_issues(base, coupling, blocks)
+    elif analysis_of(data) == "steady":
         issues.append(
             Issue(
                 "coupling.time_required",
                 base,
                 "a coupled run steps through time, and the case has no `solver.time`",
                 expected="solver.time",
-                fix="add `solver.time`; a steady state is where a long enough run ends",
+                fix="add `solver.time`; a steady state is where a long enough run ends. Two "
+                "`heat_transfer` blocks can also be solved at once with `strategy: monolithic`",
             )
         )
     first, second = between
@@ -933,7 +937,19 @@ def _one_coupling(base: str, coupling: dict[str, Any], data: dict[str, Any]) -> 
     issues += _exchange_issues(base, coupling, data)
     advanced = coupling.get("advanced", {})
     unused = [k for k in _ITERATED if k in advanced]
-    if coupling["strength"] != "strong":
+    if monolithic:
+        issues += [
+            Issue(
+                "coupling.setting_not_used",
+                f"{base}/advanced/{key}",
+                f"`{key}` is about two solvers that exchange fields, and a monolithic coupling "
+                "has one",
+                found="monolithic",
+                fix="remove `advanced`",
+            )
+            for key in advanced
+        ]
+    elif coupling["strength"] != "strong":
         issues += [
             Issue(
                 "coupling.setting_not_used",
@@ -954,6 +970,40 @@ def _one_coupling(base: str, coupling: dict[str, Any], data: dict[str, Any]) -> 
                 "`acceleration: none` takes all of it",
                 found="none",
                 fix="remove `relaxation`, or choose an `acceleration`",
+            )
+        )
+    return issues
+
+
+def is_monolithic(data: dict[str, Any]) -> bool:
+    """Return whether the case's coupled blocks are solved as one system (ADR 0124)."""
+    return any(c.get("strategy") == "monolithic" for c in (data.get("coupling") or {}).values())
+
+
+def _monolithic_issues(base: str, coupling: dict[str, Any], blocks: dict[str, Any]) -> list[Issue]:
+    """Check that the coupling can be stated as one system (ADR 0124)."""
+    issues = []
+    if coupling["strength"] != "strong":
+        issues.append(
+            Issue(
+                "coupling.not_monolithic",
+                f"{base}/strength",
+                "blocks solved as one system always act on each other fully, which is `strong`",
+                expected="strong",
+                found=coupling["strength"],
+                fix="set `strength: strong`, or `strategy: partitioned`",
+            )
+        )
+    others = [b for b in coupling["between"] if blocks[b]["type"] != "heat_transfer"]
+    if others:
+        issues.append(
+            Issue(
+                "coupling.not_monolithic",
+                f"{base}/strategy",
+                "only two `heat_transfer` blocks can be solved as one system",
+                expected="heat_transfer",
+                found=", ".join(f"{b}: {blocks[b]['type']}" for b in others),
+                fix="set `strategy: partitioned`",
             )
         )
     return issues

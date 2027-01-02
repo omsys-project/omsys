@@ -388,10 +388,10 @@ class _Record:
             return
         assert self.si is not None
         self.environment(Environment("omsys", python=(sys.executable,)))
-        if self.si.case.coupling:
+        if self.si.case.coupling and not self.si.monolithic:
             self.run_coupled(mesher, backend, requested_wall_time, jobs_directory, alternatives)
             return
-        if len(self.si.case.physics) > 1:
+        if len(self.si.case.physics) > 1 and not self.si.monolithic:
             self.run_in_turn(mesher, backend, requested_wall_time, jobs_directory, alternatives)
             return
         if isinstance(backend, PerBlock):
@@ -402,6 +402,8 @@ class _Record:
             accepted = self.accept(mesher, backend, requested_wall_time, alternatives)
             if accepted is None:
                 return
+            if self.si.monolithic:
+                self.coupling = coupling.as_one(self.si)
             with self.slot(jobs_directory):
                 mesh = self.prepare(mesher, accepted[1])
                 if mesh is not None:
@@ -1386,13 +1388,13 @@ def _unexpected(what: str, err: Exception) -> Issue:
 def wrong_blocks(backend: PerBlock, si: SICase) -> Issue:
     """Return the refusal of backends named for other blocks than the case's own."""
     blocks = [plain(name) for name in si.case.physics]
-    coupled = len(blocks) > 1
+    coupled = len(blocks) > 1 and not si.monolithic
     return Issue(
         "run.backend_for_each_block",
         "/physics",
         "the backends must name each physics block of the case once"
         if coupled
-        else "backends are named block by block only for a case of several physics blocks",
+        else "backends are named block by block only when each has a solver of its own",
         expected=", ".join(f"{b}=BACKEND" for b in blocks) if coupled else "one backend",
         found=", ".join(sorted(backend.backends)),
         alternatives=tuple(blocks) if coupled else (),

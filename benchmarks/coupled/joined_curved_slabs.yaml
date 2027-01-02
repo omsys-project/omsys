@@ -1,0 +1,43 @@
+benchmark: omsys-benchmark/v1
+title: Convergence of two blocks solved as one system, with a heat flux that varies along the interface
+description: >-
+  The case of curved_slabs with `strategy: monolithic`. The L2 error over both slabs must fall
+  as h^2.
+problem: |
+  Transient heat conduction in two slabs side by side, $a$ on $0 < x < 1$ m and $b$ on
+  $1 < x < 2$ m, both 0.5 m high and insulated at the top and bottom:
+
+  $$\rho c\, \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q.$$
+
+  Slab $a$ has $k = 2$ W/(m K) and $\rho c = 3$ J/(m³ K), slab $b$ has $k = 1$ W/(m K) and
+  $\rho c = 2$ J/(m³ K).
+
+  The solution is made up: with $g = 10 x$ in $a$ and $g = 20 x - 10$ in $b$,
+
+  $$T = 300 + (1 + t)\, g(x) \cos(2 \pi y).$$
+
+  It is insulated at $y = 0$ and $y = 0.5$ m, and the temperature and the heat flux
+  $20 (1 + t) \cos(2 \pi y)$ W/m² are continuous at $x = 1$ m. The source is what the equation
+  then asks for, $Q = (\rho c\, g + 4 \pi^2 k\, g\, (1 + t)) \cos(2 \pi y)$, and the temperature
+  on $x = 2$ m follows the solution.
+
+  Both slabs are solved as one system. Implicit Euler holds a solution linear in time exactly,
+  and linear elements are of order 2 in the mesh size in the L2 norm, also where the
+  conductivity jumps, since the mesh has an edge along the interface.
+source: 'Manufactured solutions: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998. Order of linear elements: S. C. Brenner and L. R.
+  Scott, "The mathematical theory of finite element methods", 3rd ed., Springer, 2008,
+  chapter 5.'
+case: joined_curved_slabs.case.yaml
+exact:
+  temperature: "300 + (1 + t)*(15*x + 5*abs(x - 1) - 5)*cos(2*pi*y)"
+refinement:
+  pointer: /mesh/size
+  values: [0.05 m, 0.025 m, 0.0125 m]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear elements are of order 2 in the L2 norm where the mesh follows the interface

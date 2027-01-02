@@ -15,7 +15,7 @@ import pytest
 from engines import ENGINES, GMSH, ROOT, require
 
 from omsys.adapters.gmsh import GMSH_MESHER
-from omsys.model.validation import analysis_of, validate_case_text
+from omsys.model.validation import analysis_of, is_monolithic, validate_case_text
 from omsys.pipeline.internal.benchmark_pages import benchmark_files
 from omsys.pipeline.internal.credibility import coupled_key
 from omsys.pipeline.internal.run import Component, PerBlock
@@ -98,7 +98,9 @@ def coverage() -> dict[str, dict[str, dict[str, list[str]]]]:
         engines = [dict.fromkeys(physics, e) for e in sorted(ENGINES) if name not in REFUSED[e]]
         for by_block in [*engines, *([MIXED[name]] if name in MIXED else [])]:
             pairs = [(physics[block], engine) for block, engine in by_block.items()]
-            kind, key = ("coupled", coupled_key(pairs)) if len(pairs) > 1 else pairs[0]
+            kind, key = (
+                ("coupled", coupled_key(pairs, is_monolithic(case))) if len(pairs) > 1 else pairs[0]
+            )
             analyses = made.setdefault(kind, {}).setdefault(analysis_of(case), {})
             analyses.setdefault(key, []).append(name)
     return made
@@ -133,7 +135,8 @@ def test_benchmark_on_two_engines(name: str, tmp_path: Path) -> None:
 @pytest.mark.parametrize("engine", sorted(ENGINES))
 def test_benchmark(engine: str, name: str, tmp_path: Path) -> None:
     require(engine, "gmsh")
-    if name in COUPLED and name not in REFUSED.get(engine, {}):
+    alone = name.startswith("coupled/joined_")  # solved as one system
+    if name in COUPLED and not alone and name not in REFUSED.get(engine, {}):
         require("precice")
     factory, environment = ENGINES[engine]
     done = verify_benchmark(

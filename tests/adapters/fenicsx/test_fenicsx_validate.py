@@ -115,7 +115,7 @@ def test_problem_holds_si_values_trees_and_solver_choice(tmp_path: Path) -> None
     assert problem.physics == "/physics/body"
     assert problem.time is not None and problem.time.end == 60.0
     assert problem.time.scheme == "crank_nicolson"
-    initial = problem.initial_temperature
+    initial = problem.blocks[0].initial_temperature
     assert not isinstance(initial, float) and initial is not None
     assert (initial.scale, initial.offset) == (1.0, 273.15)
     assert problem.linear.method == "direct" and problem.linear.chosen_by == "default"

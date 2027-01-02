@@ -1,0 +1,45 @@
+benchmark: omsys-benchmark/v1
+title: Two slabs in contact, solved as one system, on one and on two MPI ranks
+description: >-
+  The case of strong_slabs with `strategy: monolithic`. No solver waits for another, so the
+  error must be round-off and not the tolerance of a coupling.
+problem: |
+  Transient heat conduction in two slabs side by side, $a$ on $0 < x < 1$ m and $b$ on
+  $1 < x < 2$ m, both 0.5 m high and insulated at the top and bottom:
+
+  $$\rho c\, \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q.$$
+
+  Slab $a$ has $k = 2$ W/(m K) and $\rho c = 3$ J/(m³ K), slab $b$ has $k = 1$ W/(m K) and
+  $\rho c = 2$ J/(m³ K).
+
+  With the source $Q = 30 x$ W/m³ in $a$ and $Q = 40 x - 20$ W/m³ in $b$, the temperature
+  held at 300 K on $x = 0$ and at $330 + 30 t$ K on $x = 2$ m, the solution is
+
+  $$T = 300 + (1 + t) \cdot \begin{cases} 10 x & x \le 1 \\ 20 x - 10 & x \ge 1 \end{cases}$$
+
+  The temperature and the heat flux $20 (1 + t)$ W/m² are continuous at $x = 1$ m, and both
+  change with time there.
+
+  The case is that of the benchmark [strong_slabs](strong_slabs.md) with one line added:
+  both slabs are solved as one system, where that one solves each on its own and repeats
+  every time step until they agree. Linear elements hold the solution, and implicit Euler
+  integrates it exactly. Nothing is left but round-off, so the error must stay below
+  $10^{-8}$ K, where that of the two solvers may reach $10^{-3}$ K.
+
+  The case runs on one and on two MPI ranks.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.'
+case: joined_slabs.case.yaml
+exact:
+  temperature: "300 + (1 + t)*(15*x + 5*abs(x - 1) - 5)"
+refinement:
+  pointer: /resources/ranks
+  values: [1, 2]
+rules:
+  - rule: max_error
+    field: temperature
+    norm: nodal
+    tolerance: 1.0e-08
+    reason: >-
+      the solution is linear in space and in time, so the discretisation is exact; 1e-8 K is
+      3e-11 of the temperature, room for the round-off of a direct solve

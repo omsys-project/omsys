@@ -28,6 +28,7 @@ from omsys.model.case_text import parse_case_text
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression
 from omsys.model.pointers import join, tokens
+from omsys.model.validation import is_monolithic
 from omsys.pipeline.internal.fields import (
     Measurement,
     ReaderUnavailable,
@@ -314,14 +315,14 @@ def _block_issues(rules: list[dict[str, Any]], case: Any) -> list[Issue]:
     """Check that the rules name a physics block of a coupled case, and of no other."""
     physics = case.get("physics") if isinstance(case, dict) else None
     blocks = list(physics) if isinstance(physics, dict) else []
-    coupled = len(blocks) > 1
+    coupled = len(blocks) > 1 and not is_monolithic(case)
     issues = []
     for i, rule in enumerate(rules):
         if "block" in rule and not coupled:
             issues.append(
                 _invalid(
                     f"/rules/{i}/block",
-                    "the case has one physics block, so its results are not listed by block",
+                    "the case has one set of results, so they are not listed by block",
                     fix="leave `block` out",
                 )
             )

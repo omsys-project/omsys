@@ -53,9 +53,10 @@ def coverage() -> dict[str, dict[str, dict[str, list[str]]]]:
     return made
 
 
-def coupled_key(physics: list[tuple[str, str]]) -> str:
+def coupled_key(physics: list[tuple[str, str]], monolithic: bool = False) -> str:
     """Return the key of two physics solved together, each with its backend."""
-    return " with ".join(sorted(f"{name} on {backend}" for name, backend in physics))
+    both = " with ".join(sorted(f"{name} on {backend}" for name, backend in physics))
+    return both + (", as one system" if monolithic else "")
 
 
 def summary(
@@ -141,7 +142,8 @@ def _benchmarks(record: dict[str, Any], pairs: list[tuple[str, str | None]]) -> 
     kinds = [(record["formulation"][name]["physics"], backend or "") for name, backend in pairs]
     analysis = record["analysis"]
     if len(kinds) > 1:
-        of = coupled_key(kinds)
+        coupling = record.get("coupling") or {}
+        of = coupled_key(kinds, coupling.get("strategy") == "monolithic")
         names = coverage().get("coupled", {}).get(analysis, {}).get(of, [])
     else:
         physics, backend = kinds[0]

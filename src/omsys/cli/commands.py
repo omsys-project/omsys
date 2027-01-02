@@ -410,7 +410,7 @@ def check(
     limits = _limits(outcome)
     if limits is None or not outcome.ok:
         return outcome
-    if len(si.case.physics) == 1:
+    if len(si.case.physics) == 1 or si.monolithic:
         if isinstance(component, PerBlock):
             outcome.issues.append(wrong_blocks(component, si))
             return outcome

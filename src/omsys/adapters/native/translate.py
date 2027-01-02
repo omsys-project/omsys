@@ -33,6 +33,7 @@ from .problem import (
     Domain,
     ElasticCondition,
     Elasticity,
+    HeatBlock,
     LinearSolverSettings,
     NewtonSettings,
     PhysicsProblem,
@@ -77,7 +78,8 @@ def physics_issues(case: SICase) -> list[Issue]:
             continue
         if not isinstance(physics, HeatTransfer):
             continue  # no native problem: refused by the manifest check
-        types = {plain(entry).type for entry in physics.boundary_conditions or []}
+        together = [b.root for b in case.case.physics.values()] if case.monolithic else [physics]
+        types = {plain(e).type for p in together for e in p.boundary_conditions or []}
         if case.analysis == "steady" and not types & {"temperature", "convection"}:
             issues.append(
                 Issue(
@@ -163,13 +165,15 @@ def vector_components(case: SICase, pointer: str, vector: Any) -> dict[Axis, Val
 def problem_fields(
     case: SICase, mesh: Mesh, default_preconditioner: Preconditioner
 ) -> dict[str, Any]:
-    """Return the fields of ``PhysicsProblem`` for the case's one physics block on ``mesh``.
+    """Return the fields of ``PhysicsProblem`` for the case's physics on ``mesh``.
+
+    That is one block, or two ``heat_transfer`` blocks to solve as one system (ADR 0124).
 
     ``default_preconditioner`` is the backend's choice for an iterative method when
     the case names none.
     """
-    ((name, block),) = case.case.physics.items()
-    name = plain(name)
+    blocks = {plain(name): block for name, block in case.case.physics.items()}
+    name, block = next(iter(blocks.items()))
     physics = block.root
     base = f"/physics/{name}"
     if not isinstance(physics, HeatTransfer | LinearElasticity | Hyperelasticity | Plasticity):
@@ -185,7 +189,8 @@ def problem_fields(
                 material=f"/materials/{escape(material)}",
                 properties=properties(case, material, _names(physics)),
             )
-            for region, material in case.domains(name).items()
+            for one in blocks
+            for region, material in case.domains(one).items()
         ],
         "linear": linear_settings(case, default_preconditioner),
     }
@@ -197,7 +202,7 @@ def problem_fields(
                 body_force=vector_components(case, f"{base}/body_force", physics.body_force),
                 conditions=_elastic_conditions(case, base, physics, mesh),
             ),
-            "nonlinear": newton_settings(case, base),
+            "nonlinear": newton_settings(case, name),
             "time": time_settings(case),
         }
     if isinstance(physics, LinearElasticity):
@@ -205,7 +210,17 @@ def problem_fields(
             "elasticity": _elasticity(case, base, physics, mesh),
             "time": time_settings(case, "crank_nicolson"),
         }
-    return fields | _heat(case, base, physics, mesh)
+    heat = [
+        _heat(case, f"/physics/{n}", b.root, mesh)
+        for n, b in blocks.items()
+        if isinstance(b.root, HeatTransfer)
+    ]
+    return fields | {
+        "nonlinear": newton_settings(case, *blocks),
+        "blocks": [found for found, _ in heat],
+        "conditions": [condition for _, conditions in heat for condition in conditions],
+        "time": time_settings(case),
+    }
 
 
 def _names(
@@ -233,8 +248,10 @@ def properties(case: SICase, name: str, wanted: Sequence[str]) -> dict[str, Prop
     return {prop: value for prop, value in found.items() if value is not None}
 
 
-def _heat(case: SICase, base: str, physics: HeatTransfer, mesh: Mesh) -> dict[str, Any]:
-    """Translate a ``heat_transfer`` block (ADR 0047)."""
+def _heat(
+    case: SICase, base: str, physics: HeatTransfer, mesh: Mesh
+) -> tuple[HeatBlock, list[Condition]]:
+    """Translate a ``heat_transfer`` block and its conditions (ADR 0047)."""
     conditions = []
     for i, entry in enumerate(physics.boundary_conditions or []):
         condition = entry.root
@@ -253,15 +270,13 @@ def _heat(case: SICase, base: str, physics: HeatTransfer, mesh: Mesh) -> dict[st
                 ambient=value(case, f"{pointer}/ambient", getattr(condition, "ambient", None)),
             )
         )
-    return {
-        "nonlinear": newton_settings(case, base),
-        "source": value(case, f"{base}/source", physics.source),
-        "initial_temperature": value(
-            case, f"{base}/initial_temperature", physics.initial_temperature
-        ),
-        "conditions": conditions,
-        "time": time_settings(case),
-    }
+    block = HeatBlock(
+        physics=base,
+        tags=[mesh.regions[region].tag for region in case.domains(tokens(base)[-1])],
+        source=value(case, f"{base}/source", physics.source),
+        initial_temperature=value(case, f"{base}/initial_temperature", physics.initial_temperature),
+    )
+    return block, conditions
 
 
 def property_value(case: SICase, name: str, material: dict[str, Any], prop: str) -> Property | None:
@@ -282,9 +297,9 @@ def _nonlinear(case: SICase, block: str) -> bool:
     return character is not None and character["linearity"] == "nonlinear"
 
 
-def newton_settings(case: SICase, base: str) -> NewtonSettings | None:
-    """Return when Newton's iteration stops; None for a linear problem."""
-    if not _nonlinear(case, tokens(base)[-1]):
+def newton_settings(case: SICase, *blocks: str) -> NewtonSettings | None:
+    """Return when Newton's iteration stops; None when every block is linear."""
+    if not any(_nonlinear(case, block) for block in blocks):
         return None
     given = case.case.solver.nonlinear if case.case.solver else None
     asked = given.model_dump(exclude_none=True) if given is not None else {}

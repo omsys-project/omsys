@@ -209,6 +209,8 @@ class Solver:
         self.x = ufl.SpatialCoordinate(self.mesh)
         self.zero = fem.Constant(self.mesh, np.float64(0.0))
         dx = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)
+        self.over = dx
+        """Over the domains with the tags it is called with."""
         self.dx = dx(tuple(domain.tag for domain in self.problem.domains))
         """Over every domain of the physics."""
         self.parts = [(domain, dx(domain.tag)) for domain in self.problem.domains]
@@ -324,18 +326,23 @@ class Solver:
         pointer: str,
         into: fem.Function,
         where: np.ndarray | None = None,
+        cells: np.ndarray | None = None,
     ) -> None:
         """Interpolate a temperature into ``into``; reject a non-finite one or one below 0 K.
 
         Only the degrees of freedom in ``where`` are checked (all when None): a
         boundary value is checked on its boundary, not where it is merely extended.
+        Only on ``cells``, when given, is the expression evaluated at all.
         """
         expression = self.value(value, t, pointer)
         if isinstance(expression, float):
             into.x.array[:] = expression
         else:
             into.interpolate(
-                fem.Expression(expression, self.V.element.interpolation_points, comm=self.mesh.comm)
+                fem.Expression(
+                    expression, self.V.element.interpolation_points, comm=self.mesh.comm
+                ),
+                cells0=cells,
             )
         checked = into.x.array if where is None else into.x.array[where]
         self.require_finite(checked, pointer, "the temperature at a mesh node")
@@ -371,8 +378,10 @@ class Solver:
             self.property(domain, "conductivity", at) * ufl.inner(ufl.grad(u), ufl.grad(v)) * dx
             for domain, dx in self.parts
         )
-        if p.source is not None:
-            form -= self.value(p.source, t, f"{p.physics}/source") * v * self.dx
+        for block in p.blocks:
+            if block.source is not None:
+                source = self.value(block.source, t, f"{block.physics}/source")
+                form -= source * v * self.over(tuple(block.tags))
         for condition in p.conditions:
             ds = self.ds(condition.tag)
             if condition.type == "heat_flux":
@@ -681,12 +690,7 @@ class Solver:
         t_old = fem.Constant(self.mesh, p.time.start)
         u_old = fem.Function(self.V)
         u_older = fem.Function(self.V)
-        self.interpolate(
-            p.initial_temperature,
-            t_old,
-            f"{p.physics}/initial_temperature",
-            u_old,
-        )
+        self.start_temperature(t_old, u_old)
         self.write(output, u_old, p.time.start)
         self.link = self.meet()
         bcs = self.dirichlet(t_new)
@@ -745,6 +749,44 @@ class Solver:
         kept.write()
         self.timings["solve"] = time.perf_counter() - start
         self.messages.append(EngineMessage(severity="info", text=f"{taken} with {p.time.scheme}"))
+
+    def start_temperature(self, t: fem.Constant, into: fem.Function) -> None:
+        """Interpolate each block's initial temperature, on its own cells.
+
+        At a node two blocks share, one system has one temperature: the mean of theirs.
+        """
+        blocks = self.problem.blocks
+        if len(blocks) == 1:
+            pointer = f"{blocks[0].physics}/initial_temperature"
+            self.interpolate(blocks[0].initial_temperature, t, pointer, into)
+            return
+        total, holders = np.zeros_like(into.x.array), np.zeros_like(into.x.array)
+        found = []
+        for block in blocks:
+            cells = np.unique(np.concatenate([self.cell_tags.find(tag) for tag in block.tags]))
+            dofs = np.unique(self.V.dofmap.list[cells])
+            pointer = f"{block.physics}/initial_temperature"
+            whole, own, marks = (fem.Function(self.V) for _ in range(3))
+            self.interpolate(block.initial_temperature, t, pointer, whole, dofs, cells)
+            own.x.array[dofs], marks.x.array[dofs] = whole.x.array[dofs], 1.0
+            for function in (own, marks):  # a rank need not have a cell of each block at a node
+                function.x.scatter_reverse(la.InsertMode.add)
+                function.x.scatter_forward()
+            here = marks.x.array > 0
+            total[here] += own.x.array[here] / marks.x.array[here]
+            holders[here] += 1
+            found.append((here, np.divide(own.x.array, marks.x.array, where=here, out=total * 0)))
+        into.x.array[:] = total / holders
+        shared = found[0][0] & found[1][0]
+        _, apart = self.extremes(np.abs(found[0][1] - found[1][1])[shared])
+        if apart > 1e-9 * self.extremes(into.x.array)[1]:
+            self.messages.append(
+                EngineMessage(
+                    severity="warning",
+                    text=f"the two blocks start up to {apart:g} K apart where they meet; the nodes "
+                    "there start at the mean",
+                )
+            )
 
     def adapt(
         self,

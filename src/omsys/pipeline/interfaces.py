@@ -227,6 +227,15 @@ class SICase(Message):
     """The fields this block takes from blocks solved before it, by the JSON pointer of the
     input that says ``from``. ``case`` then holds this block only."""
 
+    @property
+    def monolithic(self) -> bool:
+        """Whether ``case`` holds two physics blocks to solve as one system (ADR 0124).
+
+        It then keeps its ``coupling`` section. The unknown is continuous across the
+        interface and so is its flux, and both blocks share each result field.
+        """
+        return any(c.strategy == "monolithic" for c in (self.case.coupling or {}).values())
+
     def domains(self, block: str) -> dict[str, str]:
         """Return the material of each domain region of a physics block (ADR 0111)."""
         physics = {plain(name): b.root for name, b in self.case.physics.items()}[block]
@@ -340,6 +349,9 @@ class PhysicsSupport(Message):
     coupling: CouplingSupport | None = None
     """What it can exchange with another solver through preCICE; None when it cannot be
     coupled (ADR 0091)."""
+    monolithic: bool = False
+    """Whether it solves two blocks of this physics as one system; a case that asks for it is
+    refused otherwise (ADR 0124)."""
     properties: list[PropertyForm] = Field(default=["constant"])
     """What its material properties may depend on; a case with another form is refused
     (ADR 0110)."""

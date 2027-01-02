@@ -69,6 +69,16 @@ def test_what_no_benchmark_covers_is_said(change: dict[str, Any]) -> None:
     assert statuses(made)["benchmarks"] == "not_evaluated"
 
 
+def test_two_blocks_solved_as_one_system_have_benchmarks_of_their_own() -> None:
+    both = {name: {"physics": "heat_transfer"} for name in ("a", "b")}
+    made = summary(
+        record(formulation=both, backend={"name": "fenicsx"}, coupling={"strategy": "monolithic"})
+    )
+    assert made is not None
+    (line,) = [e for e in made if e["check"] == "benchmarks"]
+    assert line["status"] == "passed" and "as one system" in line["reason"]
+
+
 def test_a_run_that_solved_nothing_has_no_summary() -> None:
     assert summary(record(post_solve=None)) is None
     assert brief(None) is None

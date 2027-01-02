@@ -908,6 +908,22 @@ def _block_table(record: dict[str, Any]) -> Block:
 def _coupling(record: dict[str, Any]) -> list[Block]:
     """Show how the blocks of the case were solved, and where each one's run is."""
     coupling = record["coupling"]
+    if coupling is not None and coupling["strategy"] == "monolithic":
+        first, second = coupling["between"]
+        return [
+            Heading(2, "Coupling"),
+            Paragraph(
+                (
+                    "One solver solved ",
+                    Code(first),
+                    " and ",
+                    Code(second),
+                    " as one system, joined on ",
+                    Code(coupling["interface"]),
+                    ". They share the results, and the balance is that of both together.",
+                )
+            ),
+        ]
     if coupling is None:
         return [Heading(2, "Physics blocks"), Paragraph((IN_TURN,)), _block_table(record)]
     blocks: list[Block] = [
@@ -1081,7 +1097,8 @@ def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         _credibility,
         _formulation,
         _inputs,
-        *((_coupling,) if coupled else (_mesh, _backend, _convergence, _checks)),
+        *((_coupling,) if coupled or record["coupling"] else ()),
+        *(() if coupled else (_mesh, _backend, _convergence, _checks)),
         _results,
         _environments,
         _steps,

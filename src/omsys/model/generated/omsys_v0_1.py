@@ -772,6 +772,10 @@ class Coupling(BaseModel):
     """
     `one_way`: one block acts on the other, which does not act back. `two_way`: both act on each other, each computed once per time step. `strong`: both, repeated within each time step until the exchanged fields no longer change.
     """
+    strategy: Literal["partitioned", "monolithic"] = "partitioned"
+    """
+    `partitioned`: each block has a solver of its own, and they exchange fields through preCICE. `monolithic`: one backend solves both blocks as one system, so the two sides agree without repeating anything; only for `strong`, and for two `heat_transfer` blocks (ADR 0124).
+    """
     advanced: CouplingAdvanced | None = None
 
 

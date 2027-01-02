@@ -69,9 +69,10 @@ returns this list.
 | `config.unknown_key` | error | The omsys configuration file has a setting omsys does not know. | Remove it, or correct its name (see `alternatives`). |
 | `coupling.condition_on_interface` | error | A block has a thermal boundary condition where the coupling already gives it one. | Remove the block's own temperature, heat flux or convection on the interface. |
 | `coupling.invalid_exchange` | error | The fields exchanged do not fit the coupling's strength. | Exchange one field for `one_way`, and two, one from each block, for `two_way` and `strong`. |
+| `coupling.not_monolithic` | error | The coupling asks for one system for both blocks, which its strength or its physics does not allow. | Use `strength: strong` with two `heat_transfer` blocks, or `strategy: partitioned`. |
 | `coupling.required` | error | The case has two physics blocks and does not say how they act on each other. | Add a `coupling` section, or run each block as a case of its own. |
 | `coupling.same_region` | error | The two coupled blocks are on the same region, so they share no interface. | Give each block a region of its own. |
-| `coupling.setting_not_used` | error | An advanced setting of a coupling would have no effect with its strength or its acceleration. | Remove the setting, or make the change `fix` names. |
+| `coupling.setting_not_used` | error | An advanced setting of a coupling would have no effect with its strategy, its strength or its acceleration. | Remove the setting, or make the change `fix` names. |
 | `coupling.several_domains` | error | A physics block of a coupled run is solved on several domains. | Give each coupled block one domain with one material. |
 | `coupling.time_required` | error | A coupled case has no `solver.time`; a coupled run steps through time. | Add `solver.time`. A steady state is where a long enough run ends. |
 | `coupling.unknown_physics` | error | A coupling names a physics block that is not there, or not one it couples. | Use a name from `alternatives`. |
@@ -109,6 +110,7 @@ returns this list.
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
 | `material.unsupported_variation` | error | A material property depends on the position or the temperature, which the physics that uses it does not take for this property. | Give a constant, or what the physics catalog lists for the property. |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
+| `mesh.blocks_do_not_fit` | error | In a monolithic coupling, the two blocks touch elsewhere than on the interface, or a block has a condition on a boundary of the other. | Name the whole boundary the blocks share as the `interface`, and give each condition in the block whose boundary it is on. |
 | `mesh.boundary_of_other_domain` | error | In a coupled case, a boundary condition or the interface is on a boundary that is not one of the block's own region. | Name a boundary of the block's region; the interface must be one of both blocks'. |
 | `mesh.condition_inside_the_body` | error | A flux, convection, traction or pressure is given on a boundary that has the body on both sides, where there is no outside for it to come from. | Give it on a boundary that is on the outside only. A source inside the body is the `source` or `body_force`. |
 | `mesh.domain_without_physics` | error | A named part of the geometry has no physics. The engines would keep its cells in the mesh with nothing to solve there, and report values that mean nothing. | Give it a material in the physics's `materials`, or leave it out on purpose with the mesh's `leave_out`. |

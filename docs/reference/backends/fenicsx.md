@@ -18,7 +18,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 
 | | |
 |---|---|
-| Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
+| Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md); two blocks [as one system](../coupling.md#both-blocks-as-one-system) |
 | | `linear_elasticity`, at rest or in time ([ADR 0119](../../adr/0119-elastic-bodies-in-time.md)): displacement (by component), symmetry on a plane in any direction ([ADR 0118](../../adr/0118-planes-of-symmetry.md)), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
 | | `hyperelasticity` ([ADR 0121](../../adr/0121-large-deformations.md)): large deformations of a compressible neo-Hookean body, in 3D or plane strain, with the same conditions; a pressure follows the deformed boundary |
 | | `plasticity` ([ADR 0122](../../adr/0122-materials-that-yield.md)): small deformations of a body that yields by the von Mises criterion with linear isotropic hardening, in 3D or plane strain, with the same conditions |

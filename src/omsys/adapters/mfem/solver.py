@@ -434,8 +434,9 @@ class Solver:
             k = self.scalar_coefficient(conductivity, f"{domain.material}/conductivity")
             a.AddDomainIntegrator(mfem.DiffusionIntegrator(k), where)
         b = mfem.LinearForm(self.scalar)
-        if p.source is not None:
-            source = self.scalar_coefficient(p.source, f"{p.physics}/source")
+        (block,) = p.blocks
+        if block.source is not None:
+            source = self.scalar_coefficient(block.source, f"{p.physics}/source")
             b.AddDomainIntegrator(mfem.DomainLFIntegrator(source), self.domain)
         T = mfem.GridFunction(self.scalar)
         T.Assign(0.0)

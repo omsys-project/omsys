@@ -11,9 +11,10 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from omsys.model.domains import domains_of
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.pointers import escape
-from omsys.model.validation import FLOWS, flow_boundaries
+from omsys.model.validation import FLOWS, flow_boundaries, is_monolithic
 from omsys.pipeline.interfaces import Mesh
 from omsys.pipeline.internal.elements import BY_GMSH
 from omsys.pipeline.internal.msh import MeshUnreadable, read_gmsh
@@ -77,6 +78,67 @@ def inner_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
     return issues
 
 
+def joined_block_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
+    """Check where the two blocks of a monolithic coupling meet, and their conditions (ADR 0124).
+
+    One system joins the blocks wherever their cells touch, so that must be the interface and
+    nothing else; and a block's condition must be on a boundary of its own.
+    """
+    if not is_monolithic(data) or mesh.format != "msh4":
+        return []
+    try:
+        read = read_gmsh(mesh.path)
+    except MeshUnreadable:
+        return []
+    size = mesh.dimension
+
+    def facets_of(name: str) -> set[tuple[int, ...]]:
+        group = read.groups.get((size - 1, mesh.regions[name].tag))
+        return {
+            tuple(sorted(nodes[: BY_GMSH[kind].corners]))
+            for kind, nodes in (group.elements if group is not None else [])
+        }
+
+    sides = {
+        name: {
+            tuple(sorted(nodes[i] for i in facet))
+            for region in domains_of(block)
+            for kind, nodes in read.groups[size, mesh.regions[region].tag].elements
+            for facet in BY_GMSH[kind].facets
+        }
+        for name, block in data["physics"].items()
+    }
+    ((coupling, given),) = data["coupling"].items()
+    first, second = given["between"]
+    touching, interface = sides[first] & sides[second], facets_of(given["interface"])
+    issues = []
+    if touching != interface:
+        issues.append(
+            Issue(
+                "mesh.blocks_do_not_fit",
+                f"/coupling/{escape(coupling)}/interface",
+                f"{first!r} and {second!r} touch on {len(touching)} facets, and "
+                f"{len(touching & interface)} of them are among the {len(interface)} of "
+                f"{given['interface']!r}; one system joins them wherever they touch",
+                found=given["interface"],
+                fix="name the whole boundary the two share, and no more",
+            )
+        )
+    for name, block in data["physics"].items():
+        for i, condition in enumerate(block.get("boundary_conditions") or []):
+            if not facets_of(condition["boundary"]) <= sides[name]:
+                issues.append(
+                    Issue(
+                        "mesh.blocks_do_not_fit",
+                        f"/physics/{escape(name)}/boundary_conditions/{i}/boundary",
+                        f"{condition['boundary']!r} is not on the boundary of {name!r}",
+                        found=condition["boundary"],
+                        fix="give the condition in the block that has this boundary",
+                    )
+                )
+    return issues
+
+
 def uncovered_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
     """Return an issue for each flow of a schema-valid case with a boundary left open.
 
@@ -128,6 +190,14 @@ def uncovered_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
 
 
 register(
+    ErrorCode(
+        "mesh.blocks_do_not_fit",
+        "error",
+        "In a monolithic coupling, the two blocks touch elsewhere than on the interface, or a "
+        "block has a condition on a boundary of the other.",
+        "Name the whole boundary the blocks share as the `interface`, and give each condition in "
+        "the block whose boundary it is on.",
+    ),
     ErrorCode(
         "mesh.condition_inside_the_body",
         "error",

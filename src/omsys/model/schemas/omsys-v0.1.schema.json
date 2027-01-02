@@ -2290,6 +2290,12 @@
           "type": "string",
           "enum": ["one_way", "two_way", "strong"]
         },
+        "strategy": {
+          "description": "`partitioned`: each block has a solver of its own, and they exchange fields through preCICE. `monolithic`: one backend solves both blocks as one system, so the two sides agree without repeating anything; only for `strong`, and for two `heat_transfer` blocks (ADR 0124).",
+          "type": "string",
+          "enum": ["partitioned", "monolithic"],
+          "default": "partitioned"
+        },
         "advanced": { "$ref": "#/$defs/coupling_advanced" }
       }
     },

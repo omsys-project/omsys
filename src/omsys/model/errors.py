@@ -347,6 +347,12 @@ register(
         "Give each coupled block one domain with one material.",
     ),
     _e(
+        "coupling.not_monolithic",
+        "The coupling asks for one system for both blocks, which its strength or its physics "
+        "does not allow.",
+        "Use `strength: strong` with two `heat_transfer` blocks, or `strategy: partitioned`.",
+    ),
+    _e(
         "coupling.same_region",
         "The two coupled blocks are on the same region, so they share no interface.",
         "Give each block a region of its own.",
@@ -369,8 +375,8 @@ register(
     ),
     _e(
         "coupling.setting_not_used",
-        "An advanced setting of a coupling would have no effect with its strength or its "
-        "acceleration.",
+        "An advanced setting of a coupling would have no effect with its strategy, its "
+        "strength or its acceleration.",
         "Remove the setting, or make the change `fix` names.",
     ),
     _e(

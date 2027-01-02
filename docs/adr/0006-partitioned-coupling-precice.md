@@ -1,6 +1,6 @@
 # 0006. Partitioned coupling through preCICE first
 
-- Status: Accepted
+- Status: Accepted; the second strategy is in [0124](0124-monolithic-coupling.md)
 - Date: 2026-12-13
 
 ## Context

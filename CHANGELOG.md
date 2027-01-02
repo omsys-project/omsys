@@ -115,6 +115,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Physics `hyperelasticity` for large deformations of rubber-like bodies, on FEniCSx (ADR 0121).
 - Physics `plasticity` for metals that yield and harden under a history of loads, on FEniCSx (ADR 0122).
 - Geometry templates `plate_with_hole`, `l_bracket` and `pipe_sector`, whose sides have names (ADR 0123).
+- `strategy: monolithic` solves two coupled `heat_transfer` blocks as one system on FEniCSx, also steady (ADR 0124).
 
 ### Changed
 

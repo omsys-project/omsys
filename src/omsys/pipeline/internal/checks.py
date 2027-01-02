@@ -756,19 +756,19 @@ def balance(
     directory: Path,
     si: SICase,
     record: dict[str, Any],
-    name: str,
-    block: dict[str, Any],
+    blocks: dict[str, dict[str, Any]],
     case: dict[str, Any],
 ) -> Check:
-    """Check the balance of one physics block."""
-    kind = block["type"]
+    """Check the balance of one physics block, or of those solved as one system (ADR 0124)."""
+    name = next(iter(blocks)) if len(blocks) == 1 else None
+    kind = next(iter(blocks.values()))["type"]
     entry = catalog_entries().get(kind, {}).get(CATALOG_KEY, {})
     law = entry.get("balance")
     if law is None or kind not in BALANCES:
         return Check("balance", "not_checked", f"omsys has no balance for {kind}", name)
     unit = law["unit"]
     details: dict[str, Any] = {"quantity": law["name"], "unit": unit, "tolerance": TOLERANCE}
-    if sum(1 for b in case["physics"].values() if b["type"] == kind) > 1:
+    if sum(1 for b in case["physics"].values() if b["type"] == kind) > len(blocks):
         return Check(
             "balance",
             "not_checked",
@@ -786,8 +786,9 @@ def balance(
             r["condition"]: r for r in (record.get("diagnostics") or {}).get("reactions") or []
         }
         b = Balance(directory, si, case, record, reactions, last)
-        terms = BALANCES[kind](b, name, block, field_of)
-        roundoff, residual, left = _roundoff(b, last, block, kind, record)
+        terms = [t for n, block in blocks.items() for t in BALANCES[kind](b, n, block, field_of)]
+        domains = {d: m for block in blocks.values() for d, m in domains_of(block).items()}
+        roundoff, residual, left = _roundoff(b, last, domains, kind, record)
     except NotChecked as err:
         return Check("balance", "not_checked", str(err), name, details)
     except (QueryError, ReaderUnavailable) as err:
@@ -857,7 +858,7 @@ def balance(
 
 
 def _roundoff(
-    b: Balance, last: Read, block: dict[str, Any], kind: str, record: dict[str, Any]
+    b: Balance, last: Read, domains: dict[str, str], kind: str, record: dict[str, Any]
 ) -> tuple[float, float, float]:
     """Return the round-off and the residual the imbalance may hold, and that residual.
 
@@ -869,7 +870,6 @@ def _roundoff(
         return 0.0, 0.0, 0.0
     # the largest on the mesh, where it varies
     largest_of = []
-    domains = domains_of(block)
     for region, material in domains.items():
         nodes: Any = slice(None)
         if len(domains) > 1:
@@ -906,11 +906,15 @@ def post_solve(
     """
     case = si.model_dump(mode="json")["case"]
     checks = [convergence(si, record)]
-    for name, block in sorted((case.get("physics") or {}).items()):
+    blocks = dict(sorted((case.get("physics") or {}).items()))
+    if si.monolithic:
+        checks.append(balance(directory, si, record, blocks, case))
+        blocks = {}
+    for name, block in blocks.items():
         if block["type"] in FLOWS:
             checks += flow_balances(directory, si, record, name, block, case)
         else:
-            checks.append(balance(directory, si, record, name, block, case))
+            checks.append(balance(directory, si, record, {name: block}, case))
     issues = []
     for check in checks:
         pointer = f"/physics/{check.physics}" if check.physics else ""

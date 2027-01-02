@@ -1,0 +1,29 @@
+benchmark: omsys-benchmark/v1
+title: Metal and foam in contact, steady, solved as one system
+description: >-
+  Checks a steady coupled case, which only `strategy: monolithic` can solve, with a
+  conductivity 5000 times larger on one side. The error must be round-off.
+problem: |
+  Metal on $0 < x < 1$ m, $k_a = 200$ W/(m K), lies against foam on $1 < x < 2$ m,
+  $k_b = 0.04$ W/(m K), both 0.5 m high and insulated at the top and bottom. A heat flux
+  $q = 10$ W/m² enters the metal at $x = 0$, and the foam loses it at $x = 2$ m to air at
+  $T_\infty = 290$ K with $h = 5$ W/(m² K). The same heat crosses every section, so
+
+  $$T = T_\infty + \frac{q}{h} + \begin{cases} q (1/k_b + (1 - x)/k_a) & x \le 1 \\ q (2 - x)/k_b & x \ge 1 \end{cases}$$
+
+  The metal has only heat fluxes around it, so its temperature is known through the foam
+  alone: neither block could be solved steady without the other.
+source: >-
+  F. P. Incropera and D. P. DeWitt, "Fundamentals of heat and mass transfer", 5th ed., Wiley,
+  2002, section 3.1, on the composite wall.
+case: joined_steady.case.yaml
+exact:
+  temperature: "667.025 - 125.025*x - 124.975*abs(x - 1)"
+rules:
+  - rule: max_error
+    field: temperature
+    norm: nodal
+    tolerance: 1.0e-06
+    reason: >-
+      the solution is linear in each block, so the discretisation is exact; 1e-6 K leaves room
+      for round-off with conductivities 5000 apart

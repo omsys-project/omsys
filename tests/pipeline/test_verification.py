@@ -395,7 +395,7 @@ def test_invalid_benchmarks_are_reported(
     [
         ("coupled_plates.yaml", {}, "must name the one it measures"),
         ("coupled_plates.yaml", {"block": "middle"}, "must name the one it measures"),
-        ("unit_square.yaml", {"block": "plate"}, "has one physics block"),
+        ("unit_square.yaml", {"block": "plate"}, "has one set of results"),
     ],
 )
 def test_a_rule_names_a_block_of_a_coupled_case_only(

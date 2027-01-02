@@ -163,6 +163,7 @@ def outcome(si: SICase, natives: dict[str, Path]) -> tuple[dict[str, Any], list[
         "between": [plain(b) for b in coupling.between],
         "interface": plain(coupling.interface),
         "exchange": [asdict(e) for e in exchanges(si)],
+        "strategy": "partitioned",
         "strength": str(coupling.strength),
         "settings": {k: v for k, v in asdict(chosen).items() if v is not None},
         "steps": steps(si),
@@ -184,6 +185,28 @@ def outcome(si: SICase, natives: dict[str, Path]) -> tuple[dict[str, Any], list[
             "the acceleration",
         )
     ]
+
+
+def as_one(si: SICase) -> dict[str, Any]:
+    """Return what the run record says of a coupling solved as one system (ADR 0124).
+
+    There is no exchange to count, and a steady run has no steps.
+    """
+    ((name, coupling),) = (si.case.coupling or {}).items()
+    return {
+        "name": plain(name),
+        "between": [plain(b) for b in coupling.between],
+        "interface": plain(coupling.interface),
+        "exchange": [asdict(e) for e in exchanges(si)],
+        "strategy": "monolithic",
+        "strength": str(coupling.strength),
+        "settings": {},
+        "steps": None,
+        "steps_done": None,
+        "iterations": None,
+        "most_iterations": None,
+        "steps_not_converged": None,
+    }
 
 
 def _iterations(directory: Path, participant: str) -> list[tuple[int, int]] | None:

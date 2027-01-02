@@ -38,7 +38,11 @@ from omsys.pipeline.interfaces import (
     RunOutcome,
     SICase,
 )
-from omsys.pipeline.internal.boundaries import inner_boundary_issues, uncovered_boundary_issues
+from omsys.pipeline.internal.boundaries import (
+    inner_boundary_issues,
+    joined_block_issues,
+    uncovered_boundary_issues,
+)
 from omsys.pipeline.internal.limits import Limits, check_disk, check_resources
 from omsys.pipeline.internal.supports import support_issues
 
@@ -121,6 +125,17 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
             continue
         if case.coupling is not None:
             issues += _coupling_issues(manifest.name, support.coupling, case.coupling)
+        if case.monolithic and not support.monolithic:
+            found = next(iter(case.case.coupling or {}))
+            issues.append(
+                Issue(
+                    "backend.unsupported_coupling",
+                    f"/coupling/{escape(plain(found))}/strategy",
+                    f"backend {manifest.name!r} cannot solve two {physics.type!r} blocks as one "
+                    "system",
+                    found="monolithic",
+                )
+            )
         issues += _time_stepping_issues(manifest.name, case, support)
         character = character_of(physics.type, analysis, case.changing_properties(plain(name)))
         if analysis not in support.analyses:
@@ -336,6 +351,7 @@ def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
             + support_issues(data, mesh)
             + uncovered_boundary_issues(data, mesh)
             + inner_boundary_issues(data, mesh)
+            + joined_block_issues(data, mesh)
             + _own_condition_issues(data, case.coupling, mesh)
         )
     return [

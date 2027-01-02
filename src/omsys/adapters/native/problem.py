@@ -170,6 +170,17 @@ class Domain(Message):
     """In SI, those of the physics that the material gives."""
 
 
+class HeatBlock(Message):
+    """What a ``heat_transfer`` block says of its own domains."""
+
+    physics: str
+    """JSON pointer of the block in the case."""
+    tags: list[int]
+    """Its domains."""
+    source: Value | None = None
+    initial_temperature: Value | None = None
+
+
 class NewtonSettings(Message):
     """When Newton's iteration for a nonlinear problem stops (ADR 0110)."""
 
@@ -183,7 +194,7 @@ class PhysicsProblem(Message):
     """Heat conduction or linear elasticity on a mesh.
 
     ``elasticity`` is set for linear elasticity; otherwise the problem is heat
-    conduction, with ``source`` and the fields after it.
+    conduction, with ``blocks`` and the fields after it.
     """
 
     mesh: str
@@ -194,8 +205,8 @@ class PhysicsProblem(Message):
     domains: list[Domain] = Field(min_length=1)
     """Where the physics is solved, each part with its material (ADR 0111)."""
     elasticity: Elasticity | None = None
-    source: Value | None = None
-    initial_temperature: Value | None = None
+    blocks: list[HeatBlock] = Field(default_factory=list)
+    """The heat_transfer blocks solved together: one, or two as one system (ADR 0124)."""
     conditions: list[Condition] = Field(default_factory=list)
     time: TimeSettings | None = None
     linear: LinearSolverSettings

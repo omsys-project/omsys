@@ -730,6 +730,7 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
         "mesh.boundary_of_other_domain",
         "mesh.domain_without_physics",
         "mesh.domains_not_joined",
+        "mesh.blocks_do_not_fit",  # so is this: tests/adapters/fenicsx
         "mesh.condition_inside_the_body",  # checked once the mesh is there, by the core
         "mesh.empty_selection",
         "mesh.unknown_tag",

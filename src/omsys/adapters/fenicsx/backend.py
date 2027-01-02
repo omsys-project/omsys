@@ -86,6 +86,7 @@ class FenicsxBackend:
                     coupling=CouplingSupport(
                         takes=["temperature", "heat_flux"], gives=["temperature", "heat_flux"]
                     ),
+                    monolithic=True,
                     several_domains=True,
                     properties=["constant", "position", "temperature"],
                     time_stepping=["output", "adaptive"],

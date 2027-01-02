@@ -41,6 +41,7 @@ solver:
 | `interface` | The boundary region the two domains share. |
 | `exchange` | One or two fields, each with the block it comes from. The other block takes the field as its condition on the interface, so it gives no temperature, heat flux or convection of its own there. Conditions on the velocity of a flow stay. |
 | `strength` | `one_way`, `two_way` or `strong`, below. |
+| `strategy` | `partitioned` (the default): each block has a solver of its own. `monolithic`: [one solver for both](#both-blocks-as-one-system). |
 | `advanced` | Settings omsys otherwise chooses, below. |
 
 The fields are those both blocks have as coupling fields in the [catalog](catalog/index.md):
@@ -60,7 +61,32 @@ Which block gives which field does not change what a `strong` coupling solves, b
 
 A `two_way` coupling can be unstable: the error grows from step to step, and a shorter step does not help. It depends on the materials and on which block gives the temperature. When the result grows without reason, give the temperature from the other block, or use `strong`.
 
-A coupled run steps through time, so the case needs `solver.time`. A steady state is where a long enough run ends.
+A `partitioned` run steps through time, so the case needs `solver.time`. A steady state is where a long enough run ends.
+
+## Both blocks as one system
+
+Two `heat_transfer` blocks can be solved as one system by one backend ([ADR 0124](../adr/0124-monolithic-coupling.md)). Add one line to a `strong` coupling:
+
+```yaml
+coupling:
+  contact:
+    between: [plate, block]
+    interface: middle
+    exchange:
+      - { field: temperature, from: block }
+      - { field: heat_flux, from: plate }
+    strength: strong
+    strategy: monolithic
+```
+
+The temperature and the heat flux then agree on the interface to round-off, with nothing to repeat and nothing that can fail to converge. The case may also be steady, without `solver.time`, and preCICE is not needed. Use it whenever one backend can solve both blocks, and `partitioned` when each needs a backend of its own.
+
+- FEniCSx solves it. Name one backend, not one for each block.
+- The run has one mesh, one set of results and one balance for both blocks, and no `blocks/` folder. Queries and benchmark rules take no block.
+- The `interface` must be the whole boundary the blocks share, since one system joins them wherever they touch. Otherwise the run is refused with `mesh.blocks_do_not_fit`.
+- `exchange` still names both fields. Which block gives which has no effect.
+- `advanced` does not apply, and is refused.
+- Blocks that start at different temperatures start at the mean of the two on the interface, and the run says so.
 
 ## Advanced settings
 

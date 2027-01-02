@@ -1,0 +1,35 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: two_slabs.geo}
+mesh: {generator: gmsh, size: 0.25 m}
+regions:
+  left: {dim: domain, select: {box: {min: [0, 0], max: [1, 0.5]}}}
+  right: {dim: domain, select: {box: {min: [1, 0], max: [2, 0.5]}}}
+  cold: {dim: boundary, select: {plane: {point: [0, 0], normal: [1, 0]}}}
+  middle: {dim: boundary, select: {plane: {point: [1, 0], normal: [1, 0]}}}
+  hot: {dim: boundary, select: {plane: {point: [2, 0], normal: [1, 0]}}}
+materials:
+  metal: {conductivity: 200 W/(m*K)}
+  foam: {conductivity: 0.04 W/(m*K)}
+physics:
+  a:
+    type: heat_transfer
+    region: left
+    material: metal
+    boundary_conditions:
+      - {boundary: cold, type: heat_flux, value: 10 W/m^2}
+  b:
+    type: heat_transfer
+    region: right
+    material: foam
+    boundary_conditions:
+      - {boundary: hot, type: convection, coefficient: 5 W/(m^2*K), ambient: 290 K}
+coupling:
+  contact:
+    between: [a, b]
+    interface: middle
+    exchange:
+      - {field: temperature, from: b}
+      - {field: heat_flux, from: a}
+    strength: strong
+    strategy: monolithic
