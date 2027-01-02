@@ -480,6 +480,11 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
             {"check": "convergence", "physics": None, "status": "not_checked"},
             {"check": "balance", "physics": "body", "status": "not_checked"},
         ],
+        # The material says nothing of the temperatures its properties are given for.
+        "assumptions": [
+            {"assumption": name, "physics": "body", "status": "not_evaluated"}
+            for name in ("below_highest_temperature", "above_lowest_temperature")
+        ],
         "backend": "fake",
         "selection": None,  # the backend was not chosen by omsys: it is the only one
         "attempts": None,  # no --retry-alternatives

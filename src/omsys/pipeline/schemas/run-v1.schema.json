@@ -83,6 +83,20 @@
       "description": "The checks of the solution once its results were kept: convergence first, then the balance of each physics block (ADR 0077). Null when the run did not get that far.",
       "oneOf": [{ "type": "null" }, { "type": "array", "items": { "$ref": "#/$defs/post_solve_check" } }]
     },
+    "assumptions": {
+      "description": "The assumptions of the model that can be checked in the results, such as small strains. Apart from `checks`, which judge the solve. Null when the run did not get that far. Records written before ADR 0105 lack it.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assumption"
+          }
+        }
+      ]
+    },
     "coupling": {
       "description": "How the two physics blocks of a coupled case were solved together (ADR 0091). Null for a case of one block.",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/coupling" }]
@@ -564,6 +578,66 @@
             "string",
             "null"
           ]
+        }
+      }
+    },
+    "assumption": {
+      "description": "Whether one assumption of a physics holds in the results (ADR 0105).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assumption",
+        "physics",
+        "status",
+        "measure",
+        "value",
+        "limit",
+        "unit",
+        "source",
+        "reason"
+      ],
+      "properties": {
+        "assumption": {
+          "description": "Its name in the catalog entry's `assumption_checks`; also the last part of the warning's code.",
+          "type": "string"
+        },
+        "physics": {
+          "type": "string"
+        },
+        "status": {
+          "description": "`not_evaluated` when the material gives no limit or the result is missing, as the reason says.",
+          "enum": [
+            "holds",
+            "may_not_hold",
+            "not_evaluated"
+          ]
+        },
+        "measure": {
+          "description": "What is measured in the results.",
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "limit": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "description": "Of the value and the limit; empty for a ratio.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the limit comes from.",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
         }
       }
     },

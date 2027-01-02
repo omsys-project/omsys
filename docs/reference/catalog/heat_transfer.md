@@ -17,6 +17,13 @@ Heat conduction in a solid.
 - Material properties constant in time and temperature (omsys/v0.1).
 - The time term is present only in transient runs.
 
+Checked in the results of every run; a warning says when one may not hold:
+
+| Check | Assumption | Measured | Holds for | Source of the limit |
+|---|---|---|---|---|
+| `below_highest_temperature` | The material's properties are those at the temperatures reached. | highest temperature | at most the material's `highest_temperature` | The material's `highest_temperature`. |
+| `above_lowest_temperature` | The material's properties are those at the temperatures reached. | lowest temperature | at least the material's `lowest_temperature` | The material's `lowest_temperature`. |
+
 ## Example
 
 ```yaml
@@ -39,6 +46,8 @@ physics:
 | `conductivity` | k | `W/(m*K)` | steady, transient | > 0 |
 | `density` | ρ | `kg/m^3` | transient | > 0 |
 | `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 |
+| `lowest_temperature` | T_min | `K` | optional | > 0 |
+| `highest_temperature` | T_max | `K` | optional | > 0 |
 
 ## Parameters
 

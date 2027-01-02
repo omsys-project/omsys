@@ -58,6 +58,7 @@ from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
 from omsys.pipeline.internal import coupling, statement
+from omsys.pipeline.internal.assumptions import assumptions
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.environments import (
     EnvironmentNotDescribed,
@@ -343,6 +344,7 @@ class _Record:
         self.checks: list[str] = []
         self.post_solve: list[dict[str, Any]] | None = None
         self.problem: dict[str, Any] | None = None
+        self.assumptions: list[dict[str, Any]] | None = None
         self.retry = False
         """``--retry-alternatives``: try the alternatives after a failed solve (ADR 0080)."""
         self.attempts: list[dict[str, Any]] | None = None
@@ -800,7 +802,7 @@ class _Record:
         )
 
     def check_solution(self, si: SICase) -> None:
-        """Check convergence and balance once the results are kept (ADR 0077)."""
+        """Check the solve and the model's assumptions once the results are kept."""
         self.checks.append("post_solve")
         partial = {
             "mesh": self.mesh,
@@ -814,7 +816,12 @@ class _Record:
             self.post_solve = []
             message = f"the checks after the solve stopped: {type(err).__name__}: {err}"
             issues = [Issue("check.not_checked", "", message)]
-        self.add(issues)
+        try:
+            self.assumptions, more = assumptions(self.directory, si, partial)
+        except Exception as err:
+            message = f"the assumption checks stopped: {type(err).__name__}: {err}"
+            more = [Issue("check.not_checked", "", message)]
+        self.add(issues + more)
 
     def ok_so_far(self) -> bool:
         return not any(issue.severity == "error" for issue in self.issues)
@@ -1141,6 +1148,7 @@ class _Record:
             "checks": list(self.checks),
             "problem": self.problem,
             "post_solve": self.post_solve,
+            "assumptions": self.assumptions,
             "coupling": self.coupling,
             "blocks": self.block_records(),
             "issues": [i.to_dict() for i in self.issues],

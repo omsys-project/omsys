@@ -18,6 +18,14 @@ Small deformations of a linear elastic, isotropic solid under static loads.
 - On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.
 - Material properties constant (omsys/v0.1).
 
+Checked in the results of every run; a warning says when one may not hold:
+
+| Check | Assumption | Measured | Holds for | Source of the limit |
+|---|---|---|---|---|
+| `small_displacement` | Displacements are small, so the loads act on the undeformed shape. | range of the displacement over the size of the body | at most 0.1 | The deflection of a cantilever with a load at its tip, by the theory of large deflections: at a tenth of its length, the linear value is 1.0 % too large (K. E. Bisshopp and D. C. Drucker, Quarterly of Applied Mathematics 3 (1945) 272-275). |
+| `small_strain` | Strains are small, so their products are left out. | largest principal strain | at most 0.01 | The Green-Lagrange strain of a bar stretched by ε is ε + ε²/2, so the small strain is 0.5 % off at 0.01. |
+| `below_yield` | The material is elastic. | largest von Mises stress | at most the material's `yield_strength` | The material's `yield_strength`, by the von Mises criterion. |
+
 ## Example
 
 ```yaml
@@ -48,6 +56,7 @@ physics:
 |---|---|---|---|---|
 | `youngs_modulus` | E | `Pa` | steady | > 0 |
 | `poisson_ratio` | ν | `1` | steady | -1 < value < 0.5 |
+| `yield_strength` | σ_y | `Pa` | optional | > 0 |
 
 ## Parameters
 

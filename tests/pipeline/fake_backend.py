@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import JsonValue
 
@@ -416,34 +416,83 @@ class FieldBackend(FakeBackend):
         self.manifest = self.manifest.model_copy(update={"physics": {"heat_transfer": heat}})
 
     def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
-        import h5py
         import numpy as np
 
         results = super().collect(native, outcome)
         case = json.loads((native.directory / "case.json").read_text("utf-8"))["case"]
         time = (case.get("solver") or {}).get("time") or {"step": 0.0, "end": 0.0}
-        points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float)
-        cells = np.array([[0, 1, 3], [0, 3, 2]])
-        values = 1 + points[:, 0] + 10 * time["step"] ** 2 + self.OFFSET
-        with h5py.File(results.files[0].path, "w") as file:
-            root = file.create_group("VTKHDF")
-            root.attrs["Type"] = np.bytes_(b"UnstructuredGrid")
-            root.attrs["Version"] = np.array([2, 2], dtype=np.int32)
-            root["NumberOfPoints"] = np.array([4])
-            root["NumberOfCells"] = np.array([2])
-            root["NumberOfConnectivityIds"] = np.array([6])
-            root["Points"] = points
-            root["Connectivity"] = cells.ravel()
-            root["Offsets"] = np.array([0, 3, 6])
-            root["Types"] = np.array([69, 69])
-            root.create_group("PointData")["temperature"] = values[:, None]
-            steps = root.create_group("Steps")
-            steps["Values"] = np.array([float(time["end"])])
-            for name in ("PointOffsets", "CellOffsets", "PartOffsets", "ConnectivityIdOffsets"):
-                steps[name] = np.array([0])
-            steps["NumberOfParts"] = np.array([1])
-            steps.create_group("PointDataOffsets")["temperature"] = np.array([0])
+        values = 1 + np.array([0.0, 1, 0, 1]) + 10 * time["step"] ** 2 + self.OFFSET
+        write_square(results.files[0].path, {"temperature": values[:, None]}, float(time["end"]))
         return results
+
+
+def write_square(path: Path, fields: dict[str, Any], time: float = 0.0) -> None:
+    """Write values at the corners of the fake mesher's two triangles as a result file."""
+    import h5py
+    import numpy as np
+
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float)
+    cells = np.array([[0, 1, 3], [0, 3, 2]])
+    with h5py.File(path, "w") as file:
+        root = file.create_group("VTKHDF")
+        root.attrs["Type"] = np.bytes_(b"UnstructuredGrid")
+        root.attrs["Version"] = np.array([2, 2], dtype=np.int32)
+        root["NumberOfPoints"] = np.array([4])
+        root["NumberOfCells"] = np.array([2])
+        root["NumberOfConnectivityIds"] = np.array([6])
+        root["Points"] = points
+        root["Connectivity"] = cells.ravel()
+        root["Offsets"] = np.array([0, 3, 6])
+        root["Types"] = np.array([69, 69])
+        data = root.create_group("PointData")
+        steps = root.create_group("Steps")
+        steps["Values"] = np.array([time])
+        for name in ("PointOffsets", "CellOffsets", "PartOffsets", "ConnectivityIdOffsets"):
+            steps[name] = np.array([0])
+        steps["NumberOfParts"] = np.array([1])
+        offsets = steps.create_group("PointDataOffsets")
+        for name, values in fields.items():
+            data[name] = values
+            offsets[name] = np.array([0])
+
+
+class StretchedBackend(FakeBackend):
+    """Writes the fixture of a unit square of E = 1 Pa pulled along x by STRAIN pascals.
+
+    Nothing computes it: u = (STRAIN x, 0), a stress of STRAIN along x and none besides.
+    """
+
+    STRAIN = 0.5
+
+    def __init__(self) -> None:
+        super().__init__()
+        solid = PhysicsSupport(
+            boundary_conditions=["displacement", "traction"], analyses=["steady"]
+        )
+        self.manifest = self.manifest.model_copy(update={"physics": {"linear_elasticity": solid}})
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        import numpy as np
+
+        path = native.directory / "results.vtkhdf"
+        x = np.array([0.0, 1, 0, 1])[:, None]
+        stress = np.zeros((4, 9))
+        stress[:, 0] = self.STRAIN
+        fields = {
+            "displacement": self.STRAIN * x * np.array([[1.0, 0, 0]]),
+            "stress": stress,
+            "von_mises_stress": np.full((4, 1), self.STRAIN),
+        }
+        write_square(path, fields)
+        return Results(
+            files=[
+                ResultFile(
+                    path=path,
+                    format="vtkhdf",
+                    fields=[FieldInfo(name=name, location="point") for name in fields],
+                )
+            ]
+        )
 
 
 class ReactingBackend(FieldBackend):

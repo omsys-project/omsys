@@ -21,6 +21,13 @@ Laminar flow of an incompressible fluid that carries heat, in time.
 - Where no boundary has a `pressure` condition, the pressure is free by a constant; its mean over the domain is taken as 0.
 - On a two-dimensional mesh, nothing varies or flows across the plane.
 
+Checked in the results of every run; a warning says when one may not hold:
+
+| Check | Assumption | Measured | Holds for | Source of the limit |
+|---|---|---|---|---|
+| `below_highest_temperature` | The material's properties are those at the temperatures reached. | highest temperature | at most the material's `highest_temperature` | The material's `highest_temperature`. |
+| `above_lowest_temperature` | The material's properties are those at the temperatures reached. | lowest temperature | at least the material's `lowest_temperature` | The material's `lowest_temperature`. |
+
 ## Example
 
 ```yaml
@@ -52,6 +59,8 @@ physics:
 | `dynamic_viscosity` | μ | `Pa*s` | transient | > 0 |
 | `conductivity` | k | `W/(m*K)` | transient | > 0 |
 | `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 |
+| `lowest_temperature` | T_min | `K` | optional | > 0 |
+| `highest_temperature` | T_max | `K` | optional | > 0 |
 
 ## Parameters
 

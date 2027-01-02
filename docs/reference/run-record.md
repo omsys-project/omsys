@@ -55,6 +55,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `diagnostics` | whether the solver converged; the unknowns of each system solved (`dofs`); one record per linear solve with its system, iterations and true relative residual ‖b − A x‖ / ‖b‖ ([ADR 0076](../adr/0076-diagnostics-measured-alike.md)), or, from a segregated solver, one per equation with its nonlinear residual, as `measure` says ([ADR 0084](../adr/0084-openfoam-backend.md)); what each fixed boundary condition supplies to the body (`reactions`); and engine messages |
 | `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results`, `post_solve` |
 | `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the energy or force balance of each physics block with every term ([ADR 0077](../adr/0077-checks-after-the-solve.md)); null when the run did not get that far |
+| `assumptions` | whether the assumptions of each physics that can be seen in the results hold, with the value, the limit and its source ([ADR 0105](../adr/0105-checking-the-models-assumptions.md)) |
 | `coupling` | for a coupled case: the settings applied and who chose each, the time steps, and how often they were repeated; null otherwise |
 | `blocks` | for a coupled case: each physics block's run directory, status, backend and mesh size; `mesh`, `backend`, `diagnostics` and `post_solve` are then null here and in the block's own `run.json`; null otherwise |
 | `issues` | everything found, with [error codes](errors.md) |

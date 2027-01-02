@@ -466,6 +466,30 @@
           "Material properties constant in time and temperature (omsys/v0.1).",
           "The time term is present only in transient runs."
         ],
+        "assumption_checks": [
+          {
+            "name": "below_highest_temperature",
+            "assumption": "The material's properties are those at the temperatures reached.",
+            "measure": "highest temperature",
+            "field": "temperature",
+            "bound": "at_most",
+            "property": "highest_temperature",
+            "unit": "K",
+            "source": "The material's `highest_temperature`.",
+            "means": "the properties are not given for it"
+          },
+          {
+            "name": "above_lowest_temperature",
+            "assumption": "The material's properties are those at the temperatures reached.",
+            "measure": "lowest temperature",
+            "field": "temperature",
+            "bound": "at_least",
+            "property": "lowest_temperature",
+            "unit": "K",
+            "source": "The material's `lowest_temperature`.",
+            "means": "the properties are not given for it"
+          }
+        ],
         "parameters": [
           { "name": "source", "symbol": "Q", "dimension": "power_density", "required_for": [], "description": "Volumetric heat source; default 0." },
           { "name": "initial_temperature", "symbol": "T₀", "dimension": "temperature", "required_for": ["transient"], "description": "Initial temperature; transient runs only." }
@@ -473,7 +497,25 @@
         "material_properties": [
           { "name": "conductivity", "symbol": "k", "dimension": "thermal_conductivity", "required_for": ["steady", "transient"], "range": { "exclusive_minimum": 0 } },
           { "name": "density", "symbol": "ρ", "dimension": "density", "required_for": ["transient"], "range": { "exclusive_minimum": 0 } },
-          { "name": "specific_heat", "symbol": "c_p", "dimension": "specific_heat_capacity", "required_for": ["transient"], "range": { "exclusive_minimum": 0 } }
+          { "name": "specific_heat", "symbol": "c_p", "dimension": "specific_heat_capacity", "required_for": ["transient"], "range": { "exclusive_minimum": 0 } },
+          {
+            "name": "lowest_temperature",
+            "symbol": "T_min",
+            "dimension": "temperature",
+            "required_for": [],
+            "range": {
+              "exclusive_minimum": 0
+            }
+          },
+          {
+            "name": "highest_temperature",
+            "symbol": "T_max",
+            "dimension": "temperature",
+            "required_for": [],
+            "range": {
+              "exclusive_minimum": 0
+            }
+          }
         ],
         "boundary_conditions": [
           { "type": "temperature", "condition": "T = value", "description": "Prescribed temperature (Dirichlet)." },
@@ -623,6 +665,41 @@
           "On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.",
           "Material properties constant (omsys/v0.1)."
         ],
+        "assumption_checks": [
+          {
+            "name": "small_displacement",
+            "assumption": "Displacements are small, so the loads act on the undeformed shape.",
+            "measure": "range of the displacement over the size of the body",
+            "field": "displacement",
+            "bound": "at_most",
+            "limit": 0.1,
+            "unit": "",
+            "source": "The deflection of a cantilever with a load at its tip, by the theory of large deflections: at a tenth of its length, the linear value is 1.0 % too large (K. E. Bisshopp and D. C. Drucker, Quarterly of Applied Mathematics 3 (1945) 272-275).",
+            "means": "the linear result leaves out how the change of shape changes the forces"
+          },
+          {
+            "name": "small_strain",
+            "assumption": "Strains are small, so their products are left out.",
+            "measure": "largest principal strain",
+            "field": "stress",
+            "bound": "at_most",
+            "limit": 0.01,
+            "unit": "",
+            "source": "The Green-Lagrange strain of a bar stretched by ε is ε + ε²/2, so the small strain is 0.5 % off at 0.01.",
+            "means": "the strain is no longer small"
+          },
+          {
+            "name": "below_yield",
+            "assumption": "The material is elastic.",
+            "measure": "largest von Mises stress",
+            "field": "von_mises_stress",
+            "bound": "at_most",
+            "property": "yield_strength",
+            "unit": "Pa",
+            "source": "The material's `yield_strength`, by the von Mises criterion.",
+            "means": "the material yields there, which the model leaves out"
+          }
+        ],
         "options": [
           {
             "name": "plane",
@@ -653,6 +730,15 @@
             "dimension": "dimensionless",
             "required_for": ["steady"],
             "range": { "exclusive_minimum": -1, "exclusive_maximum": 0.5 }
+          },
+          {
+            "name": "yield_strength",
+            "symbol": "σ_y",
+            "dimension": "stress",
+            "required_for": [],
+            "range": {
+              "exclusive_minimum": 0
+            }
           }
         ],
         "boundary_conditions": [
@@ -963,6 +1049,30 @@
           "Where no boundary has a `pressure` condition, the pressure is free by a constant; its mean over the domain is taken as 0.",
           "On a two-dimensional mesh, nothing varies or flows across the plane."
         ],
+        "assumption_checks": [
+          {
+            "name": "below_highest_temperature",
+            "assumption": "The material's properties are those at the temperatures reached.",
+            "measure": "highest temperature",
+            "field": "temperature",
+            "bound": "at_most",
+            "property": "highest_temperature",
+            "unit": "K",
+            "source": "The material's `highest_temperature`.",
+            "means": "the properties are not given for it"
+          },
+          {
+            "name": "above_lowest_temperature",
+            "assumption": "The material's properties are those at the temperatures reached.",
+            "measure": "lowest temperature",
+            "field": "temperature",
+            "bound": "at_least",
+            "property": "lowest_temperature",
+            "unit": "K",
+            "source": "The material's `lowest_temperature`.",
+            "means": "the properties are not given for it"
+          }
+        ],
         "parameters": [
           {
             "name": "initial_velocity",
@@ -1007,6 +1117,24 @@
             "dimension": "specific_heat_capacity",
             "required_for": ["transient"],
             "range": { "exclusive_minimum": 0 }
+          },
+          {
+            "name": "lowest_temperature",
+            "symbol": "T_min",
+            "dimension": "temperature",
+            "required_for": [],
+            "range": {
+              "exclusive_minimum": 0
+            }
+          },
+          {
+            "name": "highest_temperature",
+            "symbol": "T_max",
+            "dimension": "temperature",
+            "required_for": [],
+            "range": {
+              "exclusive_minimum": 0
+            }
           }
         ],
         "boundary_conditions": [

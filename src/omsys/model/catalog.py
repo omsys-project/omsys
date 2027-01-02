@@ -72,6 +72,29 @@ def _parameters(parameters: list[dict[str, Any]]) -> list[str]:
     return ["## Parameters", "", *_table(header, rows), ""]
 
 
+def _assumption_checks(checks: list[dict[str, Any]]) -> list[str]:
+    """Render what of the assumptions is checked in the results (ADR 0105)."""
+    if not checks:
+        return []
+    rows = [
+        [
+            f"`{c['name']}`",
+            c["assumption"],
+            c["measure"],
+            ("at most " if c["bound"] == "at_most" else "at least ")
+            + (f"{c['limit']}" if "limit" in c else f"the material's `{c['property']}`"),
+            c["source"],
+        ]
+        for c in checks
+    ]
+    return [
+        "Checked in the results of every run; a warning says when one may not hold:",
+        "",
+        *_table(["Check", "Assumption", "Measured", "Holds for", "Source of the limit"], rows),
+        "",
+    ]
+
+
 def range_text(limits: dict[str, float] | None) -> str:
     """Render the range a material property must lie in, as in ``-1 < value < 0.5``."""
     if not limits:
@@ -110,6 +133,7 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
         "",
         *[f"- {a}" for a in entry["assumptions"]],
         "",
+        *_assumption_checks(entry.get("assumption_checks", [])),
         "## Example",
         "",
         "```yaml",
@@ -131,7 +155,7 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
                     f"`{p['name']}`",
                     p["symbol"],
                     _unit(p["dimension"]),
-                    ", ".join(p["required_for"]),
+                    ", ".join(p["required_for"]) or "optional",
                     range_text(p.get("range")),
                 ]
                 for p in entry["material_properties"]

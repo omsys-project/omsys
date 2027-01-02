@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Amended by: [0105](0105-checking-the-models-assumptions.md) (assumptions checked in the results)
 - Refined by: [0056](0056-expression-parser-and-tree.md) (expression parser and tree)
 
 ## Context
