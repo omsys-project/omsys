@@ -1,0 +1,45 @@
+benchmark: omsys-benchmark/v1
+title: A cylinder under pressure with a stiffness that grows through its wall
+description: >-
+  Checks linear elasticity with a Young's modulus given by a formula in the position. The L2
+  error of the displacement must fall as h^2.
+problem: |
+  A long cylinder with the radii $a = 0.1$ m and $b = 0.2$ m is in plane strain under an
+  internal pressure $p = 50$ MPa. Its Young's modulus grows through the wall,
+  $E(r) = E_a\,r/a$ with $E_a = 200$ GPa, and $\nu = 0.3$ everywhere.
+
+  With $\nu^* = \nu/(1-\nu)$, the balance of forces along the radius is
+
+  $$u'' + \frac{2}{r}\,u' + \frac{\nu^* - 1}{r^2}\,u = 0,$$
+
+  whose solutions are powers of the radius:
+
+  $$u_r(r) = A\,r^{m_1} + B\,r^{m_2}, \qquad m_{1,2} = \frac{-1 \pm \sqrt{5 - 4\nu^*}}{2}.$$
+
+  $A$ and $B$ follow from the radial stress, $-p$ at $r = a$ and 0 at $r = b$, with
+
+  $$\sigma_r = \frac{E(r)}{(1+\nu)(1-2\nu)}\left[(1-\nu)\,u_r' + \nu\,\frac{u_r}{r}\right].$$
+
+  A quarter of the wall is meshed, with the symmetry conditions on its two straight sides.
+  Linear Lagrange elements give the displacement with an L2 error that falls as $h^2$, and
+  the straight edges that stand for the circles are off by $h^2$ too.
+source: >-
+  C. O. Horgan and A. M. Chan, "The pressurized hollow cylinder or disk problem for
+  functionally graded isotropic linearly elastic materials", J. Elasticity 55, 43-59, 1999,
+  for a modulus that is a power of the radius.
+case: graded_cylinder.case.yaml
+exact:
+  displacement:
+    - "(2.2561452441797636e-05*(x^2+y^2)^(-0.29683651641251713) + 1.0417887620525931e-06*(x^2+y^2)^(-1.2031634835874829))*x"
+    - "(2.2561452441797636e-05*(x^2+y^2)^(-0.29683651641251713) + 1.0417887620525931e-06*(x^2+y^2)^(-1.2031634835874829))*y"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [10 mm, 5 mm, 2.5 mm]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

@@ -23,8 +23,9 @@ time-out is not retried, and neither is a failed check after the solve."""
 def characters(si: SICase) -> list[dict[str, Any]]:
     """Return the character of each physics block, for the case's analysis."""
     found = []
-    for block in (si.case.physics or {}).values():
-        character = character_of(plain(block.root.type), si.analysis)
+    for name, block in (si.case.physics or {}).items():
+        changing = si.changing_properties(plain(name))
+        character = character_of(plain(block.root.type), si.analysis, changing)
         if character is not None:
             found.append(character)
     return found

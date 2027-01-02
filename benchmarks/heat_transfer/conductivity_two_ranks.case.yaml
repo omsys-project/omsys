@@ -1,0 +1,22 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 0.25]}
+mesh: {generator: gmsh, size: 0.05}
+materials:
+  wall:
+    conductivity: 
+      table:
+        - [0 degC, 10 W/(m*K)]
+        - [50 degC, 20 W/(m*K)]
+        - [100 degC, 20 W/(m*K)]
+physics:
+  conduction:
+    type: heat_transfer
+    region: domain
+    material: wall
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 100 degC}
+      - {boundary: xmax, type: temperature, value: 0 degC}
+solver:
+  linear: {method: iterative}
+resources: {ranks: 1}  # the benchmark sets it

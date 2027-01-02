@@ -132,6 +132,23 @@ class SelectTags(BaseModel):
     """
 
 
+class PropertyExpression(BaseModel):
+    """A formula in x, y, z (metres) and, where the catalog allows it, the temperature T. The grammar is that of every expression."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    expression: Annotated[StrictStr, Field(min_length=1)]
+    unit: Annotated[StrictStr | None, Field(min_length=1)] = None
+    """
+    Unit of the formula's result; SI when left out.
+    """
+    temperature_unit: Annotated[StrictStr | None, Field(min_length=1)] = None
+    """
+    The unit T has in the formula, such as degC or K. Required in a formula that uses T.
+    """
+
+
 class MaterialFile(BaseModel):
     """A material read from a file (ADR 0023, ADR 0064): the file holds the material's properties, as a material written inline does, and nothing else. It is read when the case is checked, replacing this object."""
 
@@ -415,23 +432,19 @@ class SelectPlane(BaseModel):
     """
 
 
-class Material(
-    RootModel[
-        dict[
-            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
-            Quantity,
-        ]
-    ]
-):
-    root: Annotated[
-        dict[
-            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
-            Quantity,
-        ],
-        Field(min_length=1, title="Material"),
-    ]
+class TableItem(RootModel[list[Quantity]]):
+    root: Annotated[list[Quantity], Field(max_length=2, min_length=2)]
+
+
+class PropertyTable(BaseModel):
+    """A property against the temperature, linear between the rows. A temperature outside the table is an error."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[list[TableItem], Field(min_length=2)]
     """
-    Material properties as constant quantities, by property name. Required properties and their dimensions come from the physics catalog.
+    Rows of a temperature and the property's value there, from the lowest temperature to the highest.
     """
 
 
@@ -658,6 +671,13 @@ class Selector(RootModel[SelectPhysicalGroup | SelectTags | SelectBox | SelectPl
     """
 
 
+class MaterialProperty(RootModel[Quantity | PropertyExpression | PropertyTable]):
+    root: Annotated[Quantity | PropertyExpression | PropertyTable, Field(title="MaterialProperty")]
+    """
+    A constant quantity, a formula in the position or the temperature, or a table against the temperature (ADR 0110).
+    """
+
+
 class HeatTransferBc(RootModel[TemperatureCondition | HeatFluxCondition | ConvectionCondition]):
     root: Annotated[
         TemperatureCondition | HeatFluxCondition | ConvectionCondition,
@@ -726,6 +746,26 @@ class Region(BaseModel):
     Whether the region is a boundary or part of the domain.
     """
     select: Selector
+
+
+class Material(
+    RootModel[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            MaterialProperty,
+        ]
+    ]
+):
+    root: Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            MaterialProperty,
+        ],
+        Field(min_length=1, title="Material"),
+    ]
+    """
+    Material properties by property name. Required properties, their dimensions, and whether one may vary with position or temperature come from the physics catalog.
+    """
 
 
 class HeatTransfer(BaseModel):

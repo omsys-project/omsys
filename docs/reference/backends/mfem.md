@@ -18,6 +18,7 @@ PyMFEM comes from PyPI, which has wheels for Linux x86_64 and for macOS 14 or la
 |---|---|
 | Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
 | | `linear_elasticity`: displacement (by component), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
+| Material properties | constant, or varying with the position ([materials](../materials.md#properties-that-vary)); one that depends on the temperature is refused |
 | Analyses | steady only: a transient case is refused, naming the backends that can run it |
 | Elements | Lagrange, of the mesh's geometric order (1 or 2); vector Lagrange for the displacement |
 | Mesh | Gmsh `.msh` 4.1 with physical groups; triangles and tetrahedra of order 1 or 2 |

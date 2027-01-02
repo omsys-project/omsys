@@ -203,6 +203,48 @@ def test_an_optional_part_of_a_physics_must_be_in_the_manifest() -> None:
     assert "backend.unsupported_feature" not in {i.code for i in having}
 
 
+@pytest.mark.parametrize(
+    ("conductivity", "form"),
+    [
+        ({"expression": "45 + x", "unit": "W/(m*K)"}, "position"),
+        ({"expression": "45 + T", "temperature_unit": "degC"}, "temperature"),
+        ({"table": [["0 degC", 45], ["100 degC", 40]]}, "temperature"),
+    ],
+)
+def test_a_property_that_varies_must_be_in_the_manifest(conductivity: Any, form: str) -> None:
+    def vary(data: Any) -> None:
+        (material,) = data["materials"].values()
+        material["conductivity"] = conductivity
+
+    case = si_case(change=vary)
+    (name,) = case.case.materials or {}
+    assert case.property_form(str(getattr(name, "root", name)), "conductivity") == form
+    body = PhysicsSupport(
+        boundary_conditions=["temperature", "heat_flux", "convection"],
+        analyses=["steady", "transient"],
+    )
+    both = CharacterSupport(linearity=["linear", "nonlinear"], types=["elliptic", "parabolic"])
+
+    def found(support: PhysicsSupport) -> list[Issue]:
+        given = manifest(physics={"heat_transfer": support}, characters=both)
+        issues = check_capabilities(given, case)
+        return [i for i in issues if i.code != "backend.unsupported_platform"]
+
+    (issue,) = found(body)
+    assert (issue.code, issue.found) == ("backend.unsupported_property", form)
+    assert issue.pointer.endswith("/conductivity")
+    assert found(body.model_copy(update={"properties": ["constant", form]})) == []
+    linear = CharacterSupport(linearity=["linear"], types=["elliptic", "parabolic"])
+    support = body.model_copy(update={"properties": ["constant", form]})
+    codes = {
+        i.code
+        for i in check_capabilities(
+            manifest(physics={"heat_transfer": support}, characters=linear), case
+        )
+    }
+    assert ("backend.unsupported_character" in codes) == (form == "temperature")
+
+
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
 def test_si_case_round_trips_through_json(path: Path) -> None:
     result = validate_case_text(path.read_text("utf-8"), directory=path.parent)
@@ -300,6 +342,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_boundary_condition",
         "backend.unsupported_analysis",
         "backend.unsupported_feature",
+        "backend.unsupported_property",
         "backend.unsupported_resources",
         "backend.unsupported_platform",
         "backend.unsupported_character",
@@ -310,6 +353,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.boundary_not_in_mesh",
         "backend.field_not_on_mesh",
         "backend.net_boundary_flow",
+        "backend.outside_table",
         "backend.non_finite_value",
         "backend.not_well_posed",
         "backend.precice_missing",

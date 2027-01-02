@@ -1,0 +1,36 @@
+benchmark: omsys-benchmark/v1
+title: A conductivity that depends on the temperature
+description: >-
+  Checks Newton's iteration for steady conduction through a wall whose conductivity doubles
+  between its cold and its hot side. The L2 error of the temperature must fall as h^2.
+problem: |
+  Heat flows through a wall 1 m thick, held at 100 °C on the left and at 0 °C on the right. Its
+  conductivity grows with the temperature $\theta$ in °C:
+
+  $$\frac{\mathrm{d}}{\mathrm{d}x}\left(k\,\frac{\mathrm{d}\theta}{\mathrm{d}x}\right) = 0, \qquad k = k_0\,(1 + b\,\theta), \qquad k_0 = 10\ \mathrm{W/(m\,K)},\quad b = 0.01\ \mathrm{1/K}.$$
+
+  The integral of the conductivity, $F = \theta + b\,\theta^2/2$, is linear across the wall,
+  from 150 K to 0, so
+
+  $$\theta(x) = \frac{\sqrt{1 + 2b\,F(x)} - 1}{b}, \qquad F(x) = 150\,(1 - x)\ \text{K}.$$
+
+  With a constant conductivity the temperature would be a straight line, which linear elements
+  give exactly: the error measured here is there only because $k$ varies. It must fall as
+  $h^2$.
+source: >-
+  Kirchhoff's transformation: H. S. Carslaw and J. C. Jaeger, "Conduction of heat in solids",
+  2nd ed., Oxford University Press, 1959, chapter 1, on a conductivity that depends on the
+  temperature.
+case: conductivity_of_temperature.case.yaml
+exact:
+  temperature: "273.15 + 100*(sqrt(1 + 3*(1 - x)) - 1)"
+refinement:
+  pointer: /mesh/size
+  values: [0.05, 0.025, 0.0125, 0.00625]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

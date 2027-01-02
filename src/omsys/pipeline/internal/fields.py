@@ -28,7 +28,11 @@ from omsys.model.expressions import (
     NumberNode,
     VariableNode,
 )
+from omsys.model.generated import plain
+from omsys.model.generated.omsys_v0_1 import PropertyTable
+from omsys.model.pointers import escape
 
+from ..interfaces import SICase
 from .elements import BY_NODES, BY_VTK, READ, Kind
 
 if TYPE_CHECKING:
@@ -196,16 +200,39 @@ def _box(kind: Kind, xi: Any) -> tuple[Any, Any]:
 _UFUNCS = {"abs": "fabs", "asin": "arcsin", "acos": "arccos", "atan": "arctan"}
 
 
-def evaluate_array(node: ExpressionNode, points: np.ndarray, t: float = 0.0) -> np.ndarray:
+def property_at(
+    si: SICase, material: str, name: str, points: np.ndarray, temperature: Any = None
+) -> np.ndarray:
+    """Return a material property in SI at the points, whatever it depends on (ADR 0110).
+
+    ``temperature`` is that at the points, in kelvins; one that depends on it needs it.
+    """
+    numpy, _ = modules()
+    given = plain((si.case.materials or {})[material])[name]
+    given = plain(given)
+    shape = (points.shape[0],)
+    if isinstance(given, int | float):
+        return cast("np.ndarray", numpy.full(shape, float(given)))
+    if isinstance(given, PropertyTable):
+        rows = numpy.array([[float(plain(cell)) for cell in row.root] for row in given.table])
+        return cast("np.ndarray", numpy.interp(temperature, rows[:, 0], rows[:, 1]))
+    conversion = si.expressions[f"/materials/{escape(material)}/{escape(name)}"]
+    found = evaluate_array(conversion.tree, points, temperature=temperature)
+    return cast("np.ndarray", conversion.scale * found + conversion.offset)
+
+
+def evaluate_array(
+    node: ExpressionNode, points: np.ndarray, t: float = 0.0, temperature: Any = None
+) -> np.ndarray:
     """Evaluate an expression tree at many points at once (rows of x, y, z)."""
     numpy, _ = modules()
-    values = {"x": points[:, 0], "y": points[:, 1], "z": points[:, 2]}
+    values = {"x": points[:, 0], "y": points[:, 1], "z": points[:, 2], "t": t, "T": temperature}
 
     def walk(n: ExpressionNode) -> Any:
         if isinstance(n, NumberNode):
             return n.value
         if isinstance(n, VariableNode):
-            return t if n.name == "t" else values[n.name]
+            return values[n.name]
         if isinstance(n, ConstantNode):
             return math.pi
         if isinstance(n, NegateNode):

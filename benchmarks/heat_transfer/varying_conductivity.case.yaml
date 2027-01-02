@@ -1,0 +1,22 @@
+# T = 1 + sin(pi x) cos(pi y) on the unit square with k = 1 + x + y^2:
+# Q = -div(k grad T), with T prescribed on every boundary.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.0625}  # the benchmark sets it for each level
+materials:
+  graded:
+    conductivity: {expression: "1 + x + y^2", unit: W/(m*K)}
+physics:
+  conduction:
+    type: heat_transfer
+    region: domain
+    material: graded
+    source:
+      expression: "2*pi^2*(1 + x + y^2)*sin(pi*x)*cos(pi*y) - pi*cos(pi*x)*cos(pi*y) + 2*pi*y*sin(pi*x)*sin(pi*y)"
+      unit: W/m^3
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }
+      - { boundary: xmax, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }
+      - { boundary: ymin, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }
+      - { boundary: ymax, type: temperature, value: { expression: "1 + sin(pi*x)*cos(pi*y)" } }

@@ -29,6 +29,7 @@ STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 NO_FLOW = NO_SOLIDS = "backend.unsupported_physics"  # one solves solids, the other flow
 SIMPLICES_ONLY = "mfem.unsupported_element"  # MFEM sees the cells once the mesh is there
 NO_COUPLING = "backend.unsupported_coupling"
+NOT_OF_TEMPERATURE = "backend.unsupported_property"  # MFEM solves linear problems (ADR 0110)
 COUPLED = [name for name in NAMES if name.startswith("coupled/")]
 MIXED = {
     # coupled benchmarks no engine solves alone, with the backend of each physics block
@@ -48,6 +49,11 @@ REFUSED = {
     "mfem": {
         **{name: NO_FLOW for name in FLOWS},
         **{name: NO_COUPLING for name in COUPLED},
+        "heat_transfer/conductivity_of_temperature": NOT_OF_TEMPERATURE,
+        "heat_transfer/conductivity_table": NOT_OF_TEMPERATURE,
+        "heat_transfer/conductivity_two_ranks": NOT_OF_TEMPERATURE,
+        "heat_transfer/heat_capacity_bdf2": STEADY_ONLY,
+        "heat_transfer/heat_capacity_crank_nicolson": STEADY_ONLY,
         "heat_transfer/linear_two_ranks": ONE_PROCESS,
         "heat_transfer/manufactured_hexahedra": SIMPLICES_ONLY,
         "heat_transfer/manufactured_quadrilaterals": SIMPLICES_ONLY,

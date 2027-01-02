@@ -1,0 +1,40 @@
+benchmark: omsys-benchmark/v1
+title: A plate whose expansion varies, warmed evenly
+description: >-
+  Checks a coefficient of thermal expansion, a Young's modulus and a Poisson's ratio that all
+  vary with the position. The plate bends and stays free of stress. The L2 error of the
+  displacement must fall as h^2.
+problem: |
+  A plate of 0.2 m by 0.1 m in plane stress is warmed evenly by $\theta = 100$ K. Its expansion
+  grows along its length, $\alpha(x) = \alpha_0\,(1 + c\,x)$ with $\alpha_0 = 10^{-5}$ 1/K and
+  $c = 5$ 1/m. Its stiffness varies too, $E = 200 - 500\,x$ GPa and $\nu = 0.2 + y$, with $x$
+  and $y$ in metres.
+
+  A strain $\alpha\,\theta$ that is equal in both directions and linear in the position
+  fits together without any stress. Integrating it gives the displacement
+
+  $$u_x = \alpha_0\,\theta\left(x + \frac{c}{2}\,(x^2 - y^2)\right), \qquad u_y = \alpha_0\,\theta\,(y + c\,x\,y).$$
+
+  The side $x = 0$ is given this displacement and the other three sides are free. As the stress
+  is zero, $E$ and $\nu$ must have no effect, while a stiffness or an expansion taken at the
+  wrong place would show. Linear elements give the displacement with an L2 error that falls
+  as $h^2$.
+source: >-
+  B. A. Boley and J. H. Weiner, "Theory of thermal stresses", Wiley, 1960, chapter 3: in a free
+  body a thermal strain linear in rectangular coordinates causes no stress.
+case: graded_expansion.case.yaml
+exact:
+  displacement:
+    - "0.001*(x + 2.5*(x^2 - y^2))"
+    - "0.001*(y + 5*x*y)"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [10 mm, 5 mm, 2.5 mm]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

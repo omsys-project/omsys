@@ -18,7 +18,7 @@ from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.pointers import escape
 
 from ..interfaces import SICase
-from .fields import ReaderUnavailable, at_nodes, evaluate_array, modules
+from .fields import ReaderUnavailable, at_nodes, evaluate_array, modules, property_at
 from .query import FieldOf, QueryError, _times, fields_of, read
 
 Block = dict[str, Any]
@@ -27,6 +27,9 @@ Found = tuple[float, float | None]
 Warmer = Callable[[Any], Any] | None
 """How far an elastic body's temperature is above the reference, at points; None without
 thermal expansion."""
+
+
+HOOKE = ("youngs_modulus", "poisson_ratio")
 
 
 class NotEvaluated(Exception):
@@ -39,7 +42,28 @@ def _field(fields: dict[str, FieldOf], name: str) -> FieldOf:
     return fields[name]
 
 
-def _given(material: Block, name: str) -> float:
+Material = dict[str, Any]
+"""The block's material as the case gives it in SI; a property that varies with the position
+is the function of the points that gives it (ADR 0110)."""
+
+
+def _material(si: SICase, name: str, given: Block) -> Material:
+    """Return a material whose varying properties can be evaluated at points."""
+    return {
+        prop: (lambda points, prop=prop: property_at(si, name, prop, points))
+        if si.property_form(name, prop) == "position"
+        else value
+        for prop, value in given.items()
+    }
+
+
+def _at(material: Material, name: str, points: Any) -> Any:
+    """Return a property at the points: a number where it is constant."""
+    value = material.get(name)
+    return value(points) if callable(value) else _given(material, name)
+
+
+def _given(material: Material, name: str) -> float:
     value = material.get(name)
     if not isinstance(value, int | float):
         raise NotEvaluated(f"the material gives no `{name}`")
@@ -61,13 +85,14 @@ def strain(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -
     The expansion with the temperature is part of it (ADR 0108).
     """
     np, _ = modules()
-    e, nu = _given(material, "youngs_modulus"), _given(material, "poisson_ratio")
     data = read(_field(fields, "stress"), None)
+    at = data.points
+    e, nu = (np.broadcast_to(_at(material, p, at), len(at))[:, None, None] for p in HOOKE)
     stress = data.values.reshape(-1, 3, 3)
     trace = np.trace(stress, axis1=1, axis2=2)
     strains = ((1 + nu) * stress - nu * trace[:, None, None] * np.eye(3)) / e
     if warmer is not None:
-        expansion = _given(material, "thermal_expansion") * warmer(data.points)
+        expansion = _at(material, "thermal_expansion", at) * warmer(at)
         strains = strains + expansion[:, None, None] * np.eye(3)
     if not np.all(np.isfinite(strains)):
         return math.nan, None
@@ -122,7 +147,7 @@ def assumptions(
         entry = catalog_entries()[block["type"]][CATALOG_KEY]
         warmer = _warmer(si, name, block)
         for check in entry.get("assumption_checks", []):
-            material = case["materials"][block["material"]]
+            material = _material(si, block["material"], case["materials"][block["material"]])
             row = _evaluate(directory, record, material, check, warmer)
             made.append({"assumption": check["name"], "physics": name, **row})
             if row["status"] == "may_not_hold":

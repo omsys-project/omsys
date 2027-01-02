@@ -1,0 +1,32 @@
+benchmark: omsys-benchmark/v1
+title: Order of the Crank-Nicolson scheme with a specific heat that depends on the temperature
+description: >-
+  Checks that the scheme keeps its order in time when the heat capacity changes with the
+  solution.
+problem: |
+  Transient heat conduction on the unit square, insulated on every side, with the density
+  $\rho = 2 + x$ kg/m³ and a specific heat that follows the temperature in kelvins,
+  $c = 3 + (T - 300)$ J/(kg K):
+
+  $$\rho\,c(T)\,\frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q, \qquad Q = (2 + x)(3 + \sin t)\cos t\ \mathrm{W/m^3}.$$
+
+  From 300 K the solution is $T = 300 + \sin t$ K. It is uniform in space, so the error at
+  $t = 1$ s is that of the time integration alone. Crank-Nicolson is of order 2: halving the step twice,
+  from 0.1 s, must divide the error by $2^2$ each time, a rate within 0.1 of 2. That holds
+  only if the specific heat is taken at the right moment of the step.
+source: 'Time integration orders: E. Hairer and G. Wanner, "Solving ordinary differential
+  equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapters
+  IV.3 and V.1.'
+case: heat_capacity_crank_nicolson.case.yaml
+exact:
+  temperature: "300 + sin(t)"
+refinement:
+  pointer: /solver/time/step
+  values: [0.1 s, 0.05 s, 0.025 s]
+rules:
+  - rule: temporal_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: the Crank-Nicolson scheme is of order 2 in time

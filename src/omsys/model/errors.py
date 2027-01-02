@@ -231,7 +231,8 @@ register(
     ),
     _e(
         "expression.unknown_name",
-        "An expression uses a name that is not x, y, z, t or pi.",
+        "An expression uses a name that is not x, y, z, t or pi. In a material property, T takes "
+        "the place of t.",
         "Use one of the names in `alternatives`; quantities cannot be referenced by name.",
     ),
     _e(
@@ -243,6 +244,11 @@ register(
         "expression.too_complex",
         "An expression is too long or nested too deeply.",
         "Simplify the formula.",
+    ),
+    _e(
+        "expression.temperature_without_unit",
+        "A material property's formula uses the temperature T and does not say in which unit.",
+        "Add `temperature_unit`, such as degC or K: the unit T has in the formula.",
     ),
     _e(
         "expression.time_in_steady_run",
@@ -401,6 +407,17 @@ register(
         "material.missing_property",
         "A material lacks a property its physics needs.",
         "Add the property named in `expected` to the material.",
+    ),
+    _e(
+        "material.unsupported_variation",
+        "A material property depends on the position or the temperature, which the physics that "
+        "uses it does not take for this property.",
+        "Give a constant, or what the physics catalog lists for the property.",
+    ),
+    _e(
+        "material.invalid_table",
+        "The temperatures of a property's table do not increase from row to row.",
+        "Order the rows from the lowest temperature to the highest, each once.",
     ),
     _e(
         "material.out_of_range",

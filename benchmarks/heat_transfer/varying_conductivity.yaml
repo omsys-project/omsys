@@ -1,0 +1,34 @@
+benchmark: omsys-benchmark/v1
+title: A conductivity that varies with the position
+description: >-
+  Checks steady heat conduction in a material whose conductivity is given by a formula in the
+  position. The L2 error of the temperature must fall as h^2.
+problem: |
+  Steady heat conduction on the unit square $\Omega = (0, 1)^2$ with a conductivity that
+  grows from one corner to the opposite one:
+
+  $$-\nabla \cdot (k \nabla T) = Q \quad \text{in } \Omega, \qquad T = g \quad \text{on } \partial\Omega, \qquad k = 1 + x + y^2\ \mathrm{W/(m\,K)}.$$
+
+  The manufactured solution is $T = 1 + \sin(\pi x)\cos(\pi y)$ K, which gives $g$ on the four
+  sides. Its source has a part that only a varying conductivity causes:
+
+  $$Q = -k\,\Delta T - \nabla k \cdot \nabla T = 2\pi^2 k \sin(\pi x)\cos(\pi y) - \pi\cos(\pi x)\cos(\pi y) + 2\pi y\sin(\pi x)\sin(\pi y).$$
+
+  For linear Lagrange elements the L2 error is $O(h^2)$. On three meshes, each with half the
+  element size of the one before, the measured rates must lie within 0.1 of 2.
+source: >-
+  Method of manufactured solutions: P. J. Roache, "Code verification by the method of
+  manufactured solutions", J. Fluids Eng. 124(1), 4-10, 2002.
+case: varying_conductivity.case.yaml
+exact:
+  temperature: "1 + sin(pi*x)*cos(pi*y)"
+refinement:
+  pointer: /mesh/size
+  values: [0.0625, 0.03125, 0.015625]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

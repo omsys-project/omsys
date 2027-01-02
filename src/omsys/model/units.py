@@ -283,7 +283,29 @@ class _Converter:
             ConvertedValue(pointer, dimension, value, None, si_unit, conversion)
         )
         # The formula is kept as written; its conversion to SI is in `conversions`.
-        return {"expression": value["expression"]}
+        return {k: v for k, v in value.items() if k in ("expression", "temperature_unit")}
+
+    def material_property(self, value: Any, dimension: str, pointer: str) -> Any:
+        """Convert a property: a constant, a formula, or a table against temperature."""
+        if not isinstance(value, dict) or "value" in value:
+            return self.quantity(value, dimension, pointer)
+        if "table" in value:
+            columns = ("temperature", dimension)
+            return {
+                "table": [
+                    [
+                        self.quantity(cell, columns[j], f"{pointer}/table/{i}/{j}")
+                        for j, cell in enumerate(row)
+                    ]
+                    for i, row in enumerate(value["table"])
+                ]
+            }
+        if "temperature_unit" in value:
+            try:
+                unit_to_si(value["temperature_unit"], "temperature")
+            except UnitError as err:
+                self.error(f"{pointer}/temperature_unit", err)
+        return self.expression(value, dimension, pointer)
 
     def walk(self, value: Any, node: dict[str, Any], pointer: str, dimension: str | None) -> Any:
         dimension = node.get("x-omsys-dimension", dimension)
@@ -367,7 +389,7 @@ class _Converter:
                     )
                     converted[prop] = value
                 else:
-                    converted[prop] = self.quantity(value, dimensions[name][prop], path)
+                    converted[prop] = self.material_property(value, dimensions[name][prop], path)
             out[name] = converted
         return out
 

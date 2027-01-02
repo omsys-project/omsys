@@ -53,12 +53,12 @@ physics:
 
 ## Material properties
 
-| Property | Symbol | SI unit | Needed for | Allowed values |
-|---|---|---|---|---|
-| `youngs_modulus` | E | `Pa` | steady | > 0 |
-| `poisson_ratio` | ν | `1` | steady | -1 < value < 0.5 |
-| `thermal_expansion` | α | `1/K` | optional | any |
-| `yield_strength` | σ_y | `Pa` | optional | > 0 |
+| Property | Symbol | SI unit | Needed for | Allowed values | May vary with |
+|---|---|---|---|---|---|
+| `youngs_modulus` | E | `Pa` | steady | > 0 | position |
+| `poisson_ratio` | ν | `1` | steady | -1 < value < 0.5 | position |
+| `thermal_expansion` | α | `1/K` | optional | any | position |
+| `yield_strength` | σ_y | `Pa` | optional | > 0 | — |
 
 ## Parameters
 

@@ -119,7 +119,7 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
             continue
         if case.coupling is not None:
             issues += _coupling_issues(manifest.name, support.coupling, case.coupling)
-        character = character_of(physics.type, analysis)
+        character = character_of(physics.type, analysis, case.changing_properties(plain(name)))
         if analysis not in support.analyses:
             character = None  # one problem, reported once
             issues.append(
@@ -147,6 +147,7 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                             alternatives=tuple(supported),
                         )
                     )
+        issues += _property_issues(manifest, case, physics.type, plain(physics.material))
         for feature in catalog_entries()[physics.type][CATALOG_KEY].get("features", []):
             used = getattr(physics, feature["input"], None) is not None
             if used and feature["name"] not in support.features:
@@ -190,6 +191,31 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 f"backend {manifest.name!r} cannot use a GPU",
                 expected="false",
                 found="true",
+            )
+        )
+    return issues
+
+
+def _property_issues(manifest: Manifest, case: SICase, physics: str, material: str) -> list[Issue]:
+    """Refuse a material property that depends on what the backend does not take (ADR 0110)."""
+    taken = manifest.physics[physics].properties
+    issues = []
+    for prop in catalog_entries()[physics][CATALOG_KEY]["material_properties"]:
+        form = case.property_form(material, prop["name"])
+        pointer = f"/materials/{escape(material)}/{escape(prop['name'])}"
+        if form not in taken:
+            why = f"backend {manifest.name!r} takes no {prop['name']} that depends on the {form}"
+        elif form == "temperature" and case.coupling is not None:
+            why = "a coupled run takes no property that depends on the temperature"
+        else:
+            continue
+        issues.append(
+            Issue(
+                "backend.unsupported_property",
+                pointer,
+                why,
+                found=form,
+                alternatives=tuple(taken),
             )
         )
     return issues

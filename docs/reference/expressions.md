@@ -7,6 +7,8 @@ source: { expression: "2*pi^2*sin(pi*x)*cos(pi*y)", unit: W/m^3 }
 initial_temperature: { expression: "20 + 5*x", unit: degC }
 ```
 
+A material property can be a formula too, in the position and the temperature ([materials](materials.md#properties-that-vary)).
+
 `x`, `y` and `z` are in metres and `t` in seconds. `unit` is the unit of the result; without it, the result is in SI units. omsys parses each formula with its own parser and never runs it as code.
 
 ## Grammar
@@ -15,6 +17,7 @@ initial_temperature: { expression: "20 + 5*x", unit: degC }
 |---|---|
 | Numbers | `2`, `0.5`, `.5`, `1e3`, `2.5E-1` |
 | Coordinates and time | `x`, `y`, `z`, `t` |
+| Temperature, in material properties only | `T` |
 | Constant | `pi` |
 | Operators | `+`, `-`, `*`, `/`, `^` (power) |
 | Functions of one argument | `sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs` |
@@ -24,7 +27,8 @@ initial_temperature: { expression: "20 + 5*x", unit: degC }
 - Multiplication is always written: `2*x`, not `2x`.
 - `log` is the natural logarithm.
 - An expression may be at most 2000 characters long and nested at most 64 levels deep, and at most 160 operations may build on one another: write a longer sum in groups, `(a + b) + (c + d)`.
-- `t` may appear only in transient runs, that is, cases with `solver.time`.
+- `t` may appear only in transient runs, that is, cases with `solver.time`, and never in a material property.
+- `T` needs `temperature_unit` beside the formula: the unit it has there. Backends receive the formula with `T` in kelvins.
 
 Problems are reported with `expression.*` [error codes](errors.md), with the column of the problem.
 
@@ -35,7 +39,7 @@ Backends receive each expression as a tree, in `SICase.expressions`, keyed by th
 | `kind` | Other keys |
 |---|---|
 | `number` | `value`: a number |
-| `variable` | `name`: `x`, `y`, `z` or `t` |
+| `variable` | `name`: `x`, `y`, `z` or `t`, and `T` in a material property |
 | `constant` | `name`: `pi` |
 | `negate` | `operand`: a node |
 | `binary` | `op`: `+`, `-`, `*`, `/` or `^`; `left` and `right`: nodes |

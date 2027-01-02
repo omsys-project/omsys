@@ -30,9 +30,12 @@ from pydantic import (
     field_serializer,
 )
 
+from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import ErrorCode, Issue, register
-from omsys.model.expressions import ExpressionNode
-from omsys.model.generated.omsys_v0_1 import CaseFile
+from omsys.model.expressions import ExpressionNode, variables_of
+from omsys.model.generated import plain
+from omsys.model.generated.omsys_v0_1 import CaseFile, PropertyTable
+from omsys.model.pointers import escape
 
 if TYPE_CHECKING:
     from omsys.model.validation import ValidationResult
@@ -183,6 +186,10 @@ class CouplingPart(Message):
     ``listens``."""
 
 
+PropertyForm = Literal["constant", "position", "temperature"]
+"""What a material property depends on: nothing, the position, or the temperature (ADR 0110)."""
+
+
 class GivenField(Message):
     """A field another physics block of the case computed on the same mesh (ADR 0109)."""
 
@@ -219,6 +226,29 @@ class SICase(Message):
     given: dict[str, GivenField] = Field(default_factory=dict)
     """The fields this block takes from blocks solved before it, by the JSON pointer of the
     input that says ``from``. ``case`` then holds this block only."""
+
+    def property_form(self, material: str, name: str) -> PropertyForm:
+        """Return what a material's property depends on (ADR 0110)."""
+        given = plain((self.case.materials or {})[material])
+        found = plain(given.get(name)) if isinstance(given, dict) else None
+        if isinstance(found, PropertyTable):
+            return "temperature"
+        conversion = self.expressions.get(f"/materials/{escape(material)}/{escape(name)}")
+        if conversion is None:
+            return "constant"
+        return "temperature" if "T" in variables_of(conversion.tree) else "position"
+
+    def changing_properties(self, block: str) -> list[str]:
+        """Return the properties that depend on the temperature a physics block solves for."""
+        physics = {plain(name): b.root for name, b in self.case.physics.items()}[block]
+        material = plain(physics.material)
+        names = catalog_entries()[physics.type][CATALOG_KEY]["material_properties"]
+        return [
+            prop["name"]
+            for prop in names
+            if "temperature" in prop.get("varies_with", [])
+            and self.property_form(material, prop["name"]) == "temperature"
+        ]
 
     @property
     def analysis(self) -> Analysis:
@@ -298,6 +328,9 @@ class PhysicsSupport(Message):
     coupling: CouplingSupport | None = None
     """What it can exchange with another solver through preCICE; None when it cannot be
     coupled (ADR 0091)."""
+    properties: list[PropertyForm] = Field(default=["constant"])
+    """What its material properties may depend on; a case with another form is refused
+    (ADR 0110)."""
     features: list[str] = Field(default_factory=list)
     """The optional parts of the physics it solves, by their names under ``features`` in the
     catalog entry, such as ``thermal_expansion``. A case that uses another is refused
@@ -714,6 +747,19 @@ register(
         "The backend does not solve an optional part of this physics that the case uses, such "
         "as thermal expansion.",
         "Choose another backend, or leave that part out of the case.",
+    ),
+    ErrorCode(
+        "backend.unsupported_property",
+        "error",
+        "The backend does not take a material property that depends on the position or on the "
+        "temperature, as the case gives it.",
+        "Choose another backend, or give a constant.",
+    ),
+    ErrorCode(
+        "backend.outside_table",
+        "error",
+        "The temperature of the solution leaves the range a material property's table covers.",
+        "Add rows that cover it, or check the case: nothing is taken beyond the table's ends.",
     ),
     ErrorCode(
         "backend.unsupported_analysis",

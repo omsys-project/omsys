@@ -17,8 +17,13 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Two slabs in contact, strongly coupled, on one and on two MPI ranks each](coupled/strong_slabs.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
 | [Two blocks in contact in 3D, strongly coupled, with implicit Euler and BDF2](coupled/two_blocks.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
 | [Order in time of a two-way coupling](coupled/two_way_slabs.md) | a temperature L2 rate in time 1 ± 0.15; b temperature L2 rate in time 1 ± 0.15 |
+| [A conductivity that depends on the temperature](heat_transfer/conductivity_of_temperature.md) | temperature L2 rate 2 ± 0.1 |
+| [A conductivity from a table in the temperature](heat_transfer/conductivity_table.md) | temperature L2 rate 2 ± 0.1 |
+| [A conductivity from a table on one and on two MPI ranks](heat_transfer/conductivity_two_ranks.md) | temperature L2 error ≤ 0.013 K·m^(d/2) |
 | [Steady heat conduction with a fixed temperature and insulated sides](heat_transfer/fixed_temperature.md) | temperature nodal error ≤ 1e-09 K |
 | [Steady heat conduction with a fixed temperature, solved iteratively](heat_transfer/fixed_temperature_iterative.md) | temperature nodal error ≤ 1e-06 K |
+| [Order of the BDF2 scheme with a specific heat that depends on the temperature](heat_transfer/heat_capacity_bdf2.md) | temperature L2 rate in time 2 ± 0.1 |
+| [Order of the Crank-Nicolson scheme with a specific heat that depends on the temperature](heat_transfer/heat_capacity_crank_nicolson.md) | temperature L2 rate in time 2 ± 0.1 |
 | [Steady heat conduction with convection, linear exact solution](heat_transfer/linear_convection.md) | temperature nodal error ≤ 1e-08 K |
 | [Steady heat conduction with convection on the unit cube, linear exact solution](heat_transfer/linear_convection_cube.md) | temperature nodal error ≤ 1e-08 K; temperature L2 error ≤ 1e-08 K·m^(d/2) |
 | [Steady heat conduction with a heat flux, linear exact solution](heat_transfer/linear_heat_flux.md) | temperature nodal error ≤ 1e-08 K |
@@ -37,6 +42,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Order of the BDF2 scheme in time](heat_transfer/time_order_bdf2.md) | temperature L2 rate in time 2 ± 0.1; temperature nodal error ≤ 0.005 K at t = 1 s |
 | [Order of the Crank-Nicolson scheme in time](heat_transfer/time_order_crank_nicolson.md) | temperature L2 rate in time 2 ± 0.1; temperature nodal error ≤ 0.001 K at t = 1 s |
 | [Order of the implicit Euler scheme in time](heat_transfer/time_order_implicit_euler.md) | temperature L2 rate in time 1 ± 0.1; temperature nodal error ≤ 0.05 K at t = 1 s |
+| [A conductivity that varies with the position](heat_transfer/varying_conductivity.md) | temperature L2 rate 2 ± 0.1 |
 | [A thin thermal layer at a wall, on a mesh that is finer there](heat_transfer/wall_layer.md) | temperature L2 error ≤ 0.21 K·m^(d/2) |
 | [Lid-driven cavity at Re = 100: the centreline velocities of Ghia, Ghia and Shin](incompressible_flow/ghia_cavity.md) | u_vertical_centreline ≤ 0.01 m/s; v_horizontal_centreline ≤ 0.01 m/s |
 | [Kovasznay flow, an exact solution of the Navier-Stokes equations](incompressible_flow/kovasznay.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
@@ -47,6 +53,8 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
 | [A cylinder heated from inside, its temperature solved first](linear_elasticity/cylinder_heat.md) | heat temperature L2 rate 2 ± 0.1; stress displacement L2 rate 2 ± 0.1 |
 | [A mesh study of a cylinder under internal pressure](linear_elasticity/cylinder_mesh_study.md) | mesh study of probe displacement.x at 0.1, 0, order 2 ± 0.4; displacement L2 rate 2 ± 0.1 |
+| [A cylinder under pressure with a stiffness that grows through its wall](linear_elasticity/graded_cylinder.md) | displacement L2 rate 2 ± 0.1 |
+| [A plate whose expansion varies, warmed evenly](linear_elasticity/graded_expansion.md) | displacement L2 rate 2 ± 0.1 |
 | [A heated box that expands freely](linear_elasticity/heated_box_free.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
 | [A heated plate held on two sides](linear_elasticity/heated_plate_held.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
 | [A cylinder with a temperature difference across its wall](linear_elasticity/hot_cylinder.md) | displacement L2 rate 2 ± 0.1 |

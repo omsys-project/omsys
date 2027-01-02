@@ -116,3 +116,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0107](0107-credibility-summary.md) | Say what is known of a result, and what was not checked | Accepted |
 | [0108](0108-thermal-expansion.md) | Thermal expansion in `linear_elasticity`, and optional parts of a physics | Accepted |
 | [0109](0109-blocks-solved-in-turn.md) | A physics block takes a field from another, and is solved after it | Accepted |
+| [0110](0110-varying-material-properties.md) | Material properties that vary with the position or the temperature | Accepted |

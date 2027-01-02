@@ -397,13 +397,21 @@ class _Words:
     def written(self, pointer: str, value: Any) -> str:
         """Return a quantity as the case writes it, with its unit."""
         found = self.values.get(pointer)
+        if found is None and isinstance(value, dict) and "table" in value:
+            ends = [
+                [self.written(f"{pointer}/table/{i}/{j}", None) for j in (0, 1)]
+                for i in (0, len(value["table"]) - 1)
+            ]
+            between = " to ".join(f"{property} at {at}" for at, property in ends)
+            return f"from a table in the temperature, {between}"
         if found is None:
             return str(value)
         original, unit = found["as_written"], found["si_unit"]
         if isinstance(original, dict):
             unit = original.get("unit", unit)
             if "expression" in original:
-                return f"`{original['expression']}` {unit}"
+                of = original.get("temperature_unit")
+                return f"`{original['expression']}` {unit}" + (f" with T in {of}" if of else "")
             return f"{original['value']} {unit}"
         if isinstance(original, int | float):
             return f"{original} {unit}" if unit not in ("", "1") else f"{original}"

@@ -15,7 +15,9 @@ from omsys.model.generated.omsys_v0_1 import (
     HeatTransfer,
     LinearElasticity,
     Material,
+    PropertyTable,
 )
+from omsys.model.pointers import escape, tokens
 from omsys.pipeline.interfaces import Mesh, SICase
 
 from .problem import (
@@ -24,7 +26,10 @@ from .problem import (
     ElasticCondition,
     Elasticity,
     LinearSolverSettings,
+    NewtonSettings,
     PhysicsProblem,
+    Property,
+    Table,
     TimeSettings,
     Value,
     sliding,
@@ -44,7 +49,8 @@ def physics_issues(case: SICase) -> list[Issue]:
     """
     issues: list[Issue] = []
     solver = case.case.solver
-    if solver is not None and solver.nonlinear is not None:
+    changing = [p for name in case.case.physics for p in case.changing_properties(plain(name))]
+    if solver is not None and solver.nonlinear is not None and not changing:
         issues.append(
             Issue(
                 "backend.setting_not_used",
@@ -158,6 +164,7 @@ def problem_fields(
         "dimension": mesh.dimension,
         "physics": base,
         "domain_region": region,
+        "material": f"/materials/{escape(material_name)}",
         "domain_tag": mesh.regions[region].tag,
         "linear": linear_settings(case, default_preconditioner),
     }
@@ -191,11 +198,11 @@ def _heat(
             )
         )
     return {
-        "conductivity": float(plain(material["conductivity"])),
-        "density": float(plain(material["density"])) if "density" in material else None,
-        "specific_heat": (
-            float(plain(material["specific_heat"])) if "specific_heat" in material else None
-        ),
+        **{
+            name: property_value(case, plain(physics.material), material, name)
+            for name in ("conductivity", "density", "specific_heat")
+        },
+        "nonlinear": newton_settings(case, base),
         "source": value(case, f"{base}/source", physics.source),
         "initial_temperature": value(
             case, f"{base}/initial_temperature", physics.initial_temperature
@@ -203,6 +210,34 @@ def _heat(
         "conditions": conditions,
         "time": time_settings(case),
     }
+
+
+def property_value(case: SICase, name: str, material: dict[str, Any], prop: str) -> Property | None:
+    """Return a material property in SI, in the form the case gives it (ADR 0110)."""
+    given = plain(material.get(prop))
+    if given is None:
+        return None
+    if isinstance(given, PropertyTable):
+        rows = [[float(plain(cell)) for cell in row.root] for row in given.table]
+        return Table(temperatures=[r[0] for r in rows], values=[r[1] for r in rows])
+    return value(case, f"/materials/{escape(name)}/{escape(prop)}", given)
+
+
+def _given(
+    case: SICase, physics: LinearElasticity, material: dict[str, Any], prop: str
+) -> Property:
+    found = property_value(case, plain(physics.material), material, prop)
+    assert found is not None, "validation requires it"
+    return found
+
+
+def newton_settings(case: SICase, base: str) -> NewtonSettings | None:
+    """Return when Newton's iteration stops; None for a linear problem."""
+    if not case.changing_properties(tokens(base)[-1]):
+        return None
+    given = case.case.solver.nonlinear if case.case.solver else None
+    asked = given.model_dump(exclude_none=True) if given is not None else {}
+    return NewtonSettings.model_validate(asked)
 
 
 def time_settings(case: SICase) -> TimeSettings | None:
@@ -251,8 +286,8 @@ def _elasticity(
             pressure = value(case, f"{pointer}/value", condition.value)
             conditions.append(ElasticCondition(type="pressure", pressure=pressure, **common))
     return Elasticity(
-        youngs_modulus=float(plain(material["youngs_modulus"])),
-        poisson_ratio=float(plain(material["poisson_ratio"])),
+        youngs_modulus=_given(case, physics, material, "youngs_modulus"),
+        poisson_ratio=_given(case, physics, material, "poisson_ratio"),
         plane=plain(physics.plane),
         body_force=vector_components(case, f"{base}/body_force", physics.body_force),
         **_thermal(case, base, physics, material),
@@ -272,7 +307,7 @@ def _thermal(
         "temperature": None if given else value(case, pointer, physics.temperature),
         "temperature_file": given.file if given else None,
         "reference_temperature": float(plain(physics.reference_temperature)),
-        "thermal_expansion": float(plain(material["thermal_expansion"])),
+        "thermal_expansion": _given(case, physics, material, "thermal_expansion"),
     }
 
 
@@ -326,6 +361,11 @@ def physics_settings(problem: PhysicsProblem) -> dict[str, Any]:
             "chosen_by": linear.chosen_by,
         },
     }
+    if problem.nonlinear is not None:
+        settings["nonlinear_solver"] = {
+            "method": "newton",
+            **problem.nonlinear.model_dump(mode="json"),
+        }
     if problem.elasticity is not None:
         settings["element"] = "vector Lagrange"
         settings["plane"] = problem.elasticity.plane

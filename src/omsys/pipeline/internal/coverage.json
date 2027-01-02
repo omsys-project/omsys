@@ -29,6 +29,9 @@
   "heat_transfer": {
     "steady": {
       "fenicsx": [
+        "heat_transfer/conductivity_of_temperature",
+        "heat_transfer/conductivity_table",
+        "heat_transfer/conductivity_two_ranks",
         "heat_transfer/fixed_temperature",
         "heat_transfer/fixed_temperature_iterative",
         "heat_transfer/linear_convection",
@@ -45,6 +48,7 @@
         "heat_transfer/selected_regions",
         "heat_transfer/step_bar",
         "heat_transfer/submicron_square",
+        "heat_transfer/varying_conductivity",
         "heat_transfer/wall_layer"
       ],
       "mfem": [
@@ -60,11 +64,14 @@
         "heat_transfer/selected_regions",
         "heat_transfer/step_bar",
         "heat_transfer/submicron_square",
+        "heat_transfer/varying_conductivity",
         "heat_transfer/wall_layer"
       ]
     },
     "transient": {
       "fenicsx": [
+        "heat_transfer/heat_capacity_bdf2",
+        "heat_transfer/heat_capacity_crank_nicolson",
         "heat_transfer/moving_boundary",
         "heat_transfer/time_order_bdf2",
         "heat_transfer/time_order_crank_nicolson",
@@ -89,6 +96,8 @@
         "linear_elasticity/constant_expressions",
         "linear_elasticity/cube_tension",
         "linear_elasticity/cylinder_mesh_study",
+        "linear_elasticity/graded_cylinder",
+        "linear_elasticity/graded_expansion",
         "linear_elasticity/heated_box_free",
         "linear_elasticity/heated_plate_held",
         "linear_elasticity/hot_cylinder",
@@ -104,6 +113,8 @@
         "linear_elasticity/constant_expressions",
         "linear_elasticity/cube_tension",
         "linear_elasticity/cylinder_mesh_study",
+        "linear_elasticity/graded_cylinder",
+        "linear_elasticity/graded_expansion",
         "linear_elasticity/heated_box_free",
         "linear_elasticity/heated_plate_held",
         "linear_elasticity/hot_cylinder",

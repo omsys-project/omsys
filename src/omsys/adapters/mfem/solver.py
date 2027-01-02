@@ -41,10 +41,14 @@ from omsys.adapters.native.problem import (
     ELASTICITY_FIELDS,
     HEAT_FIELDS,
     Axis,
+    ElasticConstants,
+    Property,
+    Table,
     Value,
     boundary_not_in_mesh,
     elastic_constants,
     not_finite,
+    property_issue,
 )
 from omsys.adapters.native.translate import unheld_axes
 from omsys.adapters.native.vtkhdf import write_field
@@ -151,6 +155,7 @@ class StressCoefficient(mfem.PyCoefficientBase):  # type: ignore[misc]
             warmer = self.solver.warmer
             sigma = self.solver.stress(
                 self.gradient.GetDataArray().copy(),
+                self.solver.constants_at(T, ip),
                 0.0 if warmer is None else warmer.Eval(T, ip),
             )
             self.solver.stresses[key] = sigma
@@ -388,10 +393,11 @@ class Solver:
     def solve_heat(self) -> None:
         """Solve steady heat conduction: -div(k grad T) = Q, with the case's conditions."""
         p = self.problem
-        assert p.conductivity is not None
+        conductivity = self.property("heat_transfer", "conductivity", p.conductivity)
+        k = self.scalar_coefficient(conductivity, f"{p.material}/conductivity")
         start = time.perf_counter()
         a = mfem.BilinearForm(self.scalar)
-        a.AddDomainIntegrator(mfem.DiffusionIntegrator(self.constant(p.conductivity)), self.domain)
+        a.AddDomainIntegrator(mfem.DiffusionIntegrator(k), self.domain)
         b = mfem.LinearForm(self.scalar)
         if p.source is not None:
             source = self.scalar_coefficient(p.source, f"{p.physics}/source")
@@ -452,8 +458,38 @@ class Solver:
         if issue is not None:
             raise CaseIssue(issue)
         start = time.perf_counter()
-        self.constants = elastic_constants(elasticity)
-        self.mu, self.in_plane = self.constants.mu, self.constants.in_plane
+        names = ["youngs_modulus", "poisson_ratio", "thermal_expansion"]
+        given = [
+            self.property("linear_elasticity", name, getattr(elasticity, name)) for name in names
+        ]
+        parts = [
+            point_function(value, f"{self.problem.material}/{name}")
+            for name, value in zip(names, given, strict=True)
+        ]
+        plane = elasticity.plane
+
+        def constants(x: float, y: float, z: float) -> ElasticConstants:
+            E, nu, expansion = (part(x, y, z) for part in parts)
+            return elastic_constants(E, nu, expansion, plane)
+
+        constant = all(isinstance(value, float) for value in given)
+        self.constants = constants(0.0, 0.0, 0.0) if constant else None
+
+        def coefficient(name: str) -> Any:
+            if self.constants is not None:
+                return self.constant(getattr(self.constants, name))
+            return self.keep_alive(
+                PointCoefficient(lambda x, y, z: float(getattr(constants(x, y, z), name)))
+            )
+
+        self.varying = (
+            None
+            if self.constants is not None
+            else {
+                name: coefficient(name)
+                for name in ("mu", "lam", "in_plane", "thermal", "thermal_zz")
+            }
+        )
         self.warmer: Any = None
         pointer = f"{self.problem.physics}/temperature"
         if elasticity.temperature_file is not None:
@@ -475,7 +511,7 @@ class Solver:
         )
         a = mfem.BilinearForm(space)
         a.AddDomainIntegrator(
-            mfem.ElasticityIntegrator(self.constant(self.in_plane), self.constant(self.mu)),
+            mfem.ElasticityIntegrator(coefficient("in_plane"), coefficient("mu")),
             self.domain,
         )
         b = mfem.LinearForm(space)
@@ -491,7 +527,7 @@ class Solver:
         if self.warmer is not None:  # the integral of thermal * (T - T_ref) * div v
             # the integrator takes a matrix, row by row: that of a pressure is diagonal
             push = self.keep_alive(mfem.VectorArrayCoefficient(self.dimension**2))
-            factor = self.constant(self.constants.thermal)
+            factor = coefficient("thermal")
             pushing = self.keep_alive(mfem.ProductCoefficient(factor, self.warmer))
             for i in range(self.dimension**2):
                 diagonal = i % (self.dimension + 1) == 0
@@ -540,7 +576,16 @@ class Solver:
         self.write("stress", stress)
         self.write("von_mises_stress", von_mises)
 
-    def stress(self, gradient: np.ndarray, warmer: float = 0.0) -> np.ndarray:
+    def constants_at(self, T: Any, ip: Any) -> ElasticConstants:
+        """Return Hooke's constants at an integration point of the element ``T``."""
+        if self.constants is not None:
+            return self.constants
+        assert self.varying is not None
+        return ElasticConstants(**{name: c.Eval(T, ip) for name, c in self.varying.items()})
+
+    def stress(
+        self, gradient: np.ndarray, constants: ElasticConstants, warmer: float = 0.0
+    ) -> np.ndarray:
         """Return the 3-by-3 stress of a displacement gradient; sigma_zz as in ADR 0066.
 
         ``warmer`` is how far the temperature is above the reference (ADR 0108).
@@ -548,10 +593,10 @@ class Solver:
         strain = (gradient + gradient.T) / 2
         sigma = np.zeros((3, 3))
         d = self.dimension
-        direct = self.in_plane * np.trace(strain) - self.constants.thermal * warmer
-        sigma[:d, :d] = direct * np.eye(d) + 2 * self.mu * strain
+        direct = constants.in_plane * np.trace(strain) - constants.thermal * warmer
+        sigma[:d, :d] = direct * np.eye(d) + 2 * constants.mu * strain
         if d == 2 and self.plane_strain:
-            sigma[2, 2] = self.constants.lam * np.trace(strain) - self.constants.thermal_zz * warmer
+            sigma[2, 2] = constants.lam * np.trace(strain) - constants.thermal_zz * warmer
         return sigma
 
     def project(self, coefficients: list[Any]) -> tuple[np.ndarray, np.ndarray]:
@@ -588,6 +633,18 @@ class Solver:
     def constant(self, value: float) -> Any:
         """Return a constant coefficient."""
         return self.keep_alive(mfem.ConstantCoefficient(value))
+
+    def property(self, physics: str, name: str, given: Property | None) -> Value:
+        """Return a material property; stop where its values on the mesh are not allowed."""
+        assert given is not None and not isinstance(given, Table), "the manifest refuses it"
+        if isinstance(given, float):
+            return given
+        pointer = f"{self.problem.material}/{name}"
+        found = self.at_nodes(given, np.arange(self.scalar.GetNDofs()), pointer)
+        issue = property_issue(physics, name, float(found.min()), float(found.max()), pointer)
+        if issue is not None:
+            raise CaseIssue(issue)
+        return given
 
     def scalar_coefficient(self, value: Value, pointer: str) -> Any:
         """Return a value in SI as a coefficient."""

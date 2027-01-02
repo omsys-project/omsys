@@ -1337,7 +1337,8 @@ class _Record:
         result = {}
         for name, block in self.si.case.physics.items():
             physics = block.root.type
-            character = character_of(physics, analysis)
+            changing = self.si.changing_properties(plain(name))
+            character = character_of(physics, analysis, changing)
             assert character is not None, "validation refuses an analysis a physics lacks"
             result[name] = {"physics": physics, **character}
         return result
