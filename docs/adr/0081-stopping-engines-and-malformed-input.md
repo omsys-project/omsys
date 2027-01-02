@@ -4,6 +4,7 @@
 - Date: 2026-12-29
 - Amends: [0052](0052-isolated-runner.md) (how a step is stopped), [0056](0056-expression-parser-and-tree.md) (a limit on the tree's height), [0074](0074-no-condition-is-dropped.md) (domains without physics)
 - Refines: [0046](0046-schema-v0-1-part-1.md), [0050](0050-validation-errors.md), [0053](0053-limits-configuration.md), [0057](0057-fenicsx-backend.md)
+- Amended by: [0097](0097-engines-end-with-omsys.md) (what stops a step)
 
 ## Context
 

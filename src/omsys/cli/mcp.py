@@ -8,6 +8,7 @@ package, which is imported only here.
 
 from __future__ import annotations
 
+import signal
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -18,10 +19,12 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from omsys import __version__
+from omsys.model.errors import Issue
 from omsys.pipeline.internal.query import KINDS
 
 from . import commands
 from .commands import JOB_COMMANDS, SCHEMAS, Outcome
+from .stopping import Commands
 
 INSTRUCTIONS = """\
 omsys checks and runs engineering simulations described in case files (YAML, schema
@@ -99,6 +102,8 @@ BENCHMARK = Annotated[
 
 JOB = Annotated[str, _shown("A job, as `start` named it.")]
 
+_RUNNING = Commands()
+
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 
 
@@ -111,15 +116,22 @@ def _document(command: str, call: Callable[[], Outcome]) -> dict[str, Any]:
     from . import output_document
 
     try:
-        outcome = call()
+        with _RUNNING.one():
+            outcome = call()
+    except KeyboardInterrupt:  # the server is ending
+        outcome = Outcome(None, [Issue("run.interrupted", "", f"the {command} was interrupted")])
     except Exception as err:
         outcome = Outcome(None, [commands.unexpected(command, err)])
     return output_document(command, outcome.result, outcome.issues)
 
 
 async def _in_thread(command: str, call: Callable[[], Outcome]) -> dict[str, Any]:
-    """Run a command that may take long in a worker thread."""
-    return await anyio.to_thread.run_sync(lambda: _document(command, call))
+    """Run a command that may take long in a worker thread.
+
+    When the session ends the server does not wait for the thread here: ``serve`` stops
+    the command and waits for its record.
+    """
+    return await anyio.to_thread.run_sync(lambda: _document(command, call), abandon_on_cancel=True)
 
 
 def build_server() -> MCPServer:
@@ -507,5 +519,13 @@ def build_server() -> MCPServer:
 
 
 def serve() -> None:
-    """Serve MCP over standard input and output until the client closes it."""
-    build_server().run("stdio")
+    """Serve MCP over standard input and output until the client closes it.
+
+    Commands still running then are stopped, with their engines, and so they are when the
+    server is told to end. A job started with ``start`` goes on.
+    """
+    signal.signal(signal.SIGTERM, _RUNNING.end)
+    try:
+        build_server().run("stdio")
+    finally:
+        _RUNNING.stop()

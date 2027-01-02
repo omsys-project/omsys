@@ -1,6 +1,6 @@
 schema: omsys/v0.1
 problem: {kind: field}
-geometry: {shape: rectangle, min: [-0.5, -0.5], max: [0.5, 0.5]}
+geometry: {file: leaning_triangles.geo}
 mesh: {generator: gmsh, size: 0.1}
 materials:
   fluid:
