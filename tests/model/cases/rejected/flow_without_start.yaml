@@ -1,4 +1,4 @@
-# issue: model.unsupported_analysis "/solver/time"
+# issue: model.missing_parameter "/physics/cavity"
 schema: omsys/v0.1
 problem:
   kind: field

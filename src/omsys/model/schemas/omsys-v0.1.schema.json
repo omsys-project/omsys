@@ -1001,7 +1001,7 @@
     },
     "incompressible_flow": {
       "title": "IncompressibleFlow",
-      "description": "Steady laminar flow of an incompressible Newtonian fluid (catalog entry `incompressible_flow`).",
+      "description": "Laminar flow of an incompressible Newtonian fluid, steady or in time (catalog entry `incompressible_flow`).",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "region", "material", "boundary_conditions"],
@@ -1015,8 +1015,13 @@
           "description": "Name of a material in `materials`.",
           "$ref": "#/$defs/name"
         },
+        "initial_velocity": {
+          "description": "Velocity at the start of a run in time, by component; components left out are 0.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "velocity"
+        },
         "boundary_conditions": {
-          "description": "Conditions on boundary regions. Every boundary needs one; there is no default.",
+          "description": "Conditions on boundary regions. Every boundary needs one: `velocity`, `slip` or `pressure`; there is no default.",
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/incompressible_flow_bc" }
@@ -1028,40 +1033,47 @@
           "region": "domain",
           "material": "fluid",
           "boundary_conditions": [
-            { "boundary": "xmin", "type": "velocity", "value": { "x": "0 m/s" } },
-            { "boundary": "xmax", "type": "velocity", "value": { "x": "0 m/s" } },
+            { "boundary": "xmin", "type": "velocity", "value": { "x": "0.1 m/s" } },
+            { "boundary": "xmax", "type": "pressure", "value": "0 Pa" },
             { "boundary": "ymin", "type": "velocity", "value": { "x": "0 m/s" } },
-            { "boundary": "ymax", "type": "velocity", "value": { "x": "1 m/s" } }
+            { "boundary": "ymax", "type": "slip" }
           ]
         }
       ],
       "x-omsys-catalog": {
         "name": "incompressible_flow",
-        "summary": "Steady laminar flow of an incompressible Newtonian fluid.",
-        "equation": "ρ (u·∇)u = −∇p + μ ∇²u,  ∇·u = 0",
+        "summary": "Laminar flow of an incompressible Newtonian fluid, steady or in time.",
+        "equation": "ρ (∂u/∂t + (u·∇)u) = −∇p + μ ∇²u,  ∇·u = 0  (steady: ∂u/∂t = 0)",
         "assumptions": [
           "Incompressible: the density is constant, so the velocity is free of divergence and the flow through the whole boundary adds up to zero.",
           "Newtonian fluid with a constant viscosity.",
           "Laminar: no turbulence model.",
-          "Steady: omsys/v0.1 has no transient flow.",
-          "The velocity is given on the whole boundary, which leaves the pressure free by a constant; its mean over the domain is taken as 0.",
+          "Where no boundary has a `pressure` condition, the pressure is free by a constant; its mean over the domain is taken as 0.",
           "On a two-dimensional mesh, nothing varies or flows across the plane.",
           "No body force, and material properties constant (omsys/v0.1)."
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "initial_velocity",
+            "symbol": "u₀",
+            "dimension": "velocity",
+            "required_for": ["transient"],
+            "description": "Velocity at the start, by component."
+          }
+        ],
         "material_properties": [
           {
             "name": "density",
             "symbol": "ρ",
             "dimension": "density",
-            "required_for": ["steady"],
+            "required_for": ["steady", "transient"],
             "range": { "exclusive_minimum": 0 }
           },
           {
             "name": "dynamic_viscosity",
             "symbol": "μ",
             "dimension": "dynamic_viscosity",
-            "required_for": ["steady"],
+            "required_for": ["steady", "transient"],
             "range": { "exclusive_minimum": 0 }
           }
         ],
@@ -1069,7 +1081,17 @@
           {
             "type": "velocity",
             "condition": "u = value",
-            "description": "Prescribed velocity, by component; components left out are 0 (Dirichlet). A wall at rest is `x: 0 m/s`. Every boundary needs a condition."
+            "description": "Prescribed velocity, by component; components left out are 0 (Dirichlet). A wall at rest is `x: 0 m/s`."
+          },
+          {
+            "type": "slip",
+            "condition": "u·n = 0, no shear stress",
+            "description": "Nothing flows through, and nothing holds the fluid back along it: a symmetry line, or a wall without friction."
+          },
+          {
+            "type": "pressure",
+            "condition": "p = value, ∂u/∂n = 0",
+            "description": "An open boundary at a prescribed pressure, for the fluid to leave through."
           }
         ],
         "fields": [
@@ -1085,7 +1107,7 @@
             "symbol": "p",
             "dimension": "stress",
             "rank": "scalar",
-            "description": "Pressure, with a mean of 0 over the domain."
+            "description": "Pressure; with a mean of 0 over the domain where no boundary prescribes it."
           }
         ],
         "coupling_fields": ["velocity", "pressure"],
@@ -1096,13 +1118,24 @@
             "definiteness": "indefinite",
             "type": "elliptic",
             "notes": "A saddle point: the pressure enforces ∇·u = 0. Convection makes it nonlinear, and more so as the Reynolds number grows."
+          },
+          "transient": {
+            "linearity": "nonlinear",
+            "symmetric": false,
+            "definiteness": "indefinite",
+            "type": "parabolic",
+            "notes": "A saddle point in every step: the pressure enforces ∇·u = 0."
           }
         }
       }
     },
     "incompressible_flow_bc": {
       "title": "IncompressibleFlowBoundaryCondition",
-      "oneOf": [{ "$ref": "#/$defs/incompressible_flow_velocity" }]
+      "oneOf": [
+        { "$ref": "#/$defs/incompressible_flow_velocity" },
+        { "$ref": "#/$defs/thermal_flow_slip" },
+        { "$ref": "#/$defs/thermal_flow_pressure" }
+      ]
     },
     "incompressible_flow_velocity": {
       "title": "VelocityCondition",

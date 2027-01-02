@@ -142,7 +142,7 @@ returns this list.
 | `openfoam.outside_xy_plane` | error | The geometry is a surface that does not lie flat in the x-y plane. | Draw it in the x-y plane. |
 | `openfoam.port_unavailable` | error | In a coupled run, the port on which the other solver reaches OpenFOAM is taken. | Run it again: another port is chosen. |
 | `openfoam.setting_not_available` | error | The case gives a solver setting that OpenFOAM's segregated solver cannot apply. | Remove it, or use `solver.nonlinear` as the message says. |
-| `openfoam.time_dependent_condition` | error | A condition on the boundary of a thermal flow depends on time, which the OpenFOAM backend cannot apply. | Give a value without `t`. |
+| `openfoam.time_dependent_condition` | error | A condition on the boundary of a flow depends on time, which the OpenFOAM backend cannot apply. | Give a value without `t`. |
 | `openfoam.two_dimensions_only` | error | The case is three-dimensional, and the OpenFOAM backend solves flow in 2D only. | Pose the flow in a plane. |
 | `openfoam.uniform_flow` | error | The velocity prescribed does not vary, and OpenFOAM's residuals cannot tell when such a flow has converged. | Prescribe a velocity that varies, such as 0 on a wall. |
 | `openfoam.unknown_option` | error | `solver.backend_options.openfoam` is given, but the backend has no options. | Remove it. |

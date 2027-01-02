@@ -64,6 +64,17 @@ def write(path: Path, kind: str, body: str) -> None:
     path.write_text(f"{header}    object {path.name};\n}}\n\n{body}\n", encoding="ascii")
 
 
+def listed_scalars(values: np.ndarray) -> str:
+    """Return one number for each face or cell, as the value of a field."""
+    rows = "\n".join(f"{v:.17g}" for v in values.ravel())
+    return f"nonuniform List<scalar>\n{values.size}\n(\n{rows}\n)"
+
+
+def listed_vectors(values: np.ndarray) -> str:
+    """Return one vector for each face or cell, as the value of a field."""
+    return f"nonuniform List<vector>\n{len(values)}\n(\n{vectors(values)}\n)"
+
+
 def write_mesh(directory: Path, mesh: PlaneMesh) -> None:
     """Write ``constant/polyMesh``: the cells as a layer of prisms, one cell thick."""
     n = len(mesh.corners)
@@ -106,36 +117,28 @@ def write_mesh(directory: Path, mesh: PlaneMesh) -> None:
 
 def write_case(
     directory: Path,
-    velocities: dict[int, np.ndarray],
+    velocity: str,
+    pressure: str,
     kinematic_viscosity: float,
     tolerance: float,
     max_iterations: int,
 ) -> None:
     """Write everything but the mesh: fields, properties, schemes and solver settings.
 
-    ``velocities`` holds, by tag, the velocity on each boundary face, faces x 3.
+    ``velocity`` and ``pressure`` hold the conditions on every patch of a boundary.
     """
-    fixed = "".join(
-        f"    {patch(tag)}\n    {{\n        type fixedValue;\n"
-        f"        value nonuniform List<vector>\n{len(values)}\n(\n{vectors(values)}\n);\n    }}\n"
-        for tag, values in velocities.items()
-    )
-    free = "".join(
-        f"    {patch(tag)}\n    {{\n        type {PRESSURE_CONDITION};\n    }}\n"
-        for tag in velocities
-    )
     empty = f"    {EMPTY}\n    {{\n        type empty;\n    }}\n"
     write(
         directory / "0" / "U",
         "volVectorField",
         "dimensions [0 1 -1 0 0 0 0];\ninternalField uniform (0 0 0);\n"
-        f"boundaryField\n{{\n{fixed}{empty}}}",
+        f"boundaryField\n{{\n{velocity}{empty}}}",
     )
     write(
         directory / "0" / "p",
         "volScalarField",
         "dimensions [0 2 -2 0 0 0 0];\ninternalField uniform 0;\n"
-        f"boundaryField\n{{\n{free}{empty}}}",
+        f"boundaryField\n{{\n{pressure}{empty}}}",
     )
     write(
         directory / "constant" / "transportProperties",

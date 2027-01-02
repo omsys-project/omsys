@@ -14,40 +14,6 @@ THERMAL_FIELDS = ("velocity", "pressure", "temperature")
 """The result fields the solver writes, one VTKHDF file each."""
 
 
-class VelocityBoundary(Message):
-    """The velocity prescribed on the facets with one physical-group tag."""
-
-    pointer: str
-    """JSON pointer of the condition in the case, for error messages."""
-    region: str
-    tag: int
-    components: dict[Axis, Value]
-    """Velocity (m/s) by axis; components left out are 0."""
-
-
-class NonlinearSettings(Message):
-    """When the SIMPLE iteration stops, or the PIMPLE iteration of each time step."""
-
-    relative_tolerance: float
-    """Largest initial residual of the equations, as OpenFOAM normalises it."""
-    max_iterations: int
-
-
-class FlowProblem(Message):
-    """Steady, laminar, incompressible flow on a mesh."""
-
-    mesh: str
-    """Mesh file name, relative to the native case directory."""
-    dimension: int
-    physics: str
-    """JSON pointer of the physics block in the case, for error messages."""
-    domain_tag: int
-    density: float
-    dynamic_viscosity: float
-    conditions: list[VelocityBoundary] = Field(default_factory=list)
-    nonlinear: NonlinearSettings
-
-
 class FlowBoundary(Message):
     """The condition on the flow on the facets with one physical-group tag."""
 
@@ -62,6 +28,33 @@ class FlowBoundary(Message):
     """Pressure (Pa), for ``pressure``."""
 
 
+class NonlinearSettings(Message):
+    """When the SIMPLE iteration stops, or the PIMPLE iteration of each time step."""
+
+    relative_tolerance: float
+    """Largest initial residual of the equations, as OpenFOAM normalises it."""
+    max_iterations: int
+
+
+class FlowProblem(Message):
+    """Laminar, incompressible flow on a mesh: steady, or in time (ADR 0112)."""
+
+    mesh: str
+    """Mesh file name, relative to the native case directory."""
+    dimension: int
+    physics: str
+    """JSON pointer of the physics block in the case, for error messages."""
+    domain_tag: int
+    density: float
+    dynamic_viscosity: float
+    conditions: list[FlowBoundary]
+    """One for every boundary."""
+    initial_velocity: dict[Axis, Value] = Field(default_factory=dict)
+    time: TimeSettings | None = None
+    """None for a steady flow, which has no start either."""
+    nonlinear: NonlinearSettings
+
+
 class HeatBoundary(Message):
     """The condition on the heat on the facets with one physical-group tag."""
 
@@ -73,24 +66,13 @@ class HeatBoundary(Message):
     """Temperature (K), or heat flux into the domain (W/m²)."""
 
 
-class ThermalFlowProblem(Message):
-    """Transient, laminar, incompressible flow that carries heat, on a mesh (ADR 0093)."""
+class ThermalFlowProblem(FlowProblem):
+    """Transient flow that carries heat (ADR 0093)."""
 
-    mesh: str
-    dimension: int
-    physics: str
-    domain_tag: int
-    density: float
-    dynamic_viscosity: float
     conductivity: float
     specific_heat: float
-    conditions: list[FlowBoundary]
-    """One for every boundary."""
     heat: list[HeatBoundary] = Field(default_factory=list)
-    initial_velocity: dict[Axis, Value] = Field(default_factory=dict)
     initial_temperature: Value
-    time: TimeSettings
-    nonlinear: NonlinearSettings
     coupling: CouplingPart | None = None
     interface_tag: int | None = None
     """The physical group of the interface, in a coupled run."""

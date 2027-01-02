@@ -720,8 +720,11 @@ class LinearElasticityBc(RootModel[DisplacementCondition | TractionCondition | P
     ]
 
 
-class IncompressibleFlowBc(RootModel[VelocityCondition]):
-    root: Annotated[VelocityCondition, Field(title="IncompressibleFlowBoundaryCondition")]
+class IncompressibleFlowBc(RootModel[VelocityCondition | SlipCondition | OpenBoundaryCondition]):
+    root: Annotated[
+        VelocityCondition | SlipCondition | OpenBoundaryCondition,
+        Field(title="IncompressibleFlowBoundaryCondition"),
+    ]
 
 
 class ThermalFlowBc(
@@ -876,7 +879,7 @@ class LinearElasticity(BaseModel):
 
 
 class IncompressibleFlow(BaseModel):
-    """Steady laminar flow of an incompressible Newtonian fluid (catalog entry `incompressible_flow`)."""
+    """Laminar flow of an incompressible Newtonian fluid, steady or in time (catalog entry `incompressible_flow`)."""
 
     model_config = ConfigDict(
         extra="forbid",
@@ -890,9 +893,15 @@ class IncompressibleFlow(BaseModel):
     """
     Name of a material in `materials`.
     """
+    initial_velocity: Annotated[
+        VectorField | None, Field(json_schema_extra={"x-omsys-dimension": "velocity"})
+    ] = None
+    """
+    Velocity at the start of a run in time, by component; components left out are 0.
+    """
     boundary_conditions: Annotated[list[IncompressibleFlowBc], Field(min_length=1)]
     """
-    Conditions on boundary regions. Every boundary needs one; there is no default.
+    Conditions on boundary regions. Every boundary needs one: `velocity`, `slip` or `pressure`; there is no default.
     """
 
 

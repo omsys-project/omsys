@@ -1165,7 +1165,7 @@ def conflicting_condition_issues(
     """Return the boundary conditions that fix what an earlier one fixes on the same boundary.
 
     A solver keeps one of two such values, so the other would be dropped silently. Loads
-    on a solid are not compared: they add up. In a thermal flow, a boundary has one
+    on a solid are not compared: they add up. In a flow, a boundary has one
     condition on the flow and one on the heat at most. ``group`` says which names are one
     boundary: during validation the name itself, and after meshing the mesh tag, which two
     names may share.
@@ -1174,15 +1174,13 @@ def conflicting_condition_issues(
     for name, block in data["physics"].items():
         held: dict[tuple[object, str], tuple[int, str]] = {}
         for n, condition in enumerate(block.get("boundary_conditions", [])):
-            if block["type"] == "thermal_flow":
+            if block["type"] in FLOWS:
                 on_flow = condition["type"] in FLOW_CONDITIONS
                 fixed = {"flow" if on_flow else "heat"}
             elif condition["type"] == "temperature":
                 fixed = {"temperature"}
             elif condition["type"] == "displacement":
                 fixed = {"x", "y", "z"} & set(condition)
-            elif condition["type"] == "velocity":
-                fixed = {"velocity"}  # the whole vector: components left out are 0
             else:
                 continue
             boundary = condition["boundary"]
@@ -1191,7 +1189,7 @@ def conflicting_condition_issues(
                 if first[0] == n:
                     continue
                 what = f"{quantity} displacement" if quantity in ("x", "y", "z") else quantity
-                what = "temperature or heat flux" if quantity == "heat" else what
+                what = {"heat": "temperature or heat flux"}.get(quantity, what)
                 issues.append(
                     Issue(
                         "model.conflicting_conditions",
