@@ -28,6 +28,7 @@ from omsys.adapters.native.outputs import (
 )
 from omsys.adapters.native.problem import Axis, Value, boundary_not_in_mesh, not_finite
 from omsys.adapters.native.vtkhdf import write_field
+from omsys.adapters.openfoam.cells import around_nodes, measure, swap_edges
 from omsys.adapters.openfoam.container import IMAGE, OPENFOAM_VERSION, image_platform, run_openfoam
 from omsys.adapters.openfoam.foam import (
     PlaneMesh,
@@ -174,7 +175,7 @@ class PlaneSolver:
         a, b, c = (points[triangles[:, i], :2] for i in range(3))
         area = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
         triangles[area < 0] = triangles[area < 0][:, [0, 2, 1]]
-        self.areas = np.abs(area) / 2
+        self.areas = np.abs(area) / 2  # of the triangles
         return self.connect(points, triangles, used, edges)
 
     def check_plane(self, points: np.ndarray) -> None:
@@ -227,7 +228,7 @@ class PlaneSolver:
         used: np.ndarray,
         edges: dict[int, np.ndarray],
     ) -> PlaneMesh:
-        """Find the edges between cells, and the cell of each boundary edge."""
+        """Find the edges of every condition, and build the cells around the nodes."""
         left: dict[tuple[int, int], int] = {}
         for cell, (a, b, c) in enumerate(triangles.tolist()):
             for edge in ((a, b), (b, c), (c, a)):
@@ -239,8 +240,7 @@ class PlaneSolver:
         ]
         self.check_one_piece(len(triangles), internal)
         outer = {edge: cell for edge, cell in left.items() if edge[::-1] not in left}
-        boundaries: dict[int, np.ndarray] = {}
-        owners: dict[int, np.ndarray] = {}
+        sides: dict[int, list[tuple[int, int]]] = {}
         for condition in self.problem.conditions:
             placed = np.searchsorted(used, edges[condition.tag]).tolist()
             found = [e if e in outer else e[::-1] for e in map(tuple, placed)]
@@ -248,17 +248,12 @@ class PlaneSolver:
                 raise CaseIssue(boundary_not_in_mesh(condition))
             if not all(e in outer for e in found):
                 raise CaseIssue(_inside(condition))
-            boundaries[condition.tag] = np.array(found, dtype=np.int64)
-            owners[condition.tag] = np.array([outer.pop(e) for e in found], dtype=np.int64)
+            sides[condition.tag] = found
+            for e in found:
+                del outer[e]
         if outer:  # the core finds this before the run (ADR 0084)
             raise ValueError(f"{len(outer)} boundary edges have no condition")
-        return PlaneMesh(
-            points=points,
-            triangles=triangles,
-            boundaries=boundaries,
-            owners=owners,
-            internal=np.array(internal, dtype=np.int64).reshape(-1, 4),
-        )
+        return with_cells(points, triangles, sides)
 
     # --- values given in the case ---------------------------------------------------------
 
@@ -273,7 +268,7 @@ class PlaneSolver:
         on the mesh.
         """
         edges = self.mesh.boundaries[tag]
-        a, b = self.mesh.points[edges[:, 0]], self.mesh.points[edges[:, 1]]
+        a, b = self.mesh.corners[edges[:, 0]], self.mesh.corners[edges[:, 1]]
         along = b - a
         found: np.ndarray | None = None
         for s, weight in zip(_ABSCISSAE, _WEIGHTS, strict=True):
@@ -319,8 +314,10 @@ class PlaneSolver:
     def at_nodes(self, values: np.ndarray, use: np.ndarray) -> np.ndarray:
         """Return cell values carried to the nodes, from the cells ``use``.
 
-        At each node, the value of the linear function that fits the cells around it best,
-        by least squares weighted with the inverse of their distance.
+        At a node whose own cell is one of them, the cell's value, carried from its centroid to
+        the node along the gradient that fits the cells next to it best. At another node, the
+        value of the linear function that fits the cells around it best. Both are by least
+        squares weighted with the inverse of the distance.
         """
         key = use.tobytes()
         if key not in self._weights:
@@ -336,21 +333,32 @@ class PlaneSolver:
     def node_weights(self, use: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return what each cell's value counts at each node, as nodes, cells and weights."""
         mesh = self.mesh
-        centres = mesh.points[mesh.triangles, :2].mean(axis=1)
-        around: list[set[int]] = [set() for _ in mesh.points]
-        for cell, corners in enumerate(mesh.triangles.tolist()):
-            for node in corners:
-                around[node].add(cell)
+        centres = mesh.centres[:, :2]
+        beside: list[set[int]] = [{cell} for cell in range(len(mesh.cells))]
+        for one, other in mesh.internal[:, 2:].tolist():
+            beside[one].add(other)
+            beside[other].add(one)
+        own: list[list[int]] = [[] for _ in mesh.points]
+        for cell, node in enumerate(mesh.nodes.tolist()):
+            own[node].append(cell)
         usable = set(use.tolist())
         nodes, listed, found = [], [], []
-        for node, near in enumerate(around):
-            cells = set(near)
+        for node, mine in enumerate(own):
+            if mine[0] in usable:
+                near = np.array(sorted(beside[mine[0]] & usable - {mine[0]}), dtype=np.int64)
+                steps = centres[near] - centres[mine[0]]
+                if len(near) >= 2 and _wide(steps):
+                    nodes.append(np.full(len(near) + 1, node))
+                    listed.append(np.append(near, mine[0]))
+                    found.append(_carried(steps, mesh.points[node, :2] - centres[mine[0]]))
+                    continue
+            cells = set().union(*(beside[c] for c in mine))
             while True:
                 chosen = np.array(sorted(cells & usable), dtype=np.int64)
                 offsets = centres[chosen] - mesh.points[node, :2]
                 if len(chosen) >= RINGS and _spread(offsets):
                     break
-                wider = {c for k in cells for n in mesh.triangles[k].tolist() for c in around[n]}
+                wider = set().union(*(beside[c] for c in cells))
                 if wider == cells:
                     break
                 cells = wider
@@ -373,7 +381,7 @@ class Solver(PlaneSolver):
     def __init__(self, directory: Path, problem: FlowProblem) -> None:
         """Read the problem's mesh."""
         super().__init__(directory, problem)
-        cells = len(self.mesh.triangles)
+        cells = len(self.mesh.cells)
         self.dofs = {"velocity": len(AXES) * cells, "pressure": cells}
 
     def prepare(self) -> None:
@@ -422,7 +430,7 @@ class Solver(PlaneSolver):
         self.timings["write_case"] = time.monotonic() - start
         self.check(*self.run(case, "simpleFoam", wall_time))
         start = time.monotonic()
-        cells = len(self.mesh.triangles)
+        cells = len(self.mesh.cells)
         final = last_time(case)
         if final is None:
             raise FileNotFoundError(f"simpleFoam wrote no fields in {case}")
@@ -473,13 +481,13 @@ class Solver(PlaneSolver):
     def write(self, velocity: np.ndarray, pressure: np.ndarray) -> None:
         """Write both fields at the mesh nodes, the pressure with mean 0 (ADR 0083)."""
         mesh = self.mesh
-        everywhere = np.arange(len(mesh.triangles))
+        everywhere = np.arange(len(mesh.cells))
         touching = np.concatenate(list(mesh.owners.values()))
         inner = np.setdiff1d(everywhere, touching)
         flat = self.at_nodes(velocity[:, :2], everywhere)
         speeds = np.hstack([flat, np.zeros((len(flat), 1))])
         for condition in reversed(self.problem.conditions):  # the first in the case wins
-            nodes = np.unique(mesh.boundaries[condition.tag])
+            nodes = np.unique(mesh.edges[condition.tag])
             speeds[nodes] = velocity_at(condition, mesh.points[nodes])
         if len(inner) < RINGS:
             inner = everywhere
@@ -495,6 +503,53 @@ def _spread(offsets: np.ndarray) -> bool:
     """Tell whether points lie well off one line, so that they determine a linear function."""
     sizes = np.linalg.svd(offsets - offsets.mean(axis=0), compute_uv=False)
     return bool(sizes[-1] > 0.1 * sizes[0])
+
+
+def _wide(steps: np.ndarray) -> bool:
+    """Tell whether steps from one point determine a gradient."""
+    sizes = np.linalg.svd(steps, compute_uv=False)
+    return bool(sizes[-1] > 0.1 * sizes[0])
+
+
+def _carried(steps: np.ndarray, to: np.ndarray) -> np.ndarray:
+    """Return what the values at ``steps`` from a point, and last the point's own, count ``to``.
+
+    The gradient is fitted by least squares, weighted with the inverse of the distance.
+    """
+    weights = 1 / np.linalg.norm(steps, axis=1)
+    counts = to @ (np.linalg.pinv(steps * weights[:, None]) * weights)
+    return np.append(counts, 1 - counts.sum())
+
+
+def with_cells(
+    points: np.ndarray, triangles: np.ndarray, sides: dict[int, list[tuple[int, int]]]
+) -> PlaneMesh:
+    """Return the mesh with its cells; ``sides`` has the boundary edges, counterclockwise."""
+    built = around_nodes(points, swap_edges(points, triangles), sides)
+    left = {
+        (corner, cell[(i + 1) % len(cell)]): number
+        for number, cell in enumerate(built.cells)
+        for i, corner in enumerate(cell)
+    }
+    internal = [
+        (a, b, cell, left[b, a])
+        for (a, b), cell in left.items()
+        if (b, a) in left and cell < left[b, a]
+    ]
+    areas, centres = measure(built.corners, built.cells)
+    return PlaneMesh(
+        points=points,
+        triangles=triangles,
+        edges={tag: np.array(edges, dtype=np.int64) for tag, edges in sides.items()},
+        corners=built.corners,
+        cells=built.cells,
+        nodes=built.nodes,
+        areas=areas,
+        centres=centres,
+        boundaries={tag: found[:, :2] for tag, found in built.boundaries.items()},
+        owners={tag: found[:, 2] for tag, found in built.boundaries.items()},
+        internal=np.array(internal, dtype=np.int64).reshape(-1, 4),
+    )
 
 
 def _group(dimension: int, tag: int, pointer: str) -> np.ndarray:
