@@ -25,9 +25,10 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 | `dry_run` | `case`, `backend`, `wall_time` | [Counts a case's unknowns](cli.md#examples) without solving: the mesh's dimension, nodes and cells and the unknowns of each system, as the run would record them; also gives the `problem` in plain words with the total of each load, to compare with what was asked; leaves no run directory |
 | `report` | `directory` | Writes a run's report again from its `run.json` |
 | `query` | `run`, `kind`, `block`, `field`, `region`, `point`, `points`, `start`, `end`, `samples`, `time` | [Queries a run's results](cli.md#querying-results): contents, statistics, values at points and along a line, integrals, the convergence history and the checks after the solve |
+| `study` | `case`, `quantities`, `levels`, `ratio`, `output`, `backend`, `wall_time` | [Estimates the error of a case's mesh](cli.md#mesh-studies): solves it on coarser meshes too and returns, per quantity, the observed order, the extrapolated value and the grid convergence index, or why there is none |
 | `verify` | `benchmark`, `output`, `backend`, `wall_time` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |
 | `compare` | `benchmark`, `output`, `backends`, `wall_time` | Runs a [verification benchmark](verification.md#comparing-backends) on two backends or more and reports what each measured side by side, with the spread between them |
-| `start` | `file`, `command`, `output`, `backend`, `wall_time`, `retry_alternatives` | Starts `run` or `verify` as a [job](cli.md#jobs) and returns at once with its name and directory |
+| `start` | `file`, `command`, `output`, `backend`, `wall_time`, `retry_alternatives`, `quantities`, `levels`, `ratio` | Starts `run`, `verify` or `study` as a [job](cli.md#jobs) and returns at once with its name and directory |
 | `status` | `job`, `wait` | Returns a job's state, step and, once it ended, its `outcome`, the document the command would have returned; `wait` returns as soon as the job ends. Without `job`, lists them all |
 | `logs` | `job`, `file`, `lines` | Returns the end of one of a job's logs |
 | `cancel` | `job` | Stops a job and its engines; the run directory stays |

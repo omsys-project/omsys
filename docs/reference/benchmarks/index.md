@@ -29,6 +29,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Steady heat conduction on quadrilaterals, manufactured solution](heat_transfer/manufactured_quadrilaterals.md) | temperature L2 rate 2 ± 0.1 |
 | [Steady heat conduction on the unit square, manufactured solution](heat_transfer/manufactured_square.md) | temperature L2 rate 2 ± 0.1 |
 | [A manufactured solution on one and on two MPI ranks](heat_transfer/manufactured_two_ranks.md) | temperature L2 error ≤ 0.0028 K·m^(d/2) |
+| [A mesh study of steady heat conduction on the unit square](heat_transfer/mesh_study.md) | mesh study of integral temperature, order 2 ± 0.2; temperature L2 rate 2 ± 0.1 |
 | [Transient heat conduction with a temperature rising linearly in time](heat_transfer/moving_boundary.md) | temperature nodal error ≤ 1e-08 K at t = 1 s |
 | [Steady heat conduction between two boundaries named by selectors](heat_transfer/selected_regions.md) | temperature nodal error ≤ 1e-08 K |
 | [Steady heat conduction along a bar drawn in millimetres in a STEP file](heat_transfer/step_bar.md) | temperature nodal error ≤ 1e-08 K |
@@ -44,6 +45,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Tension and bending of a block of quadratic hexahedra](linear_elasticity/bent_block.md) | displacement nodal error ≤ 1e-13 m; displacement L2 error ≤ 1e-13 m·m^(d/2) |
 | [Displacement expressions that fold to constants hold the plate](linear_elasticity/constant_expressions.md) | displacement nodal error ≤ 2.5e-14 m |
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
+| [A mesh study of a cylinder under internal pressure](linear_elasticity/cylinder_mesh_study.md) | mesh study of probe displacement.x at 0.1, 0, order 2 ± 0.4; displacement L2 rate 2 ± 0.1 |
 | [NAFEMS LE1: the elliptic membrane](linear_elasticity/nafems_le1.md) | stress_yy_at_d ≤ 0.01 relative |
 | [Uniaxial tension of a plate in plane strain](linear_elasticity/plane_strain_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
 | [Uniaxial tension of a plate in plane stress](linear_elasticity/plane_stress_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |

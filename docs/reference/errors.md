@@ -80,7 +80,7 @@ returns this list.
 | `job.not_started` | error | The process of a job ended, or did nothing, before the job began. | Report it as a fault in omsys, with the message. |
 | `job.still_stopping` | warning | The job was asked to stop and is still stopping its engines. | Ask for its status again. |
 | `job.unknown` | error | There is no job with this name. | Use a name `omsys status` lists. |
-| `job.unknown_command` | error | Only a run or a verification can be started as a job. | Start `run` or `verify`; the other commands answer at once. |
+| `job.unknown_command` | error | Only a run, a verification or a mesh study can be started as a job. | Start `run`, `verify` or `study`; the other commands answer at once. |
 | `job.unknown_log` | error | The job has no log with this name. | Use one of the names in `alternatives`. |
 | `limits.disk_exceeded` | error | The run wrote more to disk than the user's limit allows, and was stopped. | Make the case smaller, or raise `disk` under [limits] in the configuration. |
 | `limits.ranks_exceeded` | error | The case asks for more MPI ranks than the user's limits allow. | Lower `resources.ranks`, or raise `ranks` under [limits] in the configuration. |
@@ -179,6 +179,12 @@ returns this list.
 | `schema.unknown_key` | error | A key is not part of the schema here; unknown keys are never ignored. | Remove the key, or correct its spelling (see `alternatives`). |
 | `schema.unsupported_version` | error | The `schema` key names a schema version this omsys cannot read. | Use one of the versions listed in `alternatives`. |
 | `schema.wrong_type` | error | A value has the wrong type. | Give a value of the type in `expected`. |
+| `study.invalid_quantity` | error | A quantity of a mesh study cannot be read or measured. | Write it as `max von_mises_stress in hole`, `integral heat_flux.x in wall` or `probe temperature at 0.1, 20 mm`; for a coupled case end with `of BLOCK`. |
+| `study.invalid_request` | error | A mesh study needs a quantity, three meshes or more, and a ratio between them. | Name a quantity; leave the levels and the ratio out for three meshes, each twice as fine. |
+| `study.level_failed` | error | The case could not be solved on one of the meshes of the study. | Read the issues of that level's run. Where the coarsest mesh fails, use a smaller `mesh.size` or a smaller ratio. |
+| `study.mesh_fixed` | error | The case reads its mesh from a file, so omsys cannot make a coarser one. | Give the geometry and let omsys mesh it, with a `mesh.size`. |
+| `study.no_estimate` | warning | The values on the meshes do not behave as an error estimate needs, so none is given. | Try a smaller `mesh.size`. A maximum at a sharp corner or a point support has no limit on finer meshes: measure away from it, or round the corner. |
+| `study.not_refined` | error | Two meshes of the study are nearly the same. | Something other than `mesh.size` sets the elements: use a smaller size, or a geometry file without sizes of its own. |
 | `units.bare_number` | warning | A plain number, read as SI (reported in strict mode only). | Give the value with a unit to make it explicit. |
 | `units.below_absolute_zero` | error | An absolute temperature is below 0 K. | Give a temperature of at least 0 K. |
 | `units.delta_for_absolute` | error | A temperature-difference unit is used for an absolute temperature. | Use K, degC or degF. |

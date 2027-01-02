@@ -41,7 +41,10 @@ MEASURED = {
     "max_error": ("errors", "error"),
     "point_value": ("values", "value"),
     "profile": ("errors", "largest difference"),
+    "mesh_study": ("values", "value"),
 }
+SUBJECTS = {**PUBLISHED_RULES, "mesh_study": "quantity"}
+"""The key that names what a rule measures, where it is not its field."""
 
 
 @dataclass
@@ -175,7 +178,7 @@ def _rules(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
             {
                 "rule": rule["rule"],
                 "block": rule["block"],
-                "subject": rule[PUBLISHED_RULES.get(rule["rule"], "field")],
+                "subject": rule[SUBJECTS.get(rule["rule"], "field")],
                 "norm": rule.get("norm"),
                 "component": rule.get("component"),
                 "time": rule.get("time"),
@@ -256,7 +259,9 @@ def comparison_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         )
         reference = []
         if rule["expected"] is not None:
-            label = "Published value" if rule["rule"] == "point_value" else "Expected rate"
+            label = {"point_value": "Published value", "mesh_study": "Expected order"}.get(
+                rule["rule"], "Expected rate"
+            )
             reference = [f" {label}: {number(rule['expected'])}."]
         units = "" if what == "rate" else ", in SI units"
         blocks.append(Paragraph((f"Each backend's {what}s{units}. {verdicts}.", *reference)))

@@ -1,0 +1,46 @@
+benchmark: omsys-benchmark/v1
+title: A mesh study of a cylinder under internal pressure
+description: >-
+  Checks what a mesh study says of an elastic body against the exact solution: the observed
+  order of a displacement, and that its exact value lies within the grid convergence index.
+problem: |
+  A long cylinder with the radii $a = 0.1$ m and $b = 0.2$ m, in plane strain, holds the
+  pressure $p = 30$ MPa inside. Steel with $E = 200$ GPa and $\nu = 0.3$. A quarter of the
+  wall is meshed, with the symmetry conditions on its two straight sides. The radial
+  displacement is
+
+  $$u_r(r) = \frac{1 + \nu}{E}\,\frac{p\,a^2}{b^2 - a^2}\left[(1 - 2\nu)\,r + \frac{b^2}{r}\right],$$
+
+  so $u_r(a) = 2.86 \times 10^{-5}$ m. At the point $(a, 0)$ it is the displacement along $x$.
+
+  Linear Lagrange elements give a displacement with an error that falls as $h^2$, and the
+  straight edges that stand for the circles are off by $h^2$ too. The study takes the three
+  meshes, each with half the element size of the one before, as `omsys study` does.
+source: >-
+  Thick-walled cylinder: S. P. Timoshenko and J. N. Goodier, "Theory of elasticity", 3rd ed.,
+  McGraw-Hill, 1970, section 28. Grid convergence index: P. J. Roache, "Perspective: a method
+  for uniform reporting of grid refinement studies", J. Fluids Eng. 116(3), 405-413, 1994.
+case: cylinder_mesh_study.case.yaml
+exact:
+  displacement:
+    - "6.5e-5*(0.4*(x^2+y^2)^0.5 + 0.04/(x^2+y^2)^0.5)*x/(x^2+y^2)^0.5"
+    - "6.5e-5*(0.4*(x^2+y^2)^0.5 + 0.04/(x^2+y^2)^0.5)*y/(x^2+y^2)^0.5"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [10 mm, 5 mm, 2.5 mm]
+rules:
+  - rule: mesh_study
+    quantity: "probe displacement.x at 0.1, 0"
+    value: 2.86e-5
+    expected: 2
+    tolerance: 0.4
+    reason: >-
+      second order of linear elements; the value at one node of unstructured meshes does not
+      fall as evenly as a norm, so the order is checked to a fifth
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

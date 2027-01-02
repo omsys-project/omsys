@@ -26,6 +26,7 @@ RULE_NAMES = {
     "max_error": "Maximum error",
     "point_value": "Published value",
     "profile": "Published profile",
+    "mesh_study": "Mesh study",
 }
 NORMS = {"l2": "L2", "nodal": "nodal"}
 
@@ -309,6 +310,12 @@ def _rule(rule: dict[str, Any], fields: dict[str, str]) -> str:
             f"| {RULE_NAMES['point_value']} | {_subject(rule, 'value')} | at its point |"
             f" the published value | {_tolerance(rule)} | {_cell(rule['reason'])} |"
         )
+    if rule["rule"] == "mesh_study":
+        return (
+            f"| {RULE_NAMES['mesh_study']} | {_subject(rule, 'quantity')} | observed order; the"
+            f" exact value {rule['value']:.10g} (SI) within the GCI | {rule['expected']:g} |"
+            f" {_tolerance(rule)} | {_cell(rule['reason'])} |"
+        )
     expected = f"{rule['expected']:g}" if "expected" in rule else ""
     return (
         f"| {RULE_NAMES[rule['rule']]} | {_subject(rule, 'field')} | {NORMS[rule['norm']]} |"
@@ -321,6 +328,8 @@ def _summary(rule: dict[str, Any], fields: dict[str, str]) -> str:
         what = [rule["profile"], _tolerance(rule, fields[rule["profile"]])]
     elif rule["rule"] == "point_value":
         what = [rule["value"], _tolerance(rule)]
+    elif rule["rule"] == "mesh_study":
+        what = [f"mesh study of {rule['quantity']}, order {rule['expected']:g}", _tolerance(rule)]
     elif rule["rule"] == "max_error":
         what = [rule["field"], NORMS[rule["norm"]], "error", _tolerance(rule)]
     else:

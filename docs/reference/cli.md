@@ -18,8 +18,11 @@ omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a verification benchmark and judge its rules
 omsys compare BENCHMARK [--backend NAME]... [--output DIR] [--wall-time TIME]
                                                run a benchmark on several backends, side by side
+omsys study CASE --quantity TEXT... [--levels N] [--ratio R] [--backend NAME] [--output DIR] [--wall-time TIME]
+                                               solve a case on coarser meshes too and estimate
+                                               the error of its own
 omsys start COMMAND FILE [the options of COMMAND]
-                                               start a run or a verification as a job
+                                               start a run, a verification or a mesh study as a job
 omsys status [JOB] [--wait TIME]               tell a job's state, step and outcome, or list them
 omsys logs JOB [--file NAME] [--lines N]       print the end of one of a job's logs
 omsys cancel JOB                               stop a job and the engines it started
@@ -91,9 +94,31 @@ omsys run case.yaml --backend auto --retry-alternatives
 omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --backend mfem
 ```
 
+## Mesh studies
+
+`omsys study` estimates how far a case's numbers are from those of an ever finer mesh ([ADR 0106](../adr/0106-mesh-studies.md)):
+
+```bash
+omsys study case.yaml --quantity "max von_mises_stress in hole" --quantity "probe displacement.x at 0.1, 20 mm"
+```
+
+It solves the case on its own mesh, the finest, and on coarser ones: three meshes, each with elements twice as large as the next, unless `--levels` and `--ratio` say otherwise. The sizes under `mesh.refine` are scaled too. A quantity is `KIND FIELD[.COMPONENT]`, then `in REGION` or `at X, Y[, Z]`; the kinds are `max`, `min`, `mean`, `integral` and `probe`. For a [coupled case](coupling.md), end with `of BLOCK`.
+
+| Verdict | Meaning | Error estimate |
+|---|---|---|
+| `converging` | The values approach a limit at an order near the method's | `gci` and `extrapolated` |
+| `resolved` | The values are the same on every mesh but for round-off | `gci` |
+| `oscillating` | The values go up and down from mesh to mesh | none |
+| `diverging` | The values change as much on finer meshes: there may be no limit, as for a stress at a sharp corner | none |
+| `not_asymptotic` | The observed order is far from the method's | none |
+
+`gci` is the grid convergence index of the case's own mesh: the value for an ever finer mesh is expected within that much of the last one. A quantity without an estimate gets the warning `study.no_estimate`. The estimate is about the mesh alone, not the time step, the model or the data.
+
+The runs, `study.json` and its report, `study.md` and `study.html`, go into `runs/<case name>-<n>` or the `--output` directory. `--wall-time` bounds each run.
+
 ## Jobs
 
-`omsys start` runs `omsys run` or `omsys verify` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
+`omsys start` runs `omsys run`, `omsys verify` or `omsys study` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
 
 ```bash
 omsys start run case.yaml --backend fenicsx
