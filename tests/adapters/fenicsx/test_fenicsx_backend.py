@@ -16,6 +16,7 @@ from engines import (
     FLUX,
     PULL,
     ROOT,
+    VALID,
     backend,
     case_from,
     elastic,
@@ -35,7 +36,7 @@ def test_capabilities(tmp_path: Path) -> None:
     assert manifest.engine.startswith("dolfinx 0.11.")
     assert manifest.physics["heat_transfer"].analyses == ["steady", "transient"]
     support = manifest.physics["linear_elasticity"]
-    assert support.analyses == ["steady"]
+    assert support.analyses == ["steady", "transient"]
     assert sorted(support.boundary_conditions) == [
         "displacement",
         "pressure",
@@ -71,7 +72,6 @@ def test_two_ranks_solve_the_same_systems_and_their_results_can_be_queried(
     tmp_path: Path,
 ) -> None:
     """The unknowns are counted over all ranks, and a query reads the gathered result."""
-    from engines import VALID, run_on
 
     from omsys.cli import commands
 
@@ -126,3 +126,40 @@ def test_what_a_plane_of_symmetry_cannot_be(
     (issue,) = sector(tmp_path, condition).issues
     assert issue.code == code
     assert found is None or (issue.found or "").startswith(found)
+
+
+VIBRATING = (VALID / "vibrating_plate.yaml").read_text("utf-8")
+HELD = "{boundary: xmin, type: displacement, x: 0 m, y: 0 m}"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (HELD, HELD),
+        (HELD, "{boundary: xmin, type: traction, value: {x: 0 Pa}}"),  # nothing holds it
+        (HELD, "{boundary: xmin, type: symmetry}"),
+        (HELD, '{boundary: xmin, type: displacement, x: {expression: "t", unit: m}}'),
+        ("step: 0.02 ms", "step: 0.02 ms, scheme: bdf2"),
+        ("step: 0.02 ms}", "step: 0.02 ms}\nresources: {ranks: 2}"),
+        ("step: 0.02 ms}", "step: 0.02 ms}\n  linear: {method: iterative}"),
+    ],
+)
+def test_the_momentum_of_a_moving_body_balances(old: str, new: str, tmp_path: Path) -> None:
+    """The loads, what the conditions supply, and the mass times the acceleration."""
+    assert old in VIBRATING
+    result = run_on("fenicsx", tmp_path, VIBRATING.replace(old, new))
+    assert result.ok, result.issues
+    (balance,) = [c for c in result.record["post_solve"] if c["check"] == "balance"]
+    assert balance["status"] == "passed"
+    assert "inertia" in [t["term"] for t in balance["terms"]]
+    fields = [f["name"] for r in result.record["results"] for f in r["fields"]]
+    assert fields == ["displacement", "velocity", "stress", "von_mises_stress"]
+
+
+def test_a_body_that_would_jump_at_the_start_is_refused(tmp_path: Path) -> None:
+    moved = "{boundary: xmin, type: displacement, x: 1 mm, y: 0 m}"
+    (issue,) = run_on("fenicsx", tmp_path, VIBRATING.replace(HELD, moved)).issues
+    assert (issue.code, issue.pointer) == (
+        "backend.start_conflict",
+        "/physics/plate/boundary_conditions/0",
+    )

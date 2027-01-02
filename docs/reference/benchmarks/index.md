@@ -69,6 +69,9 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A heated box that expands freely](linear_elasticity/heated_box_free.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
 | [A heated plate held on two sides](linear_elasticity/heated_plate_held.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
 | [A cylinder with a temperature difference across its wall](linear_elasticity/hot_cylinder.md) | displacement L2 rate 2 ± 0.1 |
+| [Stretching block, BDF2](linear_elasticity/motion_bdf2.md) | displacement L2 rate in time 2 ± 0.1 |
+| [Stretching block, Crank-Nicolson](linear_elasticity/motion_crank_nicolson.md) | displacement L2 rate in time 2 ± 0.1 |
+| [Stretching block, implicit Euler](linear_elasticity/motion_implicit_euler.md) | displacement L2 rate in time 1 ± 0.1 |
 | [NAFEMS LE1: the elliptic membrane](linear_elasticity/nafems_le1.md) | stress_yy_at_d ≤ 0.01 relative |
 | [Uniaxial tension of a plate in plane strain](linear_elasticity/plane_strain_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
 | [Uniaxial tension of a plate in plane stress](linear_elasticity/plane_stress_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
@@ -78,6 +81,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A plate standing under its own weight, on second-order elements](linear_elasticity/standing_plate.md) | displacement nodal error ≤ 5e-18 m; stress nodal error ≤ 1 Pa; von_mises_stress nodal error ≤ 1 Pa |
 | [Uniaxial tension solved iteratively on one and on two MPI ranks](linear_elasticity/tension_two_ranks.md) | displacement nodal error ≤ 1e-10 m |
 | [A tilted block on three planes of symmetry](linear_elasticity/tilted_block.md) | displacement nodal error ≤ 4.5e-14 m; stress nodal error ≤ 90 Pa |
+| [Free vibration of a bar](linear_elasticity/wave_in_a_bar.md) | displacement L2 rate 2 ± 0.1 |
 | [Natural convection in a square cavity (de Vahl Davis)](thermal_flow/de_vahl_davis.md) | largest_horizontal_velocity ≤ 0.01 relative; largest_vertical_velocity ≤ 0.01 relative |
 | [The BDF2 scheme in a flow that carries heat](thermal_flow/decaying_channel_bdf2.md) | velocity nodal error ≤ 0.002 m/s at t = 1 s; temperature nodal error ≤ 0.02 K at t = 1 s |
 | [Order of the implicit Euler scheme in a flow that carries heat](thermal_flow/decaying_channel_implicit_euler.md) | velocity L2 rate in time 1 ± 0.1; temperature L2 rate in time 1 ± 0.1 |

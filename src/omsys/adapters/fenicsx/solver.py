@@ -7,7 +7,8 @@ Run as ``python -m omsys.adapters.fenicsx.solver DIRECTORY``, alone or under
   step per output time;
 - for linear elasticity, ``displacement.vtkhdf``, ``stress.vtkhdf`` and
   ``von_mises_stress.vtkhdf``: each field at the mesh nodes, vectors with three
-  components and the stress as a 3-by-3 tensor (ADR 0069);
+  components and the stress as a 3-by-3 tensor (ADR 0069); in time ``velocity.vtkhdf``
+  too, and each with one step per time step (ADR 0119);
 - ``results.json``: the result files and their fields, read by ``collect``;
 - ``diagnostics.json``: convergence, timings, messages and coded issues.
 
@@ -35,7 +36,7 @@ from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
 from omsys.adapters.fenicsx.problem import FenicsxProblem, petsc_options_for
-from omsys.adapters.fenicsx.symmetry import HeldProblem, Plane, directions
+from omsys.adapters.fenicsx.symmetry import Direction, HeldProblem, Plane, directions
 from omsys.adapters.native.nodal import read_nodal
 from omsys.adapters.native.outputs import (
     CASE_ISSUE_EXIT,
@@ -46,18 +47,21 @@ from omsys.adapters.native.outputs import (
 from omsys.adapters.native.problem import (
     ELASTICITY_FIELDS,
     HEAT_FIELDS,
+    MOTION_FIELDS,
     Axis,
     Domain,
     ElasticConstants,
     NewtonSettings,
     Property,
     Table,
+    TimeSettings,
     Value,
     boundary_not_in_mesh,
     elastic_constants,
     not_finite,
     outside_table,
     property_issue,
+    start_conflict,
 )
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
@@ -139,6 +143,9 @@ def to_ufl(node: ExpressionNode, coordinates: Any, t: Any, T: Any = None) -> Any
     return left**right
 
 
+SAME_START = 1e-6
+"""How far the initial displacement may be from a condition, over the largest displacement."""
+
 ALIGNED = 1e-12
 """A component of a unit normal below this is rounding: the plane is along that axis."""
 
@@ -147,7 +154,7 @@ STRESS_SHAPE = (3, 3)
 
 
 class Solver:
-    """Heat conduction, steady or with fixed time steps, or static linear elasticity.
+    """Heat conduction, steady or with fixed time steps, or linear elasticity, at rest or in time.
 
     Lagrange elements of the mesh's geometric order; vector ones for the displacement.
     """
@@ -197,6 +204,8 @@ class Solver:
         """Over every domain of the physics."""
         self.parts = [(domain, dx(domain.tag)) for domain in self.problem.domains]
         """Each domain, with the measure of it alone (ADR 0111)."""
+        self.materials: list[tuple[ElasticConstants, Any]] = []
+        """The elastic constants on each domain, with the measure of it."""
         self.ds = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
 
     # --- values ------------------------------------------------------------------------
@@ -612,7 +621,7 @@ class Solver:
         """Solve, writing the result files; return the fields written."""
         if self.problem.elasticity is not None:
             self.solve_elasticity()
-            return list(ELASTICITY_FIELDS)
+            return list(ELASTICITY_FIELDS if self.problem.time is None else MOTION_FIELDS)
         self.solve_heat()
         return list(HEAT_FIELDS)
 
@@ -792,46 +801,55 @@ class Solver:
 
     # --- linear elasticity ------------------------------------------------------------------
 
-    def vector(self, components: Mapping[Axis, Value], pointer: str) -> Any:
+    def vector(self, components: Mapping[Axis, Value], pointer: str, t: Any) -> Any:
         """Return a vector of the mesh's dimension from components by axis; 0 where left out."""
         axes: tuple[Axis, ...] = ("x", "y", "z")[: self.problem.dimension]
-        # steady: expressions cannot use t (ADR 0056), so it is given as 0
         return ufl.as_vector(
             [
-                self.value(components[a], self.zero, f"{pointer}/{a}")
-                if a in components
-                else self.zero
+                self.value(components[a], t, f"{pointer}/{a}") if a in components else self.zero
                 for a in axes
             ]
         )
 
-    def displacement_conditions(self) -> list[fem.DirichletBC]:
-        """Return one Dirichlet condition per prescribed displacement component."""
+    def displacement_conditions(
+        self, t: Any, rate: bool = False
+    ) -> list[tuple[fem.DirichletBC, Callable[[], None]]]:
+        """Return a Dirichlet condition for each displacement component prescribed.
+
+        Each comes with a function that updates it to ``t``. With ``rate``, they prescribe the
+        velocity instead: the derivative of the displacement with the time.
+        """
         assert self.problem.elasticity is not None
         tdim = self.mesh.topology.dim
-        found = []
+        found: list[tuple[fem.DirichletBC, Callable[[], None]]] = []
         for condition in self.problem.elasticity.conditions:
             if condition.type != "displacement":
                 continue
             facets = self.facet_tags.find(condition.tag)
             for axis, value in condition.components.items():
                 sub = self.V.sub("xyz".index(axis))
-                expression = self.value(value, self.zero, f"{condition.pointer}/{axis}")
+                at = ufl.variable(t) if rate else t
+                expression = self.value(value, at, f"{condition.pointer}/{axis}")
+                if rate:
+                    moves = not isinstance(value, float) and "t" in variables_of(value.tree)
+                    still = not moves or isinstance(expression, float)
+                    # dolfinx interpolates only what belongs to a mesh, and this may be a number
+                    expression = 0.0 if still else ufl.diff(expression, at) + self.zero
                 if isinstance(expression, float):  # a constant, or one that folds to one
                     dofs = fem.locate_dofs_topological(sub, tdim - 1, facets)
-                    found.append(fem.dirichletbc(np.float64(expression), dofs, sub))
-                    self.fixed[id(found[-1])] = (found[-1], condition.pointer, "xyz".index(axis))
-                    continue
-                collapsed, _ = sub.collapse()
-                target = fem.Function(collapsed)
-                target.interpolate(
-                    fem.Expression(
+                    bc = fem.dirichletbc(np.float64(expression), dofs, sub)
+                    found.append((bc, lambda: None))
+                else:
+                    collapsed, _ = sub.collapse()
+                    target = fem.Function(collapsed)
+                    given = fem.Expression(
                         expression, collapsed.element.interpolation_points, comm=self.mesh.comm
                     )
-                )
-                dofs = fem.locate_dofs_topological((sub, collapsed), tdim - 1, facets)
-                found.append(fem.dirichletbc(target, dofs, sub))
-                self.fixed[id(found[-1])] = (found[-1], condition.pointer, "xyz".index(axis))
+                    target.interpolate(given)
+                    dofs = fem.locate_dofs_topological((sub, collapsed), tdim - 1, facets)
+                    bc = fem.dirichletbc(target, dofs, sub)
+                    found.append((bc, functools.partial(target.interpolate, given)))
+                self.fixed[id(bc)] = (bc, condition.pointer, "xyz".index(axis))
         return found
 
     def planes(self) -> list[Plane]:
@@ -855,85 +873,254 @@ class Solver:
         return found
 
     def solve_elasticity(self) -> None:
-        """Solve static linear elasticity and write displacement, stress and von Mises stress.
+        """Solve linear elasticity, at rest or in time, and write its fields.
 
         sigma = lambda tr(eps) I + 2 mu eps; in plane stress lambda is replaced by
         2 lambda mu / (lambda + 2 mu) (ADR 0066). A temperature takes away the stress of the
         strain it causes by itself (ADR 0108).
-        The stress is projected onto Lagrange elements of the mesh order, so it has
-        values at the mesh nodes.
         """
         elasticity = self.problem.elasticity
         assert elasticity is not None
         # validation requires `plane` exactly on a 2D mesh (ADR 0066)
         assert (self.problem.dimension == 2) == (elasticity.plane is not None)
         self.check_held()
-        start = time.perf_counter()
         names = ["youngs_modulus", "poisson_ratio"]
         if elasticity.temperature is not None or elasticity.temperature_file is not None:
             names.append("thermal_expansion")
-        self.check_properties(names)
-        parts = []
+        self.check_properties(names if self.problem.time is None else [*names, "density"])
+        self.materials = []
         for domain, dx in self.parts:
             E, nu, *rest = (self.property(domain, name) for name in names)
             expansion = rest[0] if rest else 0.0
-            parts.append((elastic_constants(E, nu, expansion, elasticity.plane), dx))
+            self.materials.append((elastic_constants(E, nu, expansion, elasticity.plane), dx))
+        if self.problem.time is not None:
+            self.solve_motion(self.problem.time)
+            return
 
-        def strain(w: Any) -> Any:
-            return ufl.sym(ufl.grad(w))
-
-        def stress(w: Any, of: ElasticConstants) -> Any:
-            identity = ufl.Identity(self.problem.dimension)
-            return of.in_plane * ufl.tr(strain(w)) * identity + 2 * of.mu * strain(w)
-
+        start = time.perf_counter()
         u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
-        form = sum(ufl.inner(stress(u, of), strain(v)) * dx for of, dx in parts)
-        if elasticity.body_force:
-            force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force")
-            form -= ufl.inner(force, v) * self.dx
-        warmer: Any = 0.0
+        warmer, _ = self.warmer(self.zero)
+        uh = fem.Function(self.V)
+        bcs, planes = [bc for bc, _ in self.displacement_conditions(self.zero)], self.planes()
+        problem = self.elastic_problem(self.forces(u, v, self.zero, warmer), uh, bcs, planes)
+        problem.solve()
+        self.check(problem, ELASTICITY_FIELDS[0], None)
+        self.timings["solve"] = time.perf_counter() - start
+
+        start = time.perf_counter()
+        stresses = self.stresses(uh, warmer)
+        for project in stresses.values():
+            project(None)
+        self.timings["stress"] = time.perf_counter() - start
+        for name, field in [
+            (ELASTICITY_FIELDS[0], uh),
+            *((n, p.into) for n, p in stresses.items()),
+        ]:
+            output = self.directory / f"{name}.vtkhdf"
+            vtkhdf.write_mesh(str(output), self.mesh)
+            self.write(output, field, 0.0)
+
+    def solve_motion(self, settings: TimeSettings) -> None:
+        """Solve linear elasticity in time with fixed steps (ADR 0119).
+
+        The displacement u and the velocity v follow du/dt = v and rho dv/dt = F(u), both by the
+        one scheme. The new velocity is ``slope * u + before``, which leaves u to solve for.
+        """
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        start = time.perf_counter()
+        pointer = self.problem.physics
+        steps = round((settings.end - settings.start) / settings.step)
+        dt = (settings.end - settings.start) / steps
+        t_new = fem.Constant(self.mesh, np.float64(settings.start))
+        t_old = fem.Constant(self.mesh, np.float64(settings.start))
+        u, w = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
+        uh, vh, u_old, v_old, u_older, v_older = (fem.Function(self.V) for _ in range(6))
+
+        conditions, planes = self.displacement_conditions(t_new), self.planes()
+        bcs = [bc for bc, _ in conditions]
+        for name, into in (("initial_displacement", uh), ("initial_velocity", vh)):
+            given = self.vector(getattr(elasticity, name), f"{pointer}/{name}", t_new)
+            points = self.V.element.interpolation_points
+            into.interpolate(fem.Expression(given, points, comm=self.mesh.comm))
+            self.require_finite(into.x.array, f"{pointer}/{name}", f"the {name} at a mesh node")
+        self.check_start(uh, directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes))
+        rates = [bc for bc, _ in self.displacement_conditions(t_new, rate=True)]
+        width = self.problem.dimension
+        for held in directions(self.V, [self.fixed[id(bc)] for bc in rates], planes):
+            at = slice(held.node * width, (held.node + 1) * width)
+            here = vh.x.array[at]
+            vh.x.array[at] = here + (held.value - float(held.along @ here)) * held.along
+        vh.x.scatter_forward()
+
+        warm_new, check_new = self.warmer(t_new)
+        warm_old, _ = self.warmer(t_old)
+
+        def motion(scheme: str) -> tuple[Any, Any]:
+            """Return the equation of one step, and the new velocity but for its u."""
+            slope, before = 1 / dt, -u_old / dt
+            speeding = (slope * u + before - v_old) / dt
+            forces = self.forces(u, w, t_new, warm_new)
+            if scheme == "crank_nicolson":
+                slope, before = 2 / dt, -2 * u_old / dt - v_old
+                speeding = (slope * u + before - v_old) / dt
+                forces = 0.5 * forces + 0.5 * self.forces(u_old, w, t_old, warm_old)
+            elif scheme == "bdf2":
+                slope, before = 1.5 / dt, (-4 * u_old + u_older) / (2 * dt)
+                speeding = (3 * (slope * u + before) - 4 * v_old + v_older) / (2 * dt)
+            inertia = sum(
+                self.property(domain, "density") * ufl.inner(speeding, w) * dx
+                for domain, dx in self.parts
+            )
+            points = self.V.element.interpolation_points
+            return inertia + forces, fem.Expression(
+                slope * uh + before, points, comm=self.mesh.comm
+            )
+
+        scheme = str(settings.scheme)
+        form, velocity = motion(scheme)
+        problem = self.elastic_problem(form, uh, bcs, planes)
+        first, first_velocity = problem, velocity
+        if scheme == "bdf2":  # which needs two steps behind it
+            form, first_velocity = motion("implicit_euler")
+            first = self.elastic_problem(form, uh, bcs, planes)
+
+        stresses = self.stresses(uh, warm_new)
+        written = {"displacement": uh, "velocity": vh, **{n: p.into for n, p in stresses.items()}}
+        for name in written:
+            vtkhdf.write_mesh(str(self.directory / f"{name}.vtkhdf"), self.mesh)
+
+        def output() -> None:
+            began = time.perf_counter()
+            for project in stresses.values():
+                project(float(t_new.value))
+            for name, field in written.items():
+                self.write(self.directory / f"{name}.vtkhdf", field, float(t_new.value))
+            self.timings["stress"] = self.timings.get("stress", 0.0) + time.perf_counter() - began
+
+        output()
+        for n in range(1, steps + 1):
+            for older, old, new in ((u_older, u_old, uh), (v_older, v_old, vh)):
+                older.x.array[:] = old.x.array
+                old.x.array[:] = new.x.array
+            t_old.value = settings.start + (n - 1) * dt
+            t_new.value = settings.start + n * dt
+            for _, update in conditions:
+                update()
+            check_new()
+            step = first if n == 1 else problem
+            if isinstance(step, HeldProblem):
+                step.hold(directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes))
+            step.solve()
+            # The matrix is the same at every step, and so is its factorisation.
+            step.solver.getPC().setReusePreconditioner(True)
+            self.check(step, "displacement", float(t_new.value), last=n == steps)
+            vh.interpolate(first_velocity if n == 1 else velocity)
+            vh.x.scatter_forward()
+            output()
+        self.timings["solve"] = time.perf_counter() - start - self.timings["stress"]
+        self.messages.append(
+            EngineMessage(severity="info", text=f"{steps} steps of {dt:g} s with {scheme}")
+        )
+
+    def check_start(self, u: fem.Function, held: list[Direction]) -> None:
+        """Refuse a start at which a condition does not hold: the body would jump at once."""
+        width = self.problem.dimension
+        values = [float(d.along @ u.x.array[d.node * width : (d.node + 1) * width]) for d in held]
+        largest = max([abs(d.value) for d in held], default=0.0)
+        largest = max(largest, float(np.max(np.abs(u.x.array), initial=0.0)))
+        largest = float(self.comm.allreduce(largest, op=MPI.MAX))
+        apart = [
+            (abs(v - d.value), d.pointer)
+            for v, d in zip(values, held, strict=True)
+            if abs(v - d.value) > SAME_START * largest
+        ]
+        found = [a for a in self.comm.allgather(max(apart, default=None)) if a is not None]
+        if found:
+            far, pointer = max(found)
+            raise CaseIssue(start_conflict(pointer, far))
+
+    def elastic_problem(
+        self, form: Any, u: fem.Function, bcs: list[fem.DirichletBC], planes: list[Plane]
+    ) -> LinearProblem:
+        """Make the linear problem for a displacement, with its conditions."""
+        problem = self.linear_problem(form, u, [] if planes else bcs, held=bool(planes))
+        if isinstance(problem, HeldProblem):
+            problem.hold(directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes))
+        if petsc_options_for(self.problem, self.comm.size).get("pc_type") == "gamg":
+            problem.A.setNearNullSpace(self.rigid_body_modes())
+        return problem
+
+    def warmer(self, t: Any) -> tuple[Any, Callable[[], None]]:
+        """Return how far the body is above its reference temperature, as UFL at ``t``.
+
+        With it comes a check of the temperature at the mesh nodes, which has been run once.
+        """
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
         pointer = f"{self.problem.physics}/temperature"
         if elasticity.temperature_file is not None:
             warmer = fem.Function(self.V.sub(0).collapse()[0])
             nodes = warmer.function_space.tabulate_dof_coordinates()
             computed = read_nodal(elasticity.temperature_file, HEAT_FIELDS[0], nodes, pointer)
             warmer.x.array[:] = computed - elasticity.reference_temperature
-        elif elasticity.temperature is not None:
-            nodal = fem.Function(self.V.sub(0).collapse()[0])
-            self.interpolate(elasticity.temperature, self.zero, pointer, nodal)  # only to check
-            warmer = self.value(elasticity.temperature, self.zero, pointer)
-            warmer = warmer - elasticity.reference_temperature
-        if elasticity.temperature is not None or elasticity.temperature_file is not None:
-            form -= sum(of.thermal * warmer * ufl.div(v) * dx for of, dx in parts)
+            return warmer, lambda: None
+        if elasticity.temperature is None:
+            return None, lambda: None
+        nodal = fem.Function(self.V.sub(0).collapse()[0])
+        check = functools.partial(self.interpolate, elasticity.temperature, t, pointer, nodal)
+        check()
+        given = self.value(elasticity.temperature, t, pointer)
+        return given - elasticity.reference_temperature, check
+
+    def strain(self, u: Any) -> Any:
+        """Return the small strain of a displacement."""
+        return ufl.sym(ufl.grad(u))
+
+    def in_plane(self, u: Any, of: ElasticConstants) -> Any:
+        """Return the stress of a displacement in the mesh's own directions, without heat."""
+        identity = ufl.Identity(self.problem.dimension)
+        return of.in_plane * ufl.tr(self.strain(u)) * identity + 2 * of.mu * self.strain(u)
+
+    def forces(self, u: Any, v: Any, t: Any, warmer: Any) -> Any:
+        """Return the form of the stress less the loads at ``t``, which is 0 at rest."""
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        form = sum(
+            ufl.inner(self.in_plane(u, of), self.strain(v)) * dx for of, dx in self.materials
+        )
+        if elasticity.body_force:
+            force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force", t)
+            form -= ufl.inner(force, v) * self.dx
+        if warmer is not None:
+            form -= sum(of.thermal * warmer * ufl.div(v) * dx for of, dx in self.materials)
         n = ufl.FacetNormal(self.mesh)
         for condition in elasticity.conditions:
             ds = self.ds(condition.tag)
             if condition.type == "traction":
-                traction = self.vector(condition.components, f"{condition.pointer}/value")
+                traction = self.vector(condition.components, f"{condition.pointer}/value", t)
                 form -= ufl.inner(traction, v) * ds
             elif condition.type == "pressure":
-                pressure = self.value(condition.pressure, self.zero, f"{condition.pointer}/value")
+                pressure = self.value(condition.pressure, t, f"{condition.pointer}/value")
                 form += pressure * ufl.inner(n, v) * ds
-        uh = fem.Function(self.V)
-        bcs, planes = self.displacement_conditions(), self.planes()
-        problem = self.linear_problem(form, uh, [] if planes else bcs, held=bool(planes))
-        if isinstance(problem, HeldProblem):
-            problem.hold(directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes))
-        if petsc_options_for(self.problem, self.comm.size).get("pc_type") == "gamg":
-            problem.A.setNearNullSpace(self.rigid_body_modes())
-        problem.solve()
-        self.check(problem, ELASTICITY_FIELDS[0], None)
-        self.timings["solve"] = time.perf_counter() - start
+        return form
 
-        start = time.perf_counter()
+    def stresses(self, u: fem.Function, warmer: Any) -> dict[str, Projection]:
+        """Return the projections that compute the stress and the von Mises stress of ``u``.
+
+        They are onto Lagrange elements of the mesh order, to have values at the mesh nodes.
+        """
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        warm = 0.0 if warmer is None else warmer
         stresses, von_mises = [], []
-        for of, dx in parts:
-            sigma = stress(uh, of) - of.thermal * warmer * ufl.Identity(self.problem.dimension)
+        for of, dx in self.materials:
+            sigma = self.in_plane(u, of) - of.thermal * warm * ufl.Identity(self.problem.dimension)
             if self.problem.dimension == 2:
                 # The out-of-plane stress: 0 in plane stress, lambda tr(eps) in plane strain.
                 szz = 0.0
                 if elasticity.plane == "strain":
-                    szz = of.lam * ufl.tr(strain(uh)) - of.thermal_zz * warmer
+                    szz = of.lam * ufl.tr(self.strain(u)) - of.thermal_zz * warm
                 sigma = ufl.as_tensor(
                     [
                         [sigma[0, 0], sigma[0, 1], 0.0],
@@ -944,14 +1131,10 @@ class Solver:
             deviator = sigma - ufl.tr(sigma) / 3 * ufl.Identity(3)
             stresses.append((sigma, dx))
             von_mises.append((ufl.sqrt(1.5 * ufl.inner(deviator, deviator)), dx))
-        stress_h = self.project(stresses, STRESS_SHAPE, ELASTICITY_FIELDS[1])
-        von_mises_h = self.project(von_mises, (), ELASTICITY_FIELDS[2])
-        self.timings["stress"] = time.perf_counter() - start
-
-        for name, field in zip(ELASTICITY_FIELDS, (uh, stress_h, von_mises_h), strict=True):
-            output = self.directory / f"{name}.vtkhdf"
-            vtkhdf.write_mesh(str(output), self.mesh)
-            self.write(output, field, 0.0)
+        return {
+            ELASTICITY_FIELDS[1]: Projection(self, stresses, STRESS_SHAPE, ELASTICITY_FIELDS[1]),
+            ELASTICITY_FIELDS[2]: Projection(self, von_mises, (), ELASTICITY_FIELDS[2]),
+        }
 
     def check_held(self) -> None:
         """Refuse a case whose displacement conditions leave an axis of the mesh free.
@@ -985,33 +1168,6 @@ class Solver:
         la.orthonormalize(modes)
         return PETSc.NullSpace().create(vectors=[mode.petsc_vec for mode in modes])
 
-    def project(
-        self, parts: list[tuple[Any, Any]], shape: tuple[int, ...], system: str
-    ) -> fem.Function:
-        """Return the L2 projection onto Lagrange elements of the mesh order.
-
-        ``parts`` has the expression on each domain, with the measure of that domain.
-        """
-        space = fem.functionspace(self.mesh, ("Lagrange", self.degree, shape))
-        p, q = ufl.TrialFunction(space), ufl.TestFunction(space)
-        projected = fem.Function(space)
-        direct = {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
-        form = ufl.inner(p, q) * self.dx - sum(ufl.inner(e, q) * dx for e, dx in parts)
-        problem = self.linear_problem(form, projected, [], options=direct)
-        problem.solve()
-        reason = self.record(problem, system, None)
-        if reason <= 0:
-            raise CaseIssue(
-                Issue(
-                    "backend.solver_failed",
-                    self.problem.physics,
-                    f"projecting the stress to the mesh nodes failed (PETSc reason {reason})",
-                    found=str(reason),
-                )
-            )
-        self.require_finite(projected.x.array, self.problem.physics, "the projected stress")
-        return projected
-
     # --- output ------------------------------------------------------------------------------
 
     def write(self, output: Path, u: fem.Function, t: float) -> None:
@@ -1039,6 +1195,39 @@ def rename_field(output: Path, field: str) -> None:
             if name in (b"u", "u"):
                 data.attrs.create(kind, np.bytes_(field))
         root["Steps"]["PointDataOffsets"].move("u", field)
+
+
+class Projection:
+    """The L2 projection of a stress onto Lagrange elements of the mesh order."""
+
+    def __init__(
+        self, solver: Solver, parts: list[tuple[Any, Any]], shape: tuple[int, ...], system: str
+    ) -> None:
+        """Set it up; ``parts`` has the expression on each domain, with that domain's measure."""
+        self.solver, self.system = solver, system
+        space = fem.functionspace(solver.mesh, ("Lagrange", solver.degree, shape))
+        p, q = ufl.TrialFunction(space), ufl.TestFunction(space)
+        self.into = fem.Function(space)
+        direct = {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
+        form = ufl.inner(p, q) * solver.dx - sum(ufl.inner(e, q) * dx for e, dx in parts)
+        self.problem = solver.linear_problem(form, self.into, [], options=direct)
+
+    def __call__(self, t: float | None) -> None:
+        """Project, at the time ``t`` of a run in time, into ``into``."""
+        solver = self.solver
+        self.problem.solve()
+        self.problem.solver.getPC().setReusePreconditioner(True)  # the matrix stays the same
+        reason = solver.record(self.problem, self.system, t)
+        if reason <= 0:
+            raise CaseIssue(
+                Issue(
+                    "backend.solver_failed",
+                    solver.problem.physics,
+                    f"projecting the stress to the mesh nodes failed (PETSc reason {reason})",
+                    found=str(reason),
+                )
+            )
+        solver.require_finite(self.into.x.array, solver.problem.physics, "the projected stress")
 
 
 class Newton:

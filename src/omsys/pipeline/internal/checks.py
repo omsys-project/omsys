@@ -413,6 +413,16 @@ def _together(parts: list[Term]) -> Term:
     )
 
 
+def _mean(new: Term, old: Term) -> Term:
+    """Return the mean of a term at the two ends of a time step."""
+    return Term(
+        new.term,
+        [0.5 * (p + q) for p, q in zip(new.values, old.values, strict=True)],
+        new.condition,
+        0.5 * (new.quadrature + old.quadrature),
+    )
+
+
 def _sum(terms: list[list[float]]) -> list[float]:
     return [math.fsum(column) for column in zip(*terms, strict=True)]
 
@@ -498,13 +508,7 @@ def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> lis
         rate = (new - old) / dt
     if scheme == "crank_nicolson":
         terms = [
-            Term(
-                n.term,
-                [0.5 * (p + q) for p, q in zip(n.values, o.values, strict=True)],
-                n.condition,
-                0.5 * (n.quadrature + o.quadrature),
-            )
-            for n, o in zip(supplies(new, t_new), supplies(old, t_old), strict=True)
+            _mean(n, o) for n, o in zip(supplies(new, t_new), supplies(old, t_old), strict=True)
         ]
     else:
         terms = supplies(new, t_new)
@@ -536,10 +540,10 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
     width = b.last.dimension
     axes = "xyz"[:width]
 
-    def vector(at: str, raw: dict[str, Any]) -> Callable[[Points], Any]:
+    def vector(at: str, raw: dict[str, Any], t: float) -> Callable[[Points], Any]:
         def values(w: Points) -> Any:
             return np.stack(
-                [b.value(f"{at}/{axis}", raw.get(axis), w.x, 0.0) for axis in axes], axis=-1
+                [b.value(f"{at}/{axis}", raw.get(axis), w.x, t) for axis in axes], axis=-1
             )
 
         return values
@@ -547,35 +551,75 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
     def given(at: str) -> bool:
         return b.expression(*(f"{at}/{axis}" for axis in axes))
 
-    terms = []
-    if block.get("body_force") is not None:
-        at = f"{pointer}/body_force"
-        force = vector(at, block["body_force"])
-        load = force if given(at) else None
-        terms.append(
-            _together([b.term("body_force", at, d, force, load=load) for d in domains_of(block)])
-        )
-    for index, condition in enumerate(block.get("boundary_conditions") or []):
-        at = f"{pointer}/boundary_conditions/{index}"
-        kind = condition["type"]
-        if kind == "traction":
-            traction = vector(f"{at}/value", condition["value"])
-            load = traction if given(f"{at}/value") else None
-            terms.append(b.term("traction", at, condition["boundary"], traction, load=load))
-        elif kind == "pressure":
-
-            def push(w: Points, at: str = at, c: dict[str, Any] = condition) -> Any:
-                p = b.value(f"{at}/value", c["value"], w.x, 0.0)
-                assert w.normals is not None
-                return -p[:, :, None] * w.normals[:, :, :width]
-
-            load = push if b.expression(f"{at}/value") else None
+    def loads(t: float) -> list[Term]:
+        terms = []
+        if block.get("body_force") is not None:
+            at = f"{pointer}/body_force"
+            force = vector(at, block["body_force"], t)
+            load = force if given(at) else None
             terms.append(
-                b.term("pressure", at, condition["boundary"], push, normals=True, load=load)
+                _together(
+                    [b.term("body_force", at, d, force, load=load) for d in domains_of(block)]
+                )
             )
-        elif kind in ("displacement", "symmetry"):
-            terms.append(Term("support", b.reaction(at, width), at))
-    return terms
+        for index, condition in enumerate(block.get("boundary_conditions") or []):
+            at = f"{pointer}/boundary_conditions/{index}"
+            kind = condition["type"]
+            if kind == "traction":
+                traction = vector(f"{at}/value", condition["value"], t)
+                load = traction if given(f"{at}/value") else None
+                terms.append(b.term("traction", at, condition["boundary"], traction, load=load))
+            elif kind == "pressure":
+
+                def push(w: Points, at: str = at, c: dict[str, Any] = condition) -> Any:
+                    p = b.value(f"{at}/value", c["value"], w.x, t)
+                    assert w.normals is not None
+                    return -p[:, :, None] * w.normals[:, :, :width]
+
+                load = push if b.expression(f"{at}/value") else None
+                terms.append(
+                    b.term("pressure", at, condition["boundary"], push, normals=True, load=load)
+                )
+        return terms
+
+    def supports() -> list[Term]:
+        conditions = enumerate(block.get("boundary_conditions") or [])
+        held = [f"{pointer}/boundary_conditions/{i}" for i, c in conditions if c["type"] in HELD]
+        return [Term("support", b.reaction(at, width), at) for at in held]
+
+    if (b.case.get("solver") or {}).get("time") is None:
+        return [*loads(0.0), *supports()]
+
+    velocity = fields_of(b.directory, b.record).get("velocity")
+    if velocity is None:
+        raise NotChecked("the run has no velocity result")
+    scheme = (applied(b.record, "time") or {}).get("scheme")
+    times = _times(velocity.file)
+    if scheme is None or len(times) < 2:
+        raise NotChecked("the result has fewer than two steps, or its scheme is not recorded")
+    t_new, t_old = times[-1], times[-2]
+    new, old = (read(velocity, t).values for t in (t_new, t_old))
+    speeding = (new - old) / (t_new - t_old)
+    if scheme == "bdf2" and len(times) >= 3:
+        older = read(velocity, times[-3]).values
+        speeding = (3 * new - 4 * old + older) / (2 * (t_new - t_old))
+    terms = loads(t_new)
+    if scheme == "crank_nicolson":
+        terms = [_mean(n, o) for n, o in zip(terms, loads(t_old), strict=True)]
+    parts = []
+    for region, material in domains_of(block).items():
+
+        def inertia(w: Points, material: str = material) -> Any:
+            density = b.property(material, "density", w.x, w.x[:, :, 0])
+            return -density[:, :, None] * w.interpolate(speeding)[:, :, :width]
+
+        varies = b.si.property_form(material, "density") != "constant"
+        parts.append(b.term("inertia", None, region, inertia, load=inertia if varies else None))
+    return [*terms, *supports(), _together(parts)]
+
+
+HELD = ("displacement", "symmetry")
+"""The conditions whose force on the body the backend reports."""
 
 
 BALANCES: dict[str, Callable[[Balance, str, dict[str, Any], FieldOf], list[Term]]] = {

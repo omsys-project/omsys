@@ -39,6 +39,7 @@ from .problem import (
 )
 
 Preconditioner = Literal["none", "jacobi", "ilu", "amg"]
+Scheme = Literal["implicit_euler", "bdf2", "crank_nicolson"]
 
 
 # --- checks ---------------------------------------------------------------------------------
@@ -65,7 +66,8 @@ def physics_issues(case: SICase) -> list[Issue]:
     for name, block in case.case.physics.items():
         physics = block.root
         if isinstance(physics, LinearElasticity):
-            issues += _elasticity_issues(plain(name), physics, known_dimension(case))
+            if case.analysis == "steady":  # in time, inertia holds the body (ADR 0119)
+                issues += _elasticity_issues(plain(name), physics, known_dimension(case))
             continue
         if not isinstance(physics, HeatTransfer):
             continue  # no native problem: refused by the manifest check
@@ -114,6 +116,8 @@ def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | No
 def unheld_axes(problem: PhysicsProblem) -> Issue | None:
     """Return the issue of an elastic body free along an axis of its mesh, if it is."""
     assert problem.elasticity is not None
+    if problem.time is not None:
+        return None  # its inertia holds it (ADR 0119)
     if any(condition.type == "symmetry" for condition in problem.elasticity.conditions):
         return None  # the core has checked which way each plane faces (ADR 0118)
     held = {
@@ -178,7 +182,10 @@ def problem_fields(
         "linear": linear_settings(case, default_preconditioner),
     }
     if isinstance(physics, LinearElasticity):
-        return fields | {"elasticity": _elasticity(case, base, physics, mesh)}
+        return fields | {
+            "elasticity": _elasticity(case, base, physics, mesh),
+            "time": time_settings(case, "crank_nicolson"),
+        }
     return fields | _heat(case, base, physics, mesh)
 
 
@@ -187,7 +194,7 @@ def _names(physics: HeatTransfer | LinearElasticity) -> tuple[str, ...]:
     if isinstance(physics, HeatTransfer):
         return ("conductivity", "density", "specific_heat")
     expands = ("thermal_expansion",) if physics.temperature is not None else ()
-    return ("youngs_modulus", "poisson_ratio", *expands)
+    return ("youngs_modulus", "poisson_ratio", "density", *expands)
 
 
 def properties(case: SICase, name: str, wanted: Sequence[str]) -> dict[str, Property]:
@@ -251,21 +258,21 @@ def newton_settings(case: SICase, base: str) -> NewtonSettings | None:
     return NewtonSettings.model_validate(asked)
 
 
-def time_settings(case: SICase) -> TimeSettings | None:
+def time_settings(case: SICase, default: Scheme = "implicit_euler") -> TimeSettings | None:
     """Return the time stepping, with who chose the scheme; None for a steady run."""
     solver = case.case.solver
     if solver is None or solver.time is None:
         return None
     t = solver.time
     # The schema's default fills `scheme` too: only one the case wrote is the case's.
-    scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] | None = None
+    scheme: Scheme | None = None
     if "scheme" in t.model_fields_set:
         scheme = plain(t.scheme)
     scheme_by: Literal["case", "default", "character", "retry"] = "case"
     if scheme is None and case.choices is not None and case.choices.time_scheme:
         scheme, scheme_by = case.choices.time_scheme, case.choices.chosen_by
     elif scheme is None:
-        scheme, scheme_by = "implicit_euler", "default"
+        scheme, scheme_by = default, "default"
     return TimeSettings(
         start=float(plain(t.start)) if t.start is not None else 0.0,
         end=float(plain(t.end)),
@@ -299,6 +306,12 @@ def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) 
     return Elasticity(
         plane=plain(physics.plane),
         body_force=vector_components(case, f"{base}/body_force", physics.body_force),
+        initial_displacement=vector_components(
+            case, f"{base}/initial_displacement", physics.initial_displacement
+        ),
+        initial_velocity=vector_components(
+            case, f"{base}/initial_velocity", physics.initial_velocity
+        ),
         **_thermal(case, base, physics),
         conditions=conditions,
     )

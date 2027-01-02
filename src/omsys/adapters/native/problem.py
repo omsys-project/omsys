@@ -56,6 +56,8 @@ Axis = Literal["x", "y", "z"]
 HEAT_FIELDS = ("temperature",)
 ELASTICITY_FIELDS = ("displacement", "stress", "von_mises_stress")
 """The result fields the solver writes, one VTKHDF file each (ADR 0057, ADR 0069)."""
+MOTION_FIELDS = ("displacement", "velocity", "stress", "von_mises_stress")
+"""Those of an elastic body in time (ADR 0119)."""
 
 
 class ElasticCondition(Message):
@@ -78,6 +80,9 @@ class Elasticity(Message):
     plane: Literal["stress", "strain"] | None
     """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
     body_force: dict[Axis, Value] = Field(default_factory=dict)
+    initial_displacement: dict[Axis, Value] = Field(default_factory=dict)
+    initial_velocity: dict[Axis, Value] = Field(default_factory=dict)
+    """The state a run in time starts from (ADR 0119)."""
     temperature: Value | None = None
     """The body's temperature (K); None without thermal expansion (ADR 0108), and where
     ``temperature_file`` has it."""
@@ -201,6 +206,19 @@ def sliding(pointer: str, free: list[str]) -> Issue:
         + ", so the body is free to move that way and the displacement is not determined",
         found=", ".join(free),
         fix="add a displacement condition with " + ", ".join(f"`{a}`" for a in free),
+    )
+
+
+def start_conflict(pointer: str, apart: float) -> Issue:
+    """Return the issue of a body whose initial displacement a condition does not hold at."""
+    return Issue(
+        "backend.start_conflict",
+        pointer,
+        f"at the start the initial displacement is up to {apart:g} m away from what this "
+        "condition prescribes, so the body would jump there at once",
+        found=f"{apart:g} m",
+        fix="let the initial displacement meet the condition, or prescribe a displacement that "
+        "starts from it and grows with t",
     )
 
 

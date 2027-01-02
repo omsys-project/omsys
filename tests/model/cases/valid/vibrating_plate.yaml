@@ -1,0 +1,19 @@
+# A plate held on one side, pushed and let go: it vibrates.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.3 m}
+materials: {steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3, density: 7850 kg/m^3}}
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    initial_displacement: {x: 0 m}
+    initial_velocity: {x: {expression: "x", unit: m/s}}
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m, y: 0 m}
+      - {boundary: xmax, type: pressure, value: {expression: "1 - t/0.0002", unit: MPa}}
+solver:
+  time: {end: 0.2 ms, step: 0.02 ms}

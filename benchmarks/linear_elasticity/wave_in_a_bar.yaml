@@ -1,0 +1,33 @@
+benchmark: omsys-benchmark/v1
+title: Free vibration of a bar
+description: >-
+  A body that vibrates freely: the speed of a wave, and that nothing damps it. The L2 error of
+  the displacement must fall as h^2.
+problem: |
+  A steel bar 1 m long, held at $x = 0$ and free at the other end, is stretched and let go. Its sides
+  cannot move outwards, so the wave along it travels at $c = \sqrt{(\lambda + 2\mu)/\rho}$; with
+  $E = 200$ GPa, $\nu = 0.25$ and $\rho = 8000$ kg/m³, $c = \sqrt{3 \times 10^7}$ m/s. Released from
+  $u_x = a \sin(\pi x / 2)$ with $a = 0.1$ mm, it vibrates in its first mode for ever:
+
+  $$u_x = a \sin\!\left(\frac{\pi x}{2}\right) \cos\!\left(\frac{\pi c\,t}{2}\right)$$
+
+  The period is 0.73 ms. The run ends at 0.5 ms, where an error in the frequency shows, with steps so
+  short that the error is that of the mesh: of order 2 for linear elements.
+
+  The case leaves the time scheme out, and omsys chooses Crank-Nicolson, which takes no energy from
+  the vibration.
+source: 'K. F. Graff, "Wave motion in elastic solids", Oxford University Press, 1975, chapter 2
+  (longitudinal vibration of a finite rod), with the wave speed of uniaxial strain.'
+case: wave_in_a_bar.case.yaml
+exact:
+  displacement: ["1e-4*sin(pi*x/2)*cos(pi/2*sqrt(3e7)*t)", "0", "0"]
+refinement:
+  pointer: /mesh/size
+  values: [0.1 m, 0.05 m]
+rules:
+- rule: convergence_rate
+  field: displacement
+  norm: l2
+  expected: 2
+  tolerance: 0.1
+  reason: linear elements are of order 2 in the L2 norm

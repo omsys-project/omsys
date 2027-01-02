@@ -2,19 +2,19 @@
 
 <!-- Generated from the omsys/v0.1 schema; do not edit. See ADR 0047. -->
 
-Small deformations of a linear elastic, isotropic solid under static loads.
+Small deformations of a linear elastic, isotropic solid, at rest under its loads or moving in time.
 
 ## Equation
 
 ```text
-−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I,  ε = (∇u + ∇uᵀ)/2
+ρ ∂²u/∂t² − ∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I,  ε = (∇u + ∇uᵀ)/2
 ```
 
 ## Assumptions
 
 - Small displacements and strains: geometry and loads are taken in the undeformed state.
 - Hooke's law for an isotropic material: λ = Eν / ((1 + ν)(1 − 2ν)) and μ = E / (2(1 + ν)).
-- Static: loads are applied slowly, so inertia is neglected; omsys/v0.1 has no transient elasticity.
+- Without `solver.time` the body is at rest: loads are applied slowly, and inertia is neglected. In time, nothing damps the motion but the time scheme.
 - On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.
 - The body expands by α (T − T_ref) in every direction, with a temperature the deformation does not change. In plane stress the thickness is free to expand, in plane strain it is not.
 - Material properties constant (omsys/v0.1).
@@ -55,9 +55,10 @@ physics:
 
 | Property | Symbol | SI unit | Needed for | Allowed values | May vary with |
 |---|---|---|---|---|---|
-| `youngs_modulus` | E | `Pa` | steady | > 0 | position |
-| `poisson_ratio` | ν | `1` | steady | -1 < value < 0.5 | position |
+| `youngs_modulus` | E | `Pa` | steady, transient | > 0 | position |
+| `poisson_ratio` | ν | `1` | steady, transient | -1 < value < 0.5 | position |
 | `thermal_expansion` | α | `1/K` | optional | any | position |
+| `density` | ρ | `kg/m^3` | transient | > 0 | position |
 | `yield_strength` | σ_y | `Pa` | optional | > 0 | — |
 
 ## Parameters
@@ -67,6 +68,8 @@ physics:
 | `body_force` | f | `N/m^3` | optional | Body force per unit volume, by component; default 0. |
 | `temperature` | T | `K` | optional | Temperature of the body, which `{from: BLOCK}` takes from a `heat_transfer` block; without it, there is no thermal expansion. |
 | `reference_temperature` | T_ref | `K` | optional | Temperature without thermal expansion; required with `temperature`. |
+| `initial_displacement` | u₀ | `m` | transient | Displacement at the start, by component; runs in time only. |
+| `initial_velocity` | v₀ | `m/s` | transient | Velocity at the start, by component; runs in time only. |
 
 ## Optional parts
 
@@ -90,6 +93,7 @@ A backend lists those it solves under `features` in its manifest, and refuses a 
 | Field | Symbol | Rank | SI unit | Description |
 |---|---|---|---|---|
 | `displacement` | u | vector | `m` | Primary unknown. |
+| `velocity` | v | vector | `m/s` | ∂u/∂t; runs in time only. |
 | `stress` | σ | tensor | `Pa` | Cauchy stress σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I; in plane stress σzz = 0, in plane strain σzz = ν(σxx + σyy) − E α (T − T_ref). |
 | `von_mises_stress` | σ_vM | scalar | `Pa` | Von Mises equivalent stress, √(3/2 s:s) with s the deviatoric part of σ. |
 
@@ -102,9 +106,10 @@ A backend lists those it solves under `features` in its manifest, and refuses a 
 | Run | Type | Linearity | Symmetric | Definiteness | Notes |
 |---|---|---|---|---|---|
 | steady | elliptic | linear | yes | positive definite | Positive semi-definite and singular when the displacement conditions leave a rigid-body motion free. |
+| transient | hyperbolic | linear | yes | positive definite | The body's inertia holds it, so no boundary needs a displacement condition. |
 
 ## Balance
 
-Checked after every run (force balance, in `N`; per metre of thickness in 2D): The forces on the body add up to zero, component by component: Σ (body force, traction, pressure, supports) = 0.
+Checked after every run (force balance, in `N`; per metre of thickness in 2D): The forces on the body add up to its mass times its acceleration, and to zero at rest, component by component: Σ (body force, traction, pressure, supports) − inertia = 0.
 
-Terms: `body_force`, `traction`, `pressure`, `support`.
+Terms: `body_force`, `traction`, `pressure`, `support`, `inertia`.

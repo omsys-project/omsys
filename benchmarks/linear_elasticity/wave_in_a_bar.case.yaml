@@ -1,0 +1,19 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: wave_in_a_bar.geo}
+mesh: {generator: gmsh, size: 0.1 m}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.25, density: 8000 kg/m^3}
+physics:
+  bar:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: strain
+    initial_displacement: {x: {expression: "0.1*sin(pi*x/2)", unit: mm}}
+    initial_velocity: {x: 0 m/s}
+    boundary_conditions:
+      - {boundary: held, type: displacement, x: 0 m}
+      - {boundary: sides, type: displacement, y: 0 m}
+solver:
+  time: {end: 0.5 ms, step: 0.001 ms}

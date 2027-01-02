@@ -792,8 +792,18 @@
           "$ref": "#/$defs/vector_field",
           "x-omsys-dimension": "force_density"
         },
+        "initial_displacement": {
+          "description": "Displacement at the start of a run in time, by component; components left out are 0.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "length"
+        },
+        "initial_velocity": {
+          "description": "Velocity at the start of a run in time, by component; components left out are 0. On a boundary held by a condition, the condition's own velocity holds.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "velocity"
+        },
         "temperature": {
-          "description": "The body's temperature T, which makes it expand or shrink: a value, an expression in x, y and z, or `{from: BLOCK}` for the temperature that a `heat_transfer` block of the case on the same region computes. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.",
+          "description": "The body's temperature T, which makes it expand or shrink: a value, an expression in x, y, z and, in time, t, or `{from: BLOCK}` for the temperature that a `heat_transfer` block of the case on the same region computes. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.",
           "x-omsys-dimension": "temperature",
           "oneOf": [{ "$ref": "#/$defs/scalar_field" }, { "$ref": "#/$defs/field_of_block" }]
         },
@@ -824,12 +834,12 @@
       ],
       "x-omsys-catalog": {
         "name": "linear_elasticity",
-        "summary": "Small deformations of a linear elastic, isotropic solid under static loads.",
-        "equation": "−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I,  ε = (∇u + ∇uᵀ)/2",
+        "summary": "Small deformations of a linear elastic, isotropic solid, at rest under its loads or moving in time.",
+        "equation": "ρ ∂²u/∂t² − ∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I,  ε = (∇u + ∇uᵀ)/2",
         "assumptions": [
           "Small displacements and strains: geometry and loads are taken in the undeformed state.",
           "Hooke's law for an isotropic material: λ = Eν / ((1 + ν)(1 − 2ν)) and μ = E / (2(1 + ν)).",
-          "Static: loads are applied slowly, so inertia is neglected; omsys/v0.1 has no transient elasticity.",
+          "Without `solver.time` the body is at rest: loads are applied slowly, and inertia is neglected. In time, nothing damps the motion but the time scheme.",
           "On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.",
           "The body expands by α (T − T_ref) in every direction, with a temperature the deformation does not change. In plane stress the thickness is free to expand, in plane strain it is not.",
           "Material properties constant (omsys/v0.1)."
@@ -897,6 +907,20 @@
             "dimension": "temperature",
             "required_for": [],
             "description": "Temperature without thermal expansion; required with `temperature`."
+          },
+          {
+            "name": "initial_displacement",
+            "symbol": "u₀",
+            "dimension": "length",
+            "required_for": ["transient"],
+            "description": "Displacement at the start, by component; runs in time only."
+          },
+          {
+            "name": "initial_velocity",
+            "symbol": "v₀",
+            "dimension": "velocity",
+            "required_for": ["transient"],
+            "description": "Velocity at the start, by component; runs in time only."
           }
         ],
         "features": [
@@ -915,7 +939,7 @@
             "symbol": "E",
             "dimension": "stress",
             "varies_with": ["position"],
-            "required_for": ["steady"],
+            "required_for": ["steady", "transient"],
             "range": { "exclusive_minimum": 0 }
           },
           {
@@ -923,7 +947,7 @@
             "symbol": "ν",
             "dimension": "dimensionless",
             "varies_with": ["position"],
-            "required_for": ["steady"],
+            "required_for": ["steady", "transient"],
             "range": { "exclusive_minimum": -1, "exclusive_maximum": 0.5 }
           },
           {
@@ -932,6 +956,16 @@
             "dimension": "thermal_expansion",
             "varies_with": ["position"],
             "required_for": []
+          },
+          {
+            "name": "density",
+            "symbol": "ρ",
+            "dimension": "density",
+            "varies_with": ["position"],
+            "required_for": ["transient"],
+            "range": {
+              "exclusive_minimum": 0
+            }
           },
           {
             "name": "yield_strength",
@@ -974,6 +1008,13 @@
             "description": "Primary unknown."
           },
           {
+            "name": "velocity",
+            "symbol": "v",
+            "dimension": "velocity",
+            "rank": "vector",
+            "description": "∂u/∂t; runs in time only."
+          },
+          {
             "name": "stress",
             "symbol": "σ",
             "dimension": "stress",
@@ -996,13 +1037,20 @@
             "definiteness": "positive_definite",
             "type": "elliptic",
             "notes": "Positive semi-definite and singular when the displacement conditions leave a rigid-body motion free."
+          },
+          "transient": {
+            "linearity": "linear",
+            "symmetric": true,
+            "definiteness": "positive_definite",
+            "type": "hyperbolic",
+            "notes": "The body's inertia holds it, so no boundary needs a displacement condition."
           }
         },
         "balance": {
           "name": "force",
-          "statement": "The forces on the body add up to zero, component by component: Σ (body force, traction, pressure, supports) = 0.",
+          "statement": "The forces on the body add up to its mass times its acceleration, and to zero at rest, component by component: Σ (body force, traction, pressure, supports) − inertia = 0.",
           "unit": "N",
-          "terms": ["body_force", "traction", "pressure", "support"]
+          "terms": ["body_force", "traction", "pressure", "support", "inertia"]
         }
       }
     },

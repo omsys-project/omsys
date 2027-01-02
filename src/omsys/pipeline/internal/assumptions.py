@@ -29,8 +29,8 @@ Found = tuple[float, float | None]
 Material = dict[str, Any]
 """A material as the case gives it in SI; a property that varies with the position is the
 function of the points that gives it (ADR 0110)."""
-Warmer = Callable[[Any], Any] | None
-"""How far an elastic body's temperature is above the reference, at points; None without
+Warmer = Callable[[Any, float], Any] | None
+"""How far an elastic body's temperature is above the reference, at points and a time; None without
 thermal expansion."""
 
 
@@ -91,9 +91,9 @@ def displacement(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return how far the body moves relative to itself, over its size."""
     np, _ = modules()
     del part
-    data = read(_field(fields, "displacement"), None)
-    size = float(np.linalg.norm(np.ptp(data.points, axis=0)))
-    return float(np.linalg.norm(np.ptp(data.values, axis=0))) / size, None
+    steps = _steps(_field(fields, "displacement"))
+    size = float(np.linalg.norm(np.ptp(steps[0].points, axis=0)))
+    return max(float(np.linalg.norm(np.ptp(s.values, axis=0))) for s in steps) / size, None
 
 
 def strain(fields: dict[str, FieldOf], part: Part) -> Found:
@@ -102,7 +102,11 @@ def strain(fields: dict[str, FieldOf], part: Part) -> Found:
     The expansion with the temperature is part of it (ADR 0108).
     """
     np, _ = modules()
-    data = read(_field(fields, "stress"), None)
+    return float(np.max([_strain(d, part) for d in _steps(_field(fields, "stress"))])), None
+
+
+def _strain(data: Read, part: Part) -> float:
+    np, _ = modules()
     nodes = part.nodes(data)
     at = data.points[nodes]
     e, nu = (np.broadcast_to(_at(part.material, p, at), len(at))[:, None, None] for p in HOOKE)
@@ -110,19 +114,24 @@ def strain(fields: dict[str, FieldOf], part: Part) -> Found:
     trace = np.trace(stress, axis1=1, axis2=2)
     strains = ((1 + nu) * stress - nu * trace[:, None, None] * np.eye(3)) / e
     if part.warmer is not None:
-        expansion = _at(part.material, "thermal_expansion", at) * part.warmer(at)
+        expansion = _at(part.material, "thermal_expansion", at) * part.warmer(at, data.time or 0.0)
         strains = strains + expansion[:, None, None] * np.eye(3)
     if not np.all(np.isfinite(strains)):
-        return math.nan, None
-    return float(np.max(np.abs(np.linalg.eigvalsh(strains)))), None
+        return math.nan
+    return float(np.max(np.abs(np.linalg.eigvalsh(strains))))
 
 
 def von_mises(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return the largest von Mises stress, and the yield strength."""
     np, _ = modules()
     limit = _given(part.material, "yield_strength")
-    data = read(_field(fields, "von_mises_stress"), None)
-    return float(np.max(data.values[part.nodes(data)])), limit
+    steps = _steps(_field(fields, "von_mises_stress"))
+    return max(float(np.max(s.values[part.nodes(s)])) for s in steps), limit
+
+
+def _steps(of: FieldOf) -> list[Read]:
+    """Read a field at every time the run wrote; once for a steady run."""
+    return [read(of, t) for t in _times(of.file)]
 
 
 def _temperatures(fields: dict[str, FieldOf], part: Part, best: Callable[..., Any]) -> float:
@@ -148,7 +157,9 @@ def density_change(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return the largest relative change of the density with the temperature."""
     np, _ = modules()
     assert part.warmer is not None, "checked with gravity only"
-    above = part.warmer(np.array([_temperatures(fields, part, best) for best in (np.min, np.max)]))
+    above = part.warmer(
+        np.array([_temperatures(fields, part, best) for best in (np.min, np.max)]), 0.0
+    )
     return float(np.max(np.abs(above))) * abs(_given(part.material, "volumetric_expansion")), None
 
 
@@ -201,13 +212,13 @@ def _warmer(si: SICase, name: str, block: Block) -> Warmer:
     pointer = f"/physics/{escape(name)}/temperature"
     conversion, computed = si.expressions.get(pointer), si.given.get(pointer)
 
-    def at(points: Any) -> Any:
+    def at(points: Any, t: float) -> Any:
         np, _ = modules()
         if computed is not None:
             return at_nodes(computed.file, computed.field, points) - reference
         if conversion is None:
             return np.full(len(points), float(given) - reference)
-        found = conversion.scale * evaluate_array(conversion.tree, points, 0.0)
+        found = conversion.scale * evaluate_array(conversion.tree, points, t)
         return np.broadcast_to(found + conversion.offset - reference, (len(points),))
 
     return at
@@ -215,7 +226,12 @@ def _warmer(si: SICase, name: str, block: Block) -> Warmer:
 
 def _above(reference: float) -> Warmer:
     """Return how far temperatures, not points, are above the reference."""
-    return lambda temperatures: temperatures - reference
+
+    def above(temperatures: Any, t: float) -> Any:
+        del t  # the temperatures are those of a time already
+        return temperatures - reference
+
+    return above
 
 
 def _parts(

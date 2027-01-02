@@ -861,6 +861,12 @@ register(
         "Add the condition the issue names.",
     ),
     ErrorCode(
+        "backend.start_conflict",
+        "error",
+        "The initial displacement of a body does not meet a condition on its displacement.",
+        "Start from a displacement the condition holds at, or let the condition grow from it.",
+    ),
+    ErrorCode(
         "backend.symmetry_not_flat",
         "error",
         "A boundary with a `symmetry` condition does not lie in one plane.",

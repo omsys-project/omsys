@@ -1,0 +1,30 @@
+benchmark: omsys-benchmark/v1
+title: Stretching block, implicit Euler
+description: >-
+  Time integration of a moving elastic body with implicit Euler, which must be of order 1.
+problem: |
+  A block that stretches back and forth along x, $u = (A\,x \sin t,\ 0)$ with $A = 1$ mm/m, in plane
+  strain: $E = 1000$ Pa, $\nu = 0.25$ and $\rho = 1000$ kg/m³, so that $\lambda + 2\mu = 1.2\,E$.
+  The stress $\sigma_{xx} = 1.2\,E\,A \sin t$ is uniform, which gives the traction at $x = 1$ m, and
+  the body force $-\rho A\,x \sin t$ supplies the acceleration. The block starts undeformed with the
+  velocity $A\,x$.
+
+  The displacement is linear in space, so every mesh represents it exactly and the error at
+  $t = 1$ s is that of the time integration alone. The implicit Euler scheme is of order 1: halving
+  the step must divide the error by 2.
+source: 'Time integration orders: E. Hairer and G. Wanner, "Solving ordinary differential
+  equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapters
+  IV.3 and V.1 (implicit Euler order 1, BDF2 and Crank-Nicolson order 2).'
+case: motion_implicit_euler.case.yaml
+exact:
+  displacement: ["0.001*x*sin(t)", "0", "0"]
+refinement:
+  pointer: /solver/time/step
+  values: [0.02 s, 0.01 s]
+rules:
+- rule: temporal_rate
+  field: displacement
+  norm: l2
+  expected: 1
+  tolerance: 0.1
+  reason: the implicit Euler scheme is of order 1 in time

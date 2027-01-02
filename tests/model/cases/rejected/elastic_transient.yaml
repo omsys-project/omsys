@@ -1,4 +1,6 @@
-# issue: model.unsupported_analysis "/solver/time"
+# issue: model.missing_parameter "/physics/plate"
+# issue: model.missing_parameter "/physics/plate"
+# issue: material.missing_property "/materials/steel"
 schema: omsys/v0.1
 problem:
   kind: field

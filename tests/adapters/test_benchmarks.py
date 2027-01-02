@@ -66,8 +66,12 @@ REFUSED = {
         "heat_transfer/two_slabs": STEADY_ONLY,
         "linear_elasticity/bent_block": SIMPLICES_ONLY,
         "linear_elasticity/cylinder_sector": NO_SYMMETRY,
+        "linear_elasticity/motion_bdf2": STEADY_ONLY,
+        "linear_elasticity/motion_crank_nicolson": STEADY_ONLY,
+        "linear_elasticity/motion_implicit_euler": STEADY_ONLY,
         "linear_elasticity/tension_two_ranks": ONE_PROCESS,
         "linear_elasticity/tilted_block": NO_SYMMETRY,
+        "linear_elasticity/wave_in_a_bar": STEADY_ONLY,
     },
 }
 

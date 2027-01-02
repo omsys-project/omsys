@@ -161,7 +161,14 @@ ELASTIC = [
             ("material.out_of_range", "/materials/rubber/youngs_modulus"),
         ],
     ),
-    ("elastic_transient.yaml", [("model.unsupported_analysis", "/solver/time")]),
+    (
+        "elastic_transient.yaml",
+        [
+            ("material.missing_property", "/materials/steel"),
+            ("model.missing_parameter", "/physics/plate"),
+            ("model.missing_parameter", "/physics/plate"),
+        ],
+    ),
 ]
 
 

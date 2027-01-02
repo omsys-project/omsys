@@ -277,7 +277,7 @@ class _Words:
             sentences.append(
                 f"Its temperature is {written}; it expands from its shape at {reference}."
             )
-        for key in ("initial_temperature", "initial_velocity"):
+        for key in ("initial_temperature", "initial_displacement", "initial_velocity"):
             if block.get(key) is not None:
                 written = self.vector(f"/physics/{name}/{key}", block[key])
                 sentences.append(f"At the start the {key.removeprefix('initial_')} is {written}.")

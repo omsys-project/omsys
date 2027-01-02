@@ -1,0 +1,22 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.5 m}
+materials:
+  soft: {youngs_modulus: 1000 Pa, poisson_ratio: 0.25, density: 1000 kg/m^3}
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: soft
+    plane: strain
+    body_force: {x: {expression: "-x*sin(t)", unit: N/m^3}}
+    initial_displacement: {x: 0 m}
+    initial_velocity: {x: {expression: "x", unit: mm/s}}
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m}
+      - {boundary: ymin, type: displacement, y: 0 m}
+      - {boundary: ymax, type: displacement, y: 0 m}
+      - {boundary: xmax, type: traction, value: {x: {expression: "1.2*sin(t)", unit: Pa}}}
+solver:
+  time: {end: 1 s, step: 0.1 s, scheme: crank_nicolson}

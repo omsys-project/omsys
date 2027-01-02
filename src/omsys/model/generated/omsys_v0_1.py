@@ -943,12 +943,24 @@ class LinearElasticity(BaseModel):
     """
     Body force per unit volume f, such as density times gravity. Default 0.
     """
+    initial_displacement: Annotated[
+        VectorField | None, Field(json_schema_extra={"x-omsys-dimension": "length"})
+    ] = None
+    """
+    Displacement at the start of a run in time, by component; components left out are 0.
+    """
+    initial_velocity: Annotated[
+        VectorField | None, Field(json_schema_extra={"x-omsys-dimension": "velocity"})
+    ] = None
+    """
+    Velocity at the start of a run in time, by component; components left out are 0. On a boundary held by a condition, the condition's own velocity holds.
+    """
     temperature: Annotated[
         ScalarField | FieldOfBlock | None,
         Field(json_schema_extra={"x-omsys-dimension": "temperature"}),
     ] = None
     """
-    The body's temperature T, which makes it expand or shrink: a value, an expression in x, y and z, or `{from: BLOCK}` for the temperature that a `heat_transfer` block of the case on the same region computes. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.
+    The body's temperature T, which makes it expand or shrink: a value, an expression in x, y, z and, in time, t, or `{from: BLOCK}` for the temperature that a `heat_transfer` block of the case on the same region computes. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.
     """
     reference_temperature: Annotated[
         Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})

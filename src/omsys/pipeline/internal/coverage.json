@@ -146,6 +146,14 @@
         "linear_elasticity/pressure_tension",
         "linear_elasticity/standing_plate"
       ]
+    },
+    "transient": {
+      "fenicsx": [
+        "linear_elasticity/motion_bdf2",
+        "linear_elasticity/motion_crank_nicolson",
+        "linear_elasticity/motion_implicit_euler",
+        "linear_elasticity/wave_in_a_bar"
+      ]
     }
   },
   "thermal_flow": {

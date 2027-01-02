@@ -125,3 +125,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0116](0116-flow-in-three-dimensions.md) | Flow in three dimensions | Accepted |
 | [0117](0117-round-and-combined-shapes.md) | Round and combined shapes | Accepted |
 | [0118](0118-planes-of-symmetry.md) | Planes of symmetry in any direction | Accepted |
+| [0119](0119-elastic-bodies-in-time.md) | Elastic bodies in time | Accepted |

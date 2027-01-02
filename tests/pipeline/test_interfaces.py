@@ -380,6 +380,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.stress_smoothed",
         "backend.non_finite_value",
         "backend.not_well_posed",
+        "backend.start_conflict",
         "backend.symmetry_not_flat",
         "backend.conflicting_supports",
         "backend.precice_missing",

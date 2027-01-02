@@ -110,6 +110,8 @@ class HeldProblem(LinearProblem):  # type: ignore[misc]
     """A linear problem for a displacement held in any directions."""
 
     held: list[Direction]
+    whole: Any = None
+    """The matrix without the conditions, kept for the next time step."""
 
     def hold(self, held: list[Direction]) -> None:
         """Set the held directions of this rank's nodes."""
@@ -122,7 +124,11 @@ class HeldProblem(LinearProblem):  # type: ignore[misc]
         first = index_map.local_range[0]
         rows = index_map.size_local * width
 
-        whole = self.A
+        if self.whole is None:
+            self.whole = self.A
+        else:
+            self.A.destroy()  # of the last step
+        whole = self.whole
         whole.zeroEntries()
         assemble_matrix(whole, self.a)
         whole.assemble()
@@ -166,7 +172,7 @@ class HeldProblem(LinearProblem):  # type: ignore[misc]
 
         self.solver.setOperators(held)
         self._A = held
-        for done in (whole, taken_out, kept, moved, diagonal):
+        for done in (taken_out, kept, moved, diagonal):
             done.destroy()
         self.solver.solve(rhs, self.x)
         given.destroy()

@@ -19,7 +19,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | | |
 |---|---|
 | Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
-| | `linear_elasticity`: displacement (by component), symmetry on a plane in any direction ([ADR 0118](../../adr/0118-planes-of-symmetry.md)), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
+| | `linear_elasticity`, at rest or in time ([ADR 0119](../../adr/0119-elastic-bodies-in-time.md)): displacement (by component), symmetry on a plane in any direction ([ADR 0118](../../adr/0118-planes-of-symmetry.md)), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
 | Material properties | `heat_transfer`: constant, or varying with the position or the temperature. `linear_elasticity`: constant, or varying with the position ([materials](../materials.md#properties-that-vary)) |
 | Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: steady |
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
@@ -31,7 +31,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Domains | several in one physics, each with its material ([materials](../materials.md#several-materials-in-one-physics)) |
 | Characters | linear, and nonlinear for a property that depends on the temperature; elliptic (steady) and parabolic (transient) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
-| | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
+| | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`, and in time `velocity.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
 
 The stress is a derivative of the displacement, discontinuous between elements. It and the von Mises stress are each projected in L2 onto continuous Lagrange elements of the mesh order, which smooths them; the run record says so in `backend.settings.stress`. The von Mises stress is projected on its own, not recomputed from the projected stress.
 
@@ -58,6 +58,7 @@ Only solver and preconditioner options pass, each with a single word or number a
 ## Errors
 
 - `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave the body free to slide or to rotate. A slide is found before the run for a `rectangle` or `box`, and everything else once the case is meshed, before it is solved.
+- `backend.start_conflict`: a run in time whose initial displacement does not meet a displacement condition.
 - `backend.symmetry_not_flat`, `backend.conflicting_supports`: a `symmetry` condition on a boundary that does not lie in one plane, or next to a displacement that moves the body through it.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
 - `backend.solver_failed`: the linear solver or Newton's iteration did not converge.

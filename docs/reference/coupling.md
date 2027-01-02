@@ -96,7 +96,7 @@ omsys query runs/plates-1 stats temperature --block plate
 
 ## One block after the other
 
-A block that only needs a result of another takes it with `from`, and needs no `coupling` section ([ADR 0109](../adr/0109-blocks-solved-in-turn.md)). So far `linear_elasticity` takes its `temperature` from a `heat_transfer` block on the same region, for thermal stress:
+A block that only needs a result of another takes it with `from`, and needs no `coupling` section ([ADR 0109](../adr/0109-blocks-solved-in-turn.md)). So far `linear_elasticity` takes its `temperature` from a `heat_transfer` block on the same region, for thermal stress in a steady run:
 
 ```yaml
 materials:

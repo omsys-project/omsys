@@ -775,7 +775,7 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                 )
         for feature in entries[block["type"]][CATALOG_KEY].get("features", []):
             issues += _feature_issues(base, block, feature, materials)
-            issues += _source_issues(base, block, feature, data["physics"])
+            issues += _source_issues(base, block, feature, data["physics"], analysis)
         needed = {m: pointers[d][1] for d, m in domains_of(block).items()}
         for domain, material in domains_of(block).items():
             if material in materials:
@@ -1020,7 +1020,7 @@ def blocks_taken_from(block: dict[str, Any]) -> dict[str, str]:
 
 
 def _source_issues(
-    base: str, block: dict[str, Any], feature: dict[str, Any], blocks: dict[str, Any]
+    base: str, block: dict[str, Any], feature: dict[str, Any], blocks: dict[str, Any], analysis: str
 ) -> list[Issue]:
     """Check the physics block that an optional part takes its field from (ADR 0109)."""
     name = feature["input"]
@@ -1038,6 +1038,17 @@ def _source_issues(
                 f"{source!r} is not a {kinds} block, which computes the {name}",
                 found=source,
                 alternatives=tuple(able),
+            )
+        ]
+    if analysis == "transient":
+        return [
+            Issue(
+                "model.unsupported_analysis",
+                pointer,
+                f"a {block['type']} block takes the {name} of another block in a steady run only",
+                expected="steady",
+                found=analysis,
+                fix=f"remove `solver.time`, or give the {name} as an expression in x, y, z and t",
             )
         ]
     there, here = (sorted(domains_of(b)) for b in (blocks[source], block))

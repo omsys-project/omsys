@@ -50,6 +50,8 @@ def choose(si: SICase) -> SolverChoices:
       other system, conjugate gradients do not apply.
     - Time scheme, for a parabolic (stiff) problem: implicit Euler, the first-order
       backward differentiation formula, which damps every stiff mode (L-stable).
+    - Time scheme, for a hyperbolic problem (waves): Crank-Nicolson, which damps none (ADR
+      0119).
     """
     found = characters(si)
     reasons = []
@@ -70,6 +72,9 @@ def choose(si: SICase) -> SolverChoices:
     if si.analysis == "transient" and found and all(c.get("type") == "parabolic" for c in found):
         scheme = "implicit_euler"
         reasons.append("time scheme: implicit Euler, L-stable for a parabolic, stiff problem")
+    elif si.analysis == "transient" and found and all(c.get("type") == "hyperbolic" for c in found):
+        scheme = "crank_nicolson"
+        reasons.append("time scheme: Crank-Nicolson, which keeps the energy of a wave")
     return SolverChoices(
         linear_method="direct", time_scheme=scheme, chosen_by="character", reason="; ".join(reasons)
     )

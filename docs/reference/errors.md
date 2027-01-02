@@ -28,6 +28,7 @@ returns this list.
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
 | `backend.solver_failed` | error | The engine's solver stopped without converging. | Raise the solver's iteration limit or, where the backend has one, use the direct linear solver. |
+| `backend.start_conflict` | error | The initial displacement of a body does not meet a condition on its displacement. | Start from a displacement the condition holds at, or let the condition grow from it. |
 | `backend.stress_smoothed` | warning | The stress is written with one value at each node. It jumps where two materials meet, so the values at the nodes there are averages of both sides. | Read the stress a few elements away from the interface, or use finer elements there. The displacement is not affected. |
 | `backend.symmetry_not_flat` | error | A boundary with a `symmetry` condition does not lie in one plane. | Give each plane a region and a condition of its own. |
 | `backend.timed_out` | error | The run passed its wall-time limit and was stopped. | Coarsen the mesh, lengthen the time step, or ask for a longer wall time. |

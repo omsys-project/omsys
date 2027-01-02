@@ -8,5 +8,5 @@ Physics available in case files under `physics.<name>.type` (ADR 0011).
 |---|---|
 | [`heat_transfer`](heat_transfer.md) | Heat conduction in a solid. |
 | [`incompressible_flow`](incompressible_flow.md) | Laminar flow of an incompressible Newtonian fluid, steady or in time. |
-| [`linear_elasticity`](linear_elasticity.md) | Small deformations of a linear elastic, isotropic solid under static loads. |
+| [`linear_elasticity`](linear_elasticity.md) | Small deformations of a linear elastic, isotropic solid, at rest under its loads or moving in time. |
 | [`thermal_flow`](thermal_flow.md) | Laminar flow of an incompressible fluid that carries heat, in time. |

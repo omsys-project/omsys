@@ -12,7 +12,7 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 - [Command line](reference/cli.md): `omsys check`, `run`, `dry-run`, `report`, `query`, `study`, `verify`, `compare`, `schema`, `catalog`, `backends` and `errors`, and their JSON output.
 - [MCP server](reference/mcp.md): the commands as MCP tools, for AI agents.
 - [Physics catalog](reference/catalog/index.md): the physics a case file can use, generated from the schema.
-- [FEniCSx backend](reference/backends/fenicsx.md): heat conduction on dolfinx, steady and transient, and static linear elasticity.
+- [FEniCSx backend](reference/backends/fenicsx.md): heat conduction on dolfinx, and linear elasticity, both steady and in time.
 - [MFEM backend](reference/backends/mfem.md): steady heat conduction and static linear elasticity on MFEM through PyMFEM, on one process.
 - [OpenFOAM backend](reference/backends/openfoam.md): laminar, incompressible flow in 2D, steady or in time, with heat or without, on OpenFOAM, in its official container.
 - [Run directory, run.json and report](reference/run-record.md): what a run writes, records and reports.

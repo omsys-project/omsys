@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from omsys.adapters.environments import environment_python
-from omsys.adapters.native.problem import ELASTICITY_FIELDS, HEAT_FIELDS
+from omsys.adapters.native.problem import HEAT_FIELDS, MOTION_FIELDS
 from omsys.adapters.native.process import collect_results, read_diagnostics, run_solver
 from omsys.adapters.native.translate import physics_issues, physics_settings, problem_fields
 from omsys.model.errors import ErrorCode, Issue, register
@@ -43,7 +43,7 @@ FENICSX_BACKEND = "omsys.adapters.fenicsx:FenicsxBackend"
 """The factory the runner uses to make the backend in its environment."""
 
 ADAPTER_VERSION = "0.1.0"
-RESULT_FIELDS = HEAT_FIELDS + ELASTICITY_FIELDS
+RESULT_FIELDS = HEAT_FIELDS + MOTION_FIELDS
 """Fields the solver may write, each to ``<field>.vtkhdf``."""
 
 
@@ -91,7 +91,7 @@ class FenicsxBackend:
                 ),
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "symmetry", "traction", "pressure"],
-                    analyses=["steady"],
+                    analyses=["steady", "transient"],
                     features=["thermal_expansion"],
                     several_domains=True,
                     properties=["constant", "position"],
@@ -103,7 +103,7 @@ class FenicsxBackend:
             parallel=True,
             platforms=["linux-64", "linux-aarch64", "osx-arm64"],
             characters=CharacterSupport(
-                linearity=["linear", "nonlinear"], types=["elliptic", "parabolic"]
+                linearity=["linear", "nonlinear"], types=["elliptic", "parabolic", "hyperbolic"]
             ),
         )
 

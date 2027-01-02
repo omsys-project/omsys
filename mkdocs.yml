@@ -118,6 +118,9 @@ nav:
           - reference/benchmarks/linear_elasticity/heated_box_free.md
           - reference/benchmarks/linear_elasticity/heated_plate_held.md
           - reference/benchmarks/linear_elasticity/hot_cylinder.md
+          - reference/benchmarks/linear_elasticity/motion_bdf2.md
+          - reference/benchmarks/linear_elasticity/motion_crank_nicolson.md
+          - reference/benchmarks/linear_elasticity/motion_implicit_euler.md
           - reference/benchmarks/linear_elasticity/nafems_le1.md
           - reference/benchmarks/linear_elasticity/plane_strain_tension.md
           - reference/benchmarks/linear_elasticity/plane_stress_tension.md
@@ -127,6 +130,7 @@ nav:
           - reference/benchmarks/linear_elasticity/standing_plate.md
           - reference/benchmarks/linear_elasticity/tension_two_ranks.md
           - reference/benchmarks/linear_elasticity/tilted_block.md
+          - reference/benchmarks/linear_elasticity/wave_in_a_bar.md
           - reference/benchmarks/thermal_flow/de_vahl_davis.md
           - reference/benchmarks/thermal_flow/decaying_channel_bdf2.md
           - reference/benchmarks/thermal_flow/decaying_channel_implicit_euler.md

@@ -1,0 +1,25 @@
+# issue: model.unsupported_analysis "/physics/body/temperature/from"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.5 m}
+materials:
+  soft: {youngs_modulus: 1000 Pa, poisson_ratio: 0.25, density: 1000 kg/m^3, thermal_expansion: 1e-5 1/K, conductivity: 1 W/(m*K), specific_heat: 1 J/(kg*K)}
+physics:
+  heat:
+    type: heat_transfer
+    region: domain
+    material: soft
+    initial_temperature: 20 degC
+    boundary_conditions: [{boundary: xmin, type: temperature, value: 30 degC}]
+  body:
+    type: linear_elasticity
+    region: domain
+    material: soft
+    plane: stress
+    temperature: {from: heat}
+    reference_temperature: 20 degC
+    initial_displacement: {x: 0 m}
+    initial_velocity: {x: 1 mm/s}
+solver:
+  time: {end: 1 s, step: 0.1 s}
