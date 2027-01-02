@@ -23,7 +23,7 @@ import math
 import sys
 import time
 import traceback
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -48,6 +48,7 @@ from omsys.adapters.native.problem import (
     ELASTICITY_FIELDS,
     HEAT_FIELDS,
     MOTION_FIELDS,
+    AdaptiveSettings,
     Axis,
     Domain,
     ElasticConstants,
@@ -62,6 +63,7 @@ from omsys.adapters.native.problem import (
     outside_table,
     property_issue,
     start_conflict,
+    step_too_short,
 )
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
@@ -76,7 +78,7 @@ from omsys.model.expressions import (
     evaluate,
     variables_of,
 )
-from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
+from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction, StepRecord
 
 if TYPE_CHECKING:
     from omsys.adapters.fenicsx.participant import Participant
@@ -170,6 +172,10 @@ class Solver:
         self.reactions: dict[tuple[str, str], Reaction] = {}
         self.fixed: dict[int, tuple[fem.DirichletBC, str, int | None]] = {}
         """Each Dirichlet condition's case pointer and fixed axis, by ``id``."""
+        self.steps: list[StepRecord] = []
+        """The steps of a run that adapts them."""
+        self.last_steps: list[str] = []
+        """The fields whose last steps are written apart from the results."""
         self.systems: dict[int, tuple[Any, Any, list[fem.DirichletBC]]] = {}
         """Each linear problem's forms and conditions, by ``id``."""
         ranks = "1 MPI rank" if comm.size == 1 else f"{comm.size} MPI ranks"
@@ -654,8 +660,7 @@ class Solver:
             self.timings["solve"] = time.perf_counter() - start
             return
 
-        steps = round((p.time.end - p.time.start) / p.time.step)
-        dt = (p.time.end - p.time.start) / steps
+        dt = fem.Constant(self.mesh, np.float64(p.time.step))
         varying = ["conductivity", "density", "specific_heat"]
         self.check_properties(varying)
         # A nonlinear problem is stated in the solution itself, a linear one in a trial function.
@@ -700,23 +705,99 @@ class Solver:
         if self.link is not None:
             self.link.start(u_old)
 
-        for n in range(1, steps + 1):
-            t_old.value = p.time.start + (n - 1) * dt
-            t_new.value = p.time.start + n * dt
+        kept = LastSteps(self, field, uh)
+        kept.keep(p.time.start)
+
+        def advance(before: float, after: float, last: bool, starting: bool = False) -> None:
+            """Solve from ``u_old`` at the time ``before`` for ``uh`` at the time ``after``."""
+            dt.value, t_old.value, t_new.value = after - before, before, after
             for update in updates:
                 update()
-            step_problem = first if (first is not None and n == 1) else problem
-            self.step(step_problem, field, float(t_new.value), last=n == steps)
+            step_problem = first if first is not None and starting else problem
+            self.step(step_problem, field, after, last=last)
             self.check_properties(varying, uh)
-            u_older.x.array[:] = u_old.x.array
-            u_old.x.array[:] = uh.x.array
-            self.write(output, uh, float(t_new.value))
+
+        if p.time.adaptive is not None:
+            taken = self.adapt(p.time, p.time.adaptive, uh, u_old, advance, kept, output)
+        else:
+            taken = f"{fixed_steps(p.time)} steps of {p.time.step:g} s"
+            for before, after, due, last in every_step(p.time):
+                advance(before, after, last, starting=before == p.time.start)
+                u_older.x.array[:] = u_old.x.array
+                u_old.x.array[:] = uh.x.array
+                kept.keep(after)
+                if due:
+                    self.write(output, uh, after)
         if self.link is not None:
             self.link.finish()
+        kept.write()
         self.timings["solve"] = time.perf_counter() - start
-        self.messages.append(
-            EngineMessage(severity="info", text=f"{steps} steps of {dt:g} s with {p.time.scheme}")
-        )
+        self.messages.append(EngineMessage(severity="info", text=f"{taken} with {p.time.scheme}"))
+
+    def adapt(
+        self,
+        settings: TimeSettings,
+        limits: AdaptiveSettings,
+        uh: fem.Function,
+        u_old: fem.Function,
+        advance: Callable[[float, float, bool], None],
+        kept: LastSteps,
+        output: Path,
+    ) -> str:
+        """Take steps whose error stays below the tolerance; return how many, in words (ADR 0120).
+
+        Each step is taken whole and in two halves. For a scheme of order p, the halves' error is
+        their difference from the whole over 2^p - 1, and the halves are kept.
+        """
+        order = 2 if settings.scheme == "crank_nicolson" else 1
+        written = settings.written or [settings.start, settings.end]
+        stops = written[1:]
+        now, step = settings.start, settings.step
+        shortest = math.inf
+        while stops:
+            left = stops[0] - now
+            arrives = step >= left * (1 - 1e-9)
+            # No sliver of a step is left before the time to stop at.
+            shorter = left / 2 if 2 * step > left else step
+            after = stops[0] if arrives else now + shorter
+            length, last = after - now, arrives and len(stops) == 1
+            began, solves = u_old.x.array.copy(), len(self.convergence)
+            advance(now, after, False)
+            whole = uh.x.array.copy()
+            u_old.x.array[:] = began
+            middle = now + length / 2
+            advance(now, middle, False)
+            half = uh.x.array.copy()
+            u_old.x.array[:] = half
+            advance(middle, after, last)
+            error = self.extremes(np.abs(uh.x.array - whole))[1] / (2**order - 1)
+            accepted = error <= limits.tolerance
+            self.steps.append(StepRecord(time=after, step=length, error=error, accepted=accepted))
+            factor = 5.0
+            if error > 0:
+                ratio = limits.tolerance / error
+                factor = min(5.0, max(0.2, 0.9 * ratio ** (1 / (order + 1))))
+            if not accepted:
+                u_old.x.array[:] = began
+                del self.convergence[solves:]
+                if length <= limits.min_step * (1 + 1e-9):
+                    raise CaseIssue(step_too_short(now, length, error, limits))
+                step = max(length * factor, limits.min_step)
+                continue
+            shortest = min(shortest, length)
+            u_old.x.array[:] = uh.x.array
+            kept.keep(middle, half)
+            kept.keep(after)
+            if settings.written is None or arrives:
+                self.write(output, uh, after)
+            # A step cut short to stop at a time says nothing against the one before it.
+            step = min(max(length * factor, step if arrives else 0.0), limits.max_step)
+            step = max(step, limits.min_step)
+            now = after
+            if arrives:
+                stops.pop(0)
+        good = sum(s.accepted for s in self.steps)
+        return f"{good} steps, the shortest of {shortest:g} s, and {len(self.steps) - good} retaken"
 
     def meet(self) -> Participant | None:
         """Return the link to the other solver of a coupled run, if this is one."""
@@ -930,8 +1011,7 @@ class Solver:
         assert elasticity is not None
         start = time.perf_counter()
         pointer = self.problem.physics
-        steps = round((settings.end - settings.start) / settings.step)
-        dt = (settings.end - settings.start) / steps
+        dt = settings.step
         t_new = fem.Constant(self.mesh, np.float64(settings.start))
         t_old = fem.Constant(self.mesh, np.float64(settings.start))
         u, w = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
@@ -998,29 +1078,38 @@ class Solver:
                 self.write(self.directory / f"{name}.vtkhdf", field, float(t_new.value))
             self.timings["stress"] = self.timings.get("stress", 0.0) + time.perf_counter() - began
 
+        kept = [LastSteps(self, "displacement", uh), LastSteps(self, "velocity", vh)]
+        for field in kept:
+            field.keep(settings.start)
         output()
-        for n in range(1, steps + 1):
+        for before, after, due, last in every_step(settings):
             for older, old, new in ((u_older, u_old, uh), (v_older, v_old, vh)):
                 older.x.array[:] = old.x.array
                 old.x.array[:] = new.x.array
-            t_old.value = settings.start + (n - 1) * dt
-            t_new.value = settings.start + n * dt
+            t_old.value, t_new.value = before, after
             for _, update in conditions:
                 update()
             check_new()
-            step = first if n == 1 else problem
+            step = first if before == settings.start else problem
             if isinstance(step, HeldProblem):
                 step.hold(directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes))
             step.solve()
             # The matrix is the same at every step, and so is its factorisation.
             step.solver.getPC().setReusePreconditioner(True)
-            self.check(step, "displacement", float(t_new.value), last=n == steps)
-            vh.interpolate(first_velocity if n == 1 else velocity)
+            self.check(step, "displacement", after, last=last)
+            vh.interpolate(first_velocity if step is first else velocity)
             vh.x.scatter_forward()
-            output()
+            for field in kept:
+                field.keep(after)
+            if due:
+                output()
+        for field in kept:
+            field.write()
         self.timings["solve"] = time.perf_counter() - start - self.timings["stress"]
         self.messages.append(
-            EngineMessage(severity="info", text=f"{steps} steps of {dt:g} s with {scheme}")
+            EngineMessage(
+                severity="info", text=f"{fixed_steps(settings)} steps of {dt:g} s with {scheme}"
+            )
         )
 
     def check_start(self, u: fem.Function, held: list[Direction]) -> None:
@@ -1197,6 +1286,65 @@ def rename_field(output: Path, field: str) -> None:
         root["Steps"]["PointDataOffsets"].move("u", field)
 
 
+LAST_STEPS = "last_steps"
+"""The folder in the native case for the last time steps, each by itself."""
+
+
+class LastSteps:
+    """Keeps a field at the last three times, for the checks after the solve (ADR 0120).
+
+    They need the last time steps, which the results leave out when the case chooses its
+    output times or lets the steps adapt.
+    """
+
+    def __init__(self, solver: Solver, name: str, field: fem.Function) -> None:
+        """Keep ``field``, which is called ``name`` in the results."""
+        self.solver, self.name, self.field = solver, name, field
+        settings = solver.problem.time
+        assert settings is not None
+        self.needed = settings.written is not None or settings.adaptive is not None
+        self.kept: list[tuple[float, np.ndarray]] = []
+
+    def keep(self, t: float, values: np.ndarray | None = None) -> None:
+        """Keep the field as it is now, or ``values`` of it, at the time ``t``."""
+        if self.needed:
+            values = self.field.x.array.copy() if values is None else values
+            self.kept = [*self.kept[-2:], (t, values)]
+
+    def write(self) -> None:
+        """Write what is kept beside the results."""
+        if not self.needed:
+            return
+        folder = self.solver.directory / LAST_STEPS
+        if self.solver.comm.rank == 0:
+            folder.mkdir(exist_ok=True)
+        self.solver.comm.barrier()
+        output = folder / f"{self.name}.vtkhdf"
+        vtkhdf.write_mesh(str(output), self.solver.mesh)
+        past = fem.Function(self.field.function_space)
+        for t, values in self.kept:
+            past.x.array[:] = values
+            self.solver.write(output, past, t)
+        self.solver.last_steps.append(self.name)
+
+
+def fixed_steps(settings: TimeSettings) -> int:
+    """Return the number of steps of one length, which validation has found to be whole."""
+    return round((settings.end - settings.start) / settings.step)
+
+
+def every_step(settings: TimeSettings) -> Iterator[tuple[float, float, bool, bool]]:
+    """Yield where each fixed step starts and ends, whether it is written, and if it is the last."""
+    steps = fixed_steps(settings)
+    dt = (settings.end - settings.start) / steps
+    written = None
+    if settings.written is not None:
+        written = {round((t - settings.start) / dt) for t in settings.written}
+    for n in range(1, steps + 1):
+        before, after = settings.start + (n - 1) * dt, settings.start + n * dt
+        yield before, after, written is None or n in written, n == steps
+
+
 class Projection:
     """The L2 projection of a stress onto Lagrange elements of the mesh order."""
 
@@ -1327,8 +1475,11 @@ def main(argv: list[str]) -> int:
     comm.barrier()
     if comm.rank == 0:
         if status == 0 and not counting:
+            assert solver is not None
             for field in fields:
                 rename_field(directory / f"{field}.vtkhdf", field)
+            for field in solver.last_steps:
+                rename_field(directory / LAST_STEPS / f"{field}.vtkhdf", field)
             write_results(directory, fields)
         write_diagnostics(
             directory,
@@ -1338,6 +1489,8 @@ def main(argv: list[str]) -> int:
             messages=solver.messages if solver else [],
             dofs=solver.dofs if solver else {},
             reactions=list(solver.reactions.values()) if solver else [],
+            steps=solver.steps if solver else [],
+            last_steps=LAST_STEPS if solver and solver.last_steps else None,
             counted=counting,
         )
     return status

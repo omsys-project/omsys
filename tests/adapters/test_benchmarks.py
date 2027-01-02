@@ -50,6 +50,7 @@ REFUSED = {
     "mfem": {
         **{name: NO_FLOW for name in FLOWS},
         **{name: NO_COUPLING for name in COUPLED},
+        "heat_transfer/adaptive_steps": STEADY_ONLY,
         "heat_transfer/conductivity_of_temperature": NOT_OF_TEMPERATURE,
         "heat_transfer/conductivity_table": NOT_OF_TEMPERATURE,
         "heat_transfer/conductivity_two_ranks": NOT_OF_TEMPERATURE,

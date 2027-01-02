@@ -47,6 +47,17 @@ The stress is a derivative of the displacement, discontinuous between elements. 
 
 ## Nonlinear solver
 
+`solver.time.output` chooses the times to write, with `every` or `times`. `solver.time.adaptive` chooses each step from its error, for heat conduction with implicit Euler or Crank–Nicolson ([ADR 0120](../../adr/0120-output-times-and-adaptive-steps.md)):
+
+```yaml
+solver:
+  time:
+    end: 1 h
+    step: 1 s                 # the first step
+    adaptive: { tolerance: 0.1 K, max_step: 5 min }
+    output: { every: 10 min }
+```
+
 A conductivity or specific heat that depends on the temperature is solved by Newton's iteration, in each time step of a transient run ([ADR 0110](../../adr/0110-varying-material-properties.md)). `solver.nonlinear` sets `relative_tolerance`, `absolute_tolerance` and `max_iterations`, with defaults 1e-10, 0 and 50. Its linear systems are not symmetric, so `method: iterative` uses GMRES in place of conjugate gradients.
 
 ## Backend options
@@ -58,6 +69,7 @@ Only solver and preconditioner options pass, each with a single word or number a
 ## Errors
 
 - `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave the body free to slide or to rotate. A slide is found before the run for a `rectangle` or `box`, and everything else once the case is meshed, before it is solved.
+- `backend.step_too_short`: a run with `solver.time.adaptive` needs a step shorter than `min_step`.
 - `backend.start_conflict`: a run in time whose initial displacement does not meet a displacement condition.
 - `backend.symmetry_not_flat`, `backend.conflicting_supports`: a `symmetry` condition on a boundary that does not lie in one plane, or next to a displacement that moves the body through it.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.

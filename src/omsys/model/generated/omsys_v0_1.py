@@ -683,27 +683,45 @@ class Coupling(BaseModel):
     advanced: CouplingAdvanced | None = None
 
 
-class TimeStepping(BaseModel):
-    """Time stepping for a transient run, with a fixed step."""
+class OutputTimes(BaseModel):
+    """The times to write results at, besides the start and the end: either `every` or `times`. Without it, every time step is written. With a fixed step, each is a whole number of steps from the start."""
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    start: Annotated[Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "time"})] = None
+    every: Annotated[Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "time"})] = None
     """
-    Start time. Default 0.
+    The time between two outputs.
     """
-    end: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "time"})]
+    times: Annotated[list[Quantity] | None, Field(min_length=1)] = None
     """
-    End time; greater than `start`.
+    The times, in increasing order.
     """
-    step: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "time"})]
+
+
+class AdaptiveSteps(BaseModel):
+    """Choose each time step so that the error the scheme makes in it stays below a tolerance. The error is estimated by taking each step once whole and once in two halves."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    tolerance: Annotated[
+        Quantity, Field(json_schema_extra={"x-omsys-dimension": "temperature_difference"})
+    ]
     """
-    Time step; positive and at most `end - start`.
+    The largest error of one step at any mesh node, such as 0.01 K. The errors of the steps may add up.
     """
-    scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] = "implicit_euler"
+    min_step: Annotated[Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "time"})] = (
+        None
+    )
     """
-    Time integration scheme.
+    The shortest step allowed; a run that needs a shorter one stops with an error. Default: a millionth of the run.
+    """
+    max_step: Annotated[Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "time"})] = (
+        None
+    )
+    """
+    The longest step allowed. Default: the whole run.
     """
 
 
@@ -818,18 +836,29 @@ class ThermalFlowBc(
     ]
 
 
-class Solver(BaseModel):
-    """Solver settings common to every backend (ADR 0022, ADR 0055). A run is transient when `time` is given, steady otherwise. Settings left out are chosen by omsys or the backend, and recorded in the run record."""
+class TimeStepping(BaseModel):
+    """Time stepping for a transient run, with a fixed step unless `adaptive` is given."""
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    time: TimeStepping | None = None
-    nonlinear: NonlinearSolver | None = None
-    linear: LinearSolver | None = None
-    backend_options: Annotated[BackendOptions | None, Field(title="BackendOptions")] = None
+    start: Annotated[Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "time"})] = None
     """
-    Settings for one backend, by backend name, passed to it unchanged as data (ADR 0022, ADR 0028). A case using them is not portable.
+    Start time. Default 0.
+    """
+    end: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "time"})]
+    """
+    End time; greater than `start`.
+    """
+    step: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "time"})]
+    """
+    Time step; positive and at most `end - start`, which it divides into whole steps. With `adaptive`, the first step.
+    """
+    output: OutputTimes | None = None
+    adaptive: AdaptiveSteps | None = None
+    scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] = "implicit_euler"
+    """
+    Time integration scheme.
     """
 
 
@@ -1043,6 +1072,21 @@ class ThermalFlow(BaseModel):
     boundary_conditions: Annotated[list[ThermalFlowBc], Field(min_length=1)]
     """
     Conditions on boundary regions. Every boundary needs one on the flow: `velocity`, `slip` or `pressure`. Boundaries without `temperature` or `heat_flux` let no heat through by conduction.
+    """
+
+
+class Solver(BaseModel):
+    """Solver settings common to every backend (ADR 0022, ADR 0055). A run is transient when `time` is given, steady otherwise. Settings left out are chosen by omsys or the backend, and recorded in the run record."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    time: TimeStepping | None = None
+    nonlinear: NonlinearSolver | None = None
+    linear: LinearSolver | None = None
+    backend_options: Annotated[BackendOptions | None, Field(title="BackendOptions")] = None
+    """
+    Settings for one backend, by backend name, passed to it unchanged as data (ADR 0022, ADR 0028). A case using them is not portable.
     """
 
 

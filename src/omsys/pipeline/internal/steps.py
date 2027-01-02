@@ -31,6 +31,7 @@ from omsys.pipeline.interfaces import (
     Manifest,
     Mesh,
     NativeCase,
+    PhysicsSupport,
     Resources,
     Results,
     RunOutcome,
@@ -119,6 +120,7 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
             continue
         if case.coupling is not None:
             issues += _coupling_issues(manifest.name, support.coupling, case.coupling)
+        issues += _time_stepping_issues(manifest.name, case, support)
         character = character_of(physics.type, analysis, case.changing_properties(plain(name)))
         if analysis not in support.analyses:
             character = None  # one problem, reported once
@@ -215,6 +217,27 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
             )
         )
     return issues
+
+
+def _time_stepping_issues(backend: str, case: SICase, support: PhysicsSupport) -> list[Issue]:
+    """Report output times and adaptive steps that a backend does not offer (ADR 0120).
+
+    No coupled run has them: its solvers meet at every step, which is the same for both.
+    """
+    time = case.case.solver.time if case.case.solver else None
+    offered = support.time_stepping if case.coupling is None else []
+    return [
+        Issue(
+            "backend.unsupported_time_stepping",
+            f"/solver/time/{option}",
+            f"backend {backend!r} cannot take `{option}` from `solver.time`"
+            + (" in a coupled run" if case.coupling is not None else ""),
+            found=option,
+            fix=f"remove `{option}`",
+        )
+        for option in ("output", "adaptive")
+        if time is not None and getattr(time, option) is not None and option not in offered
+    ]
 
 
 def _property_issues(manifest: Manifest, case: SICase, physics: str, material: str) -> list[Issue]:

@@ -111,6 +111,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Geometry from built-in shapes: `disk` and `cylinder`, and `parts` that add, subtract and intersect shapes, with a name for every side (ADR 0117).
 - `linear_elasticity` has a `symmetry` condition for a plane in any direction, on FEniCSx (ADR 0118).
 - `linear_elasticity` runs in time, for vibration and impact, with `density`, `initial_displacement` and `initial_velocity`, on FEniCSx (ADR 0119).
+- `solver.time.output` chooses the times to write, and `solver.time.adaptive` chooses each step from its error, on FEniCSx (ADR 0120).
 
 ### Changed
 

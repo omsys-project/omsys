@@ -66,6 +66,7 @@ nav:
           - reference/benchmarks/coupled/strong_slabs.md
           - reference/benchmarks/coupled/two_blocks.md
           - reference/benchmarks/coupled/two_way_slabs.md
+          - reference/benchmarks/heat_transfer/adaptive_steps.md
           - reference/benchmarks/heat_transfer/fixed_temperature.md
           - reference/benchmarks/heat_transfer/fixed_temperature_iterative.md
           - reference/benchmarks/heat_transfer/linear_convection.md

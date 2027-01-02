@@ -378,6 +378,18 @@ register(
         "The end time is not after the start time.",
         "Make `solver.time.end` greater than `solver.time.start`.",
     ),
+    ErrorCode(
+        "model.invalid_output_time",
+        "error",
+        "An output time is outside the run, out of order, or not at the end of a time step.",
+        "Give times within the run that the steps reach, or let the steps adapt.",
+    ),
+    ErrorCode(
+        "model.scheme_needs_equal_steps",
+        "error",
+        "The time scheme needs steps of one length, and the case lets them adapt.",
+        "Use `implicit_euler` or `crank_nicolson` with `solver.time.adaptive`.",
+    ),
     _e(
         "model.invalid_time_step",
         "The time step is not positive or is longer than the whole run.",

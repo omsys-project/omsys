@@ -36,6 +36,7 @@ from omsys.pipeline.interfaces import Resources, manifest_schema
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.coupling import parts
 from omsys.pipeline.internal.run import Component, PerBlock, RunResult, run_case
+from omsys.pipeline.internal.steps import preflight
 
 COUPLED = ROOT / "benchmarks" / "coupled"
 CAVITY = (VALID / "lid_driven_cavity.yaml").read_text("utf-8")
@@ -502,6 +503,16 @@ def test_the_container_stops_when_the_solver_process_is_killed(tmp_path: Path) -
         finally:
             os.kill(process.pid, signal.SIGKILL)  # it cannot clean up after itself
     wait_for(False, native.directory)
+
+
+def test_it_writes_every_step_and_keeps_its_length() -> None:
+    step = "step: 0.1 s"
+    asked = f"{step}, output: {{every: 0.2 s}}, adaptive: {{tolerance: 1 K}}"
+    issues = preflight(OpenfoamBackend(), case_from(CHANNEL.replace(step, asked))).issues
+    assert [(i.code, i.pointer) for i in issues if i.code.startswith("backend.")] == [
+        ("backend.unsupported_time_stepping", "/solver/time/output"),
+        ("backend.unsupported_time_stepping", "/solver/time/adaptive"),
+    ]
 
 
 # --- flow that carries heat (ADR 0093) ------------------------------------------------------

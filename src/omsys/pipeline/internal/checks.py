@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -413,6 +413,14 @@ def _together(parts: list[Term]) -> Term:
     )
 
 
+def last_steps(b: Balance, field_of: FieldOf) -> FieldOf:
+    """Return a field with its last time steps, which the results may leave out (ADR 0120)."""
+    folder = (b.record.get("diagnostics") or {}).get("last_steps")
+    if folder is None:
+        return field_of
+    return replace(field_of, file=b.directory / folder / f"{field_of.name}.vtkhdf")
+
+
 def _mean(new: Term, old: Term) -> Term:
     """Return the mean of a term at the two ends of a time step."""
     return Term(
@@ -494,6 +502,7 @@ def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> lis
         return [*supplies(b.last.values, 0.0), *fixed()]
 
     scheme = (applied(b.record, "time") or {}).get("scheme") or time.get("scheme", "implicit_euler")
+    field_of = last_steps(b, field_of)
     times = _times(field_of.file)
     if len(times) < 2:
         raise NotChecked("the result has fewer than two steps")
@@ -600,6 +609,7 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
     if velocity is None:
         raise NotChecked("the run has no velocity result")
     scheme = (applied(b.record, "time") or {}).get("scheme")
+    velocity = last_steps(b, velocity)
     times = _times(velocity.file)
     if scheme is None or len(times) < 2:
         raise NotChecked("the result has fewer than two steps, or its scheme is not recorded")

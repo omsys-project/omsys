@@ -17,6 +17,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Two slabs in contact, strongly coupled, on one and on two MPI ranks each](coupled/strong_slabs.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
 | [Two blocks in contact in 3D, strongly coupled, with implicit Euler and BDF2](coupled/two_blocks.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
 | [Order in time of a two-way coupling](coupled/two_way_slabs.md) | a temperature L2 rate in time 1 ± 0.15; b temperature L2 rate in time 1 ± 0.15 |
+| [A burst of heat with steps that adapt](heat_transfer/adaptive_steps.md) | temperature nodal error ≤ 0.02 K at t = 0.5 s; temperature nodal error ≤ 0.02 K at t = 1 s |
 | [A conductivity that depends on the temperature](heat_transfer/conductivity_of_temperature.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table in the temperature](heat_transfer/conductivity_table.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table on one and on two MPI ranks](heat_transfer/conductivity_two_ranks.md) | temperature L2 error ≤ 0.013 K·m^(d/2) |

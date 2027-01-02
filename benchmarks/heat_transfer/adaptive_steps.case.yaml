@@ -1,0 +1,20 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.5 m}
+materials:
+  block: {conductivity: 45 W/(m*K), density: 2 kg/m^3, specific_heat: 3 J/(kg*K)}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: block
+    source: {expression: "1200*(1 - tanh(20*(t - 0.5))^2)", unit: W/m^3}
+    initial_temperature: {expression: "300 + 10*tanh(-10)", unit: K}
+solver:
+  time:
+    end: 1 s
+    step: 0.01 s
+    scheme: crank_nicolson
+    adaptive: {tolerance: 0.001 K, max_step: 0.1 s}
+    output: {times: [0.5 s]}

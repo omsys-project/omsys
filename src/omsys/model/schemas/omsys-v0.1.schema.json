@@ -1772,7 +1772,7 @@
     },
     "time_stepping": {
       "title": "TimeStepping",
-      "description": "Time stepping for a transient run, with a fixed step.",
+      "description": "Time stepping for a transient run, with a fixed step unless `adaptive` is given.",
       "type": "object",
       "additionalProperties": false,
       "required": ["end", "step"],
@@ -1788,15 +1788,65 @@
           "x-omsys-dimension": "time"
         },
         "step": {
-          "description": "Time step; positive and at most `end - start`.",
+          "description": "Time step; positive and at most `end - start`, which it divides into whole steps. With `adaptive`, the first step.",
           "$ref": "#/$defs/quantity",
           "x-omsys-dimension": "time"
         },
+        "output": { "$ref": "#/$defs/output_times" },
+        "adaptive": { "$ref": "#/$defs/adaptive_steps" },
         "scheme": {
           "description": "Time integration scheme.",
           "type": "string",
           "enum": ["implicit_euler", "bdf2", "crank_nicolson"],
           "default": "implicit_euler"
+        }
+      }
+    },
+    "output_times": {
+      "title": "OutputTimes",
+      "description": "The times to write results at, besides the start and the end: either `every` or `times`. Without it, every time step is written. With a fixed step, each is a whole number of steps from the start.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "every": {
+          "description": "The time between two outputs.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "times": {
+          "description": "The times, in increasing order.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/quantity",
+            "x-omsys-dimension": "time"
+          }
+        }
+      }
+    },
+    "adaptive_steps": {
+      "title": "AdaptiveSteps",
+      "description": "Choose each time step so that the error the scheme makes in it stays below a tolerance. The error is estimated by taking each step once whole and once in two halves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tolerance"],
+      "properties": {
+        "tolerance": {
+          "description": "The largest error of one step at any mesh node, such as 0.01 K. The errors of the steps may add up.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "temperature_difference"
+        },
+        "min_step": {
+          "description": "The shortest step allowed; a run that needs a shorter one stops with an error. Default: a millionth of the run.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "max_step": {
+          "description": "The longest step allowed. Default: the whole run.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
         }
       }
     },

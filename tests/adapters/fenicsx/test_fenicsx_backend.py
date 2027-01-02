@@ -26,6 +26,7 @@ from engines import (
 )
 from jsonschema import Draft202012Validator
 
+from omsys.cli import commands
 from omsys.pipeline.interfaces import manifest_schema
 from omsys.pipeline.internal.run import RunResult
 
@@ -72,8 +73,6 @@ def test_two_ranks_solve_the_same_systems_and_their_results_can_be_queried(
     tmp_path: Path,
 ) -> None:
     """The unknowns are counted over all ranks, and a query reads the gathered result."""
-
-    from omsys.cli import commands
 
     text = (VALID / "elastic_plate.yaml").read_text("utf-8")
     (tmp_path / "one").mkdir()
@@ -163,3 +162,31 @@ def test_a_body_that_would_jump_at_the_start_is_refused(tmp_path: Path) -> None:
         "backend.start_conflict",
         "/physics/plate/boundary_conditions/0",
     )
+
+
+PLATE = (VALID / "adaptive_plate.yaml").read_text("utf-8")
+
+
+@pytest.mark.parametrize("extra", ["", "scheme: crank_nicolson", "start: 1 min"])
+def test_steps_that_adapt_are_recorded_and_stop_at_the_output_times(
+    extra: str, tmp_path: Path
+) -> None:
+    result = run_on("fenicsx", tmp_path, PLATE.replace("step: 1 s", f"step: 1 s\n    {extra}"))
+    assert result.ok, result.issues
+    record = result.record
+    (balance,) = [c for c in record["post_solve"] if c["check"] == "balance"]
+    assert balance["status"] == "passed"
+    assert record["diagnostics"]["last_steps"] == "native/last_steps"
+    taken = [s for s in record["diagnostics"]["steps"] if s["accepted"]]
+    assert all(s["error"] <= 2 for s in taken)
+    start = 60 if extra.startswith("start") else 0
+    ends = {s["time"] for s in taken}
+    assert {t for t in range(start + 120, 601, 120)} | {600} <= ends
+    answer = commands.query(result.directory, "stats", field="temperature", time=start + 120.0)
+    assert answer.ok, answer.issues
+
+
+def test_a_step_that_would_be_too_short_stops_the_run(tmp_path: Path) -> None:
+    text = PLATE.replace("tolerance: 2 K", "tolerance: 1e-6 K, min_step: 0.5 s")
+    (issue,) = run_on("fenicsx", tmp_path, text).issues
+    assert (issue.code, issue.pointer) == ("backend.step_too_short", "/solver/time/adaptive")

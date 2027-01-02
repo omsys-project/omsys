@@ -241,9 +241,13 @@ class _Words:
         time = (self.case.get("solver") or {}).get("time")
         when = "A steady problem"
         if time is not None:
+            steps = f"in steps of {_n(time['step'])} s,"
+            if time.get("adaptive") is not None:
+                error = _n(time["adaptive"]["tolerance"])
+                steps = f"in steps that adapt to an error of at most {error} K each,"
             when = (
                 f"A problem in time, from {_n(time.get('start') or 0.0)} s to {_n(time['end'])} s "
-                f"in steps of {_n(time['step'])} s,"
+                f"{steps}"
             )
         return f"{when} in {self.dimension}D on {' and '.join(parts)}."
 

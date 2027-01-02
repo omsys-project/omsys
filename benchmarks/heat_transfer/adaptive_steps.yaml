@@ -1,0 +1,35 @@
+benchmark: omsys-benchmark/v1
+title: A burst of heat with steps that adapt
+description: >-
+  Time steps chosen from the error of each: the temperature must stay within a bound at a chosen
+  output time, in the middle of a burst of heat, and at the end.
+problem: |
+  An insulated block with $\rho c = 6$ J/(m³·K) is heated evenly by a short burst,
+  $Q = 1200\,(1 - \tanh^2(20(t - 0.5)))$ W/m³ with $t$ in seconds. Its temperature stays uniform and
+  rises by 20 K around $t = 0.5$ s, most of it within 0.1 s:
+
+  $$T = 300 + 10 \tanh(20\,(t - 0.5))$$
+
+  The case gives each step a tolerance of 0.001 K. The steps must shorten for the burst and grow
+  again after it. Their errors add up, so the bound on the temperature is 0.02 K, the tolerance
+  times 20. With a fixed step of 0.1 s, the longest the case allows, the error is over 1 K.
+
+  The results are written at the start, at the output time 0.5 s and at the end only.
+source: 'Step doubling: E. Hairer, S. P. Norsett and G. Wanner, "Solving ordinary differential
+  equations I: nonstiff problems", 2nd ed., Springer, 1993, section II.4.'
+case: adaptive_steps.case.yaml
+exact:
+  temperature: "300 + 10*tanh(20*(t - 0.5))"
+rules:
+  - rule: max_error
+    field: temperature
+    norm: nodal
+    tolerance: 0.02
+    time: 0.5
+    reason: the errors of the steps up to the burst's peak add up to this at most
+  - rule: max_error
+    field: temperature
+    norm: nodal
+    tolerance: 0.02
+    time: 1
+    reason: the errors of all steps add up to this at most

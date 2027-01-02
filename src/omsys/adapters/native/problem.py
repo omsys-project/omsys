@@ -130,6 +130,18 @@ class TimeSettings(Message):
     scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"]
     chosen_by: Literal["case", "default", "character", "retry"] = "case"
     """Who chose the scheme: the case, the backend's default, or omsys (ADR 0080)."""
+    written: list[float] | None = None
+    """The times to write results at; None for every step (ADR 0120)."""
+    adaptive: AdaptiveSettings | None = None
+
+
+class AdaptiveSettings(Message):
+    """Time steps that follow the error (ADR 0120)."""
+
+    tolerance: float
+    """The largest error of one step, in the unit of the field (K)."""
+    min_step: float
+    max_step: float
 
 
 class LinearSolverSettings(Message):
@@ -219,6 +231,19 @@ def start_conflict(pointer: str, apart: float) -> Issue:
         found=f"{apart:g} m",
         fix="let the initial displacement meet the condition, or prescribe a displacement that "
         "starts from it and grows with t",
+    )
+
+
+def step_too_short(t: float, step: float, error: float, limits: AdaptiveSettings) -> Issue:
+    """Return the issue of a step whose error is too large and that may not be shorter."""
+    return Issue(
+        "backend.step_too_short",
+        "/solver/time/adaptive",
+        f"at t = {t:g} s the shortest step allowed, {step:g} s, has an error of {error:.3g} K, and "
+        f"{limits.tolerance:g} K is the tolerance",
+        expected=f"at most {limits.tolerance:g} K",
+        found=f"{error:.3g} K",
+        fix="raise `tolerance`, lower `min_step`, or remove a jump from the conditions",
     )
 
 

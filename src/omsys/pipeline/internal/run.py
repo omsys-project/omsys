@@ -1105,6 +1105,11 @@ class _Record:
                 ],
                 "messages": [m.model_dump(mode="json") for m in d.messages],
             }
+            if d.steps:
+                self.diagnostics["steps"] = [s.model_dump(mode="json") for s in d.steps]
+            if d.last_steps is not None and run.native is not None:
+                folder = run.native.directory / d.last_steps
+                self.diagnostics["last_steps"] = _inside(folder, self.directory)
             self.timings = dict(d.timings)
 
     def keep_results(self, run: BackendRun, si: SICase) -> bool:

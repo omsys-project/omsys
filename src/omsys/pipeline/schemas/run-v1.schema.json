@@ -428,6 +428,25 @@
             }
           }
         },
+        "steps": {
+          "description": "The time steps of a run that adapts them, in order: where each ended, its length, the estimate of its error at the worst mesh node in SI, and whether it was accepted or taken again shorter (ADR 0120).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["time", "step", "error", "accepted"],
+            "properties": {
+              "time": { "type": "number" },
+              "step": { "type": "number", "exclusiveMinimum": 0 },
+              "error": { "type": "number", "minimum": 0 },
+              "accepted": { "type": "boolean" }
+            }
+          }
+        },
+        "last_steps": {
+          "description": "The folder with the last time steps, each by itself, when the results leave some out; the checks after the solve read them (ADR 0120).",
+          "type": "string"
+        },
         "reactions": {
           "description": "What each fixed boundary condition supplies to the body at the last solve of its system: the residual of the system at the unknowns it fixes, one value per component, in SI (W or N; per metre of thickness in 2D) (ADR 0077).",
           "type": "array",

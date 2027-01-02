@@ -88,6 +88,7 @@ class FenicsxBackend:
                     ),
                     several_domains=True,
                     properties=["constant", "position", "temperature"],
+                    time_stepping=["output", "adaptive"],
                 ),
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "symmetry", "traction", "pressure"],
@@ -95,6 +96,7 @@ class FenicsxBackend:
                     features=["thermal_expansion"],
                     several_domains=True,
                     properties=["constant", "position"],
+                    time_stepping=["output"],
                 ),
             },
             mesh_formats=["msh4"],

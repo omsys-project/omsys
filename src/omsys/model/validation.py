@@ -1577,6 +1577,9 @@ def _time_issues(si: dict[str, Any]) -> list[Issue]:
                 found=f"{step:g} s",
             )
         ]
+    issues = _output_issues(time, start, end)
+    if "adaptive" in time:
+        return issues + _adaptive_issues(time, end - start)
     steps = (end - start) / step
     if abs(steps - round(steps)) > 1e-9 * max(1.0, steps):
         return [
@@ -1590,4 +1593,98 @@ def _time_issues(si: dict[str, Any]) -> list[Issue]:
                 found=f"{steps:g} steps",
             )
         ]
+    for pointer, at in _asked_times(time, start):
+        steps = (at - start) / step
+        if not issues and abs(steps - round(steps)) > 1e-6:
+            return [
+                Issue(
+                    "model.invalid_output_time",
+                    pointer,
+                    f"no time step ends at {at:g} s: it is {steps:g} steps of {step:g} s after "
+                    "the start",
+                    expected="a whole number of steps",
+                    found=f"{steps:g} steps",
+                    fix="choose a step that reaches it, or steps that adapt (`adaptive`)",
+                )
+            ]
+    return issues
+
+
+def _asked_times(time: dict[str, Any], start: float) -> list[tuple[str, float]]:
+    """Return the output times a case asks for, or the first of those at an interval."""
+    output = time.get("output", {})
+    if "every" in output:
+        return [("/solver/time/output/every", start + float(output["every"]))]
+    return [
+        (f"/solver/time/output/times/{i}", float(t)) for i, t in enumerate(output.get("times", []))
+    ]
+
+
+def _output_issues(time: dict[str, Any], start: float, end: float) -> list[Issue]:
+    """Check that the output times lie in the run, in order (ADR 0120)."""
+    every = time.get("output", {}).get("every")
+    if every is not None:
+        if 0 < float(every) <= end - start:
+            return []
+        return [
+            Issue(
+                "model.invalid_output_time",
+                "/solver/time/output/every",
+                f"the time between outputs must be positive and at most {end - start:g} s",
+                found=f"{float(every):g} s",
+            )
+        ]
+    before = -math.inf
+    for pointer, at in _asked_times(time, start):
+        if not (start <= at <= end and before < at):
+            return [
+                Issue(
+                    "model.invalid_output_time",
+                    pointer,
+                    f"the output times must increase, and lie between {start:g} s and {end:g} s",
+                    found=f"{at:g} s",
+                )
+            ]
+        before = at
     return []
+
+
+def _adaptive_issues(time: dict[str, Any], span: float) -> list[Issue]:
+    """Check the limits of steps that adapt, and that the scheme allows them (ADR 0120)."""
+    adaptive, step = time["adaptive"], float(time["step"])
+    issues = []
+    if time.get("scheme") == "bdf2":
+        issues.append(
+            Issue(
+                "model.scheme_needs_equal_steps",
+                "/solver/time/scheme",
+                "bdf2 uses the two steps before, which must be as long as the new one, so its "
+                "steps cannot adapt",
+                found="bdf2",
+                alternatives=("implicit_euler", "crank_nicolson"),
+            )
+        )
+    if not float(adaptive["tolerance"]) > 0:
+        issues.append(
+            Issue(
+                "schema.out_of_range",
+                "/solver/time/adaptive/tolerance",
+                "the tolerance must be positive",
+                expected="> 0 K",
+                found=f"{float(adaptive['tolerance']):g} K",
+            )
+        )
+    shortest = float(adaptive.get("min_step", 1e-6 * span))
+    longest = float(adaptive.get("max_step", span))
+    if not 0 < shortest <= step <= longest:
+        issues.append(
+            Issue(
+                "model.invalid_time_step",
+                "/solver/time/step",
+                f"the first step ({step:g} s) must be between the shortest ({shortest:g} s) and "
+                f"the longest ({longest:g} s)",
+                expected=f"{shortest:g} s <= step <= {longest:g} s",
+                found=f"{step:g} s",
+            )
+        )
+    return issues

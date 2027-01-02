@@ -327,6 +327,10 @@ class CouplingSupport(Message):
     solver in a container without a network, which can connect to nothing."""
 
 
+TimeSteppingOption = Literal["output", "adaptive"]
+"""The optional parts of `solver.time`, by their names in the case (ADR 0120)."""
+
+
 class PhysicsSupport(Message):
     """What a backend supports of one physics catalog entry."""
 
@@ -346,6 +350,9 @@ class PhysicsSupport(Message):
     """The optional parts of the physics it solves, by their names under ``features`` in the
     catalog entry, such as ``thermal_expansion``. A case that uses another is refused
     (ADR 0108)."""
+    time_stepping: list[TimeSteppingOption] = Field(default_factory=list)
+    """What it offers besides a fixed step with every step written: chosen times to write at,
+    and steps that adapt. A case that asks for another is refused (ADR 0120)."""
 
 
 class CharacterSupport(Message):
@@ -626,6 +633,19 @@ class EngineMessage(Message):
     text: str
 
 
+class StepRecord(Message):
+    """One time step of a run whose steps adapt (ADR 0120)."""
+
+    time: float
+    """Where it ended."""
+    step: float
+    """Its length, which was taken in two halves."""
+    error: float
+    """The estimate of its error at the worst mesh node, in SI."""
+    accepted: bool = True
+    """False for one that was too long and taken again."""
+
+
 class Diagnostics(Message):
     """Structured diagnostics of a run (ADR 0039), returned by ``diagnostics``."""
 
@@ -639,6 +659,11 @@ class Diagnostics(Message):
     dofs: dict[str, int] = Field(default_factory=dict)
     """Unknowns of each system solved, by the field it solves for, over all processes,
     the fixed ones included (ADR 0076)."""
+    steps: list[StepRecord] = Field(default_factory=list)
+    """The time steps of a run that adapts them, in order (ADR 0120)."""
+    last_steps: str | None = None
+    """Where the last time steps are, each by itself, when the results leave some out: a
+    folder in the native case with files named as the results (ADR 0120)."""
     messages: list[EngineMessage] = Field(default_factory=list)
     issues: list[IssueMessage] = Field(default_factory=list)
     """Coded issues found while running, such as a temperature below absolute zero
@@ -859,6 +884,18 @@ register(
         "error",
         "The problem as written has no unique solution, so it cannot be solved.",
         "Add the condition the issue names.",
+    ),
+    ErrorCode(
+        "backend.unsupported_time_stepping",
+        "error",
+        "The case chooses output times or lets the time steps adapt, and the backend cannot.",
+        "Remove the setting, or use a backend that offers it.",
+    ),
+    ErrorCode(
+        "backend.step_too_short",
+        "error",
+        "The time step would have to be shorter than the shortest allowed to meet the tolerance.",
+        "Raise `tolerance`, lower `min_step`, or remove a jump from the conditions.",
     ),
     ErrorCode(
         "backend.start_conflict",

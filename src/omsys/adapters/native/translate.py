@@ -6,6 +6,7 @@ ADR 0070).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any, Literal
 
@@ -23,6 +24,7 @@ from omsys.model.shapes import shape_dimension
 from omsys.pipeline.interfaces import Mesh, SICase
 
 from .problem import (
+    AdaptiveSettings,
     Axis,
     Condition,
     Domain,
@@ -273,13 +275,36 @@ def time_settings(case: SICase, default: Scheme = "implicit_euler") -> TimeSetti
         scheme, scheme_by = case.choices.time_scheme, case.choices.chosen_by
     elif scheme is None:
         scheme, scheme_by = default, "default"
+    start = float(plain(t.start)) if t.start is not None else 0.0
+    end = float(plain(t.end))
+    adaptive = None
+    if t.adaptive is not None:
+        given = t.adaptive
+        adaptive = AdaptiveSettings(
+            tolerance=float(plain(given.tolerance)),
+            min_step=float(plain(given.min_step or 1e-6 * (end - start))),
+            max_step=float(plain(given.max_step or end - start)),
+        )
     return TimeSettings(
-        start=float(plain(t.start)) if t.start is not None else 0.0,
-        end=float(plain(t.end)),
+        start=start,
+        end=end,
         step=float(plain(t.step)),
         scheme=scheme,
         chosen_by=scheme_by,
+        written=None if t.output is None else written_times(t.output, start, end),
+        adaptive=adaptive,
     )
+
+
+def written_times(output: Any, start: float, end: float) -> list[float]:
+    """Return when to write results: at the start, when the case asks for it, and at the end."""
+    if output.every is not None:
+        every = float(plain(output.every))
+        asked = [start + n * every for n in range(1, math.ceil((end - start) / every))]
+    else:
+        asked = [float(plain(at)) for at in output.times]
+    near = 1e-9 * (end - start)
+    return [start, *(at for at in asked if start + near < at < end - near), end]
 
 
 def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) -> Elasticity:
@@ -391,14 +416,17 @@ def physics_settings(problem: PhysicsProblem) -> dict[str, Any]:
         settings["stress"] = "L2 projection onto Lagrange elements of the mesh order"
     if problem.time is not None:
         t = problem.time
-        steps = round((t.end - t.start) / t.step)
         settings["time"] = {
             "scheme": t.scheme,
             "start": t.start,
             "end": t.end,
             "step": t.step,
-            "steps": steps,
+            "steps": round((t.end - t.start) / t.step) if t.adaptive is None else None,
             "first_step": "implicit_euler" if t.scheme == "bdf2" else t.scheme,
             "chosen_by": t.chosen_by,
         }
+        if t.written is not None:
+            settings["time"]["written"] = t.written
+        if t.adaptive is not None:
+            settings["time"]["adaptive"] = t.adaptive.model_dump(mode="json")
     return settings

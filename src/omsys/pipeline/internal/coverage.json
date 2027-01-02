@@ -27,6 +27,18 @@
     }
   },
   "heat_transfer": {
+    "transient": {
+      "fenicsx": [
+        "heat_transfer/adaptive_steps",
+        "heat_transfer/heat_capacity_bdf2",
+        "heat_transfer/heat_capacity_crank_nicolson",
+        "heat_transfer/moving_boundary",
+        "heat_transfer/time_order_bdf2",
+        "heat_transfer/time_order_crank_nicolson",
+        "heat_transfer/time_order_implicit_euler",
+        "heat_transfer/two_slabs"
+      ]
+    },
     "steady": {
       "fenicsx": [
         "heat_transfer/conductivity_of_temperature",
@@ -70,17 +82,6 @@
         "heat_transfer/tilted_cylinder",
         "heat_transfer/varying_conductivity",
         "heat_transfer/wall_layer"
-      ]
-    },
-    "transient": {
-      "fenicsx": [
-        "heat_transfer/heat_capacity_bdf2",
-        "heat_transfer/heat_capacity_crank_nicolson",
-        "heat_transfer/moving_boundary",
-        "heat_transfer/time_order_bdf2",
-        "heat_transfer/time_order_crank_nicolson",
-        "heat_transfer/time_order_implicit_euler",
-        "heat_transfer/two_slabs"
       ]
     }
   },

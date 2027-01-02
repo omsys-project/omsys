@@ -381,6 +381,8 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.non_finite_value",
         "backend.not_well_posed",
         "backend.start_conflict",
+        "backend.step_too_short",
+        "backend.unsupported_time_stepping",
         "backend.symmetry_not_flat",
         "backend.conflicting_supports",
         "backend.precice_missing",

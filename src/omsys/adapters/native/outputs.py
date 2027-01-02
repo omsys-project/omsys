@@ -10,7 +10,13 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from omsys.model.errors import Issue
-from omsys.pipeline.interfaces import ConvergenceRecord, Diagnostics, EngineMessage, Reaction
+from omsys.pipeline.interfaces import (
+    ConvergenceRecord,
+    Diagnostics,
+    EngineMessage,
+    Reaction,
+    StepRecord,
+)
 
 CASE_ISSUE_EXIT = 3
 """Exit status when the case cannot be solved for a reason reported as a coded issue."""
@@ -48,6 +54,8 @@ def write_diagnostics(
     dofs: dict[str, int] | None = None,
     reactions: list[Reaction] | None = None,
     counted: bool = False,
+    steps: list[StepRecord] | None = None,
+    last_steps: str | None = None,
 ) -> None:
     """Write ``diagnostics.json``: converged when there is no issue.
 
@@ -60,6 +68,8 @@ def write_diagnostics(
         timings=timings,
         dofs=dofs or {},
         reactions=reactions or [],
+        steps=steps or [],
+        last_steps=last_steps,
         messages=messages + [EngineMessage(severity="error", text=i.message) for i in issues],
         issues=issues,
     )

@@ -29,6 +29,7 @@ returns this list.
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
 | `backend.solver_failed` | error | The engine's solver stopped without converging. | Raise the solver's iteration limit or, where the backend has one, use the direct linear solver. |
 | `backend.start_conflict` | error | The initial displacement of a body does not meet a condition on its displacement. | Start from a displacement the condition holds at, or let the condition grow from it. |
+| `backend.step_too_short` | error | The time step would have to be shorter than the shortest allowed to meet the tolerance. | Raise `tolerance`, lower `min_step`, or remove a jump from the conditions. |
 | `backend.stress_smoothed` | warning | The stress is written with one value at each node. It jumps where two materials meet, so the values at the nodes there are averages of both sides. | Read the stress a few elements away from the interface, or use finer elements there. The displacement is not affected. |
 | `backend.symmetry_not_flat` | error | A boundary with a `symmetry` condition does not lie in one plane. | Give each plane a region and a condition of its own. |
 | `backend.timed_out` | error | The run passed its wall-time limit and was stopped. | Coarsen the mesh, lengthen the time step, or ask for a longer wall time. |
@@ -43,6 +44,7 @@ returns this list.
 | `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
 | `backend.unsupported_property` | error | The backend does not take a material property that depends on the position or on the temperature, as the case gives it. | Choose another backend, or give a constant. |
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
+| `backend.unsupported_time_stepping` | error | The case chooses output times or lets the time steps adapt, and the backend cannot. | Remove the setting, or use a backend that offers it. |
 | `check.balance_failed` | error | What flows into the body does not add up: the result does not satisfy its equations. | Check the convergence of the run and the loads and conditions of the case, and in a flow the time step. If they are right, the backend's result is wrong: report it with the run directory. |
 | `check.not_checked` | warning | A check after the solve could not be made; the reason says why. | Nothing is known to be wrong with the result. Read the reason: a coarse mesh is to be refined, and results that could not be read need the verify extra. |
 | `check.not_converged` | error | A linear solve did not converge, or its true residual is too large to trust. | Use the direct solver, a stronger preconditioner, a tighter tolerance or more iterations; check that the case fixes the body so the system is not singular. |
@@ -131,6 +133,7 @@ returns this list.
 | `model.domain_left_out` | error | A domain is listed in `leave_out`, and a physics is solved on it. | Remove it from `leave_out`, or from the physics. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
 | `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |
+| `model.invalid_output_time` | error | An output time is outside the run, out of order, or not at the end of a time step. | Give times within the run that the steps reach, or let the steps adapt. |
 | `model.invalid_time_range` | error | The end time is not after the start time. | Make `solver.time.end` greater than `solver.time.start`. |
 | `model.invalid_time_step` | error | The time step is not positive or is longer than the whole run. | Give a step between 0 and `end - start`. |
 | `model.missing_parameter` | error | A physics block lacks a parameter the run needs, e.g. an initial value for a transient run. | Add the parameter named in `expected`. |
@@ -139,6 +142,7 @@ returns this list.
 | `model.plane_not_allowed` | error | `plane` is given, but the mesh is three-dimensional. | Remove `plane`. |
 | `model.plane_required` | error | A two-dimensional mesh needs `plane`: plane stress or plane strain. | Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long body. |
 | `model.region_and_materials` | error | A physics gives `materials`, which names each domain and its material, and also `region` or `material`. | Keep `materials` for several domains, or `region` and `material` for one. |
+| `model.scheme_needs_equal_steps` | error | The time scheme needs steps of one length, and the case lets them adapt. | Use `implicit_euler` or `crank_nicolson` with `solver.time.adaptive`. |
 | `model.unsupported_analysis` | error | The case asks for a transient run of a physics that has only a steady form, or the other way round. | Remove `solver.time` for a steady run, or choose a physics with a transient form. |
 | `model.unused_parameter` | error | A parameter has no effect without another one, which the physics block does not give. | Add the other parameter, or remove this one. |
 | `openfoam.boundary_inside` | error | A condition is prescribed on facets inside the domain. | Prescribe it on the boundary of the domain. |
