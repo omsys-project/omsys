@@ -192,11 +192,18 @@ def _text_checks(checks: list[dict[str, Any]] | None, indent: str = "") -> None:
 def _text_dry_run(result: dict[str, Any]) -> None:
     _text_selection(result["selection"])
     print(f"{result['status']}" + (f" on {result['backend']}" if result["backend"] else ""))
+    _text_problem(result["problem"])
     _text_counted(result)
     for name, block in (result["blocks"] or {}).items():
         _text_selection(block["selection"])
         print(f"{name} on {block['backend'] or 'no backend'}")
         _text_counted(block, "  ")
+
+
+def _text_problem(problem: dict[str, Any] | None) -> None:
+    """Print what the case says, in words (ADR 0104)."""
+    for line in (problem or {"statement": []})["statement"]:
+        print(f"  {line}")
 
 
 def _region(region: dict[str, Any]) -> str:
@@ -286,6 +293,7 @@ def _text_query(result: dict[str, Any]) -> None:
     kind = result["query"]
     if kind == "contents":
         print(f"{result['status']}: {result['directory']}")
+        _text_problem(result["problem"])
         for b in result["blocks"] or []:
             print(f"  block {b['block']} ({b['status']}): {', '.join(b['fields']) or '-'}")
         for f in result["fields"]:

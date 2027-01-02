@@ -1130,6 +1130,8 @@ def test_dry_run_counts_the_unknowns_and_leaves_no_run(
     assert code == 0, document["issues"]
     regions = document["result"]["mesh"].pop("regions")
     assert {r["name"] for r in regions} == {"domain", "xmin", "xmax", "ymin", "ymax"}
+    problem = document["result"].pop("problem")
+    assert any("`xmin`" in line for line in problem["statement"])
     assert document["result"] == {
         "status": "counted",
         "backend": "fake",

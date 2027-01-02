@@ -57,7 +57,7 @@ from omsys.model.generated import plain
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
-from omsys.pipeline.internal import coupling
+from omsys.pipeline.internal import coupling, statement
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.environments import (
     EnvironmentNotDescribed,
@@ -148,6 +148,8 @@ class DryRunResult:
     """How ``--backend auto`` chose, as a run records it (ADR 0079)."""
     blocks: dict[str, Any] | None = None
     """For a coupled case, each block's ``backend``, ``mesh``, ``dofs`` and ``selection``."""
+    problem: dict[str, Any] | None = None
+    """The problem in words with the total of each load, once there is a mesh (ADR 0104)."""
 
     @property
     def ok(self) -> bool:
@@ -190,6 +192,7 @@ def dry_run_case(
             dofs=dofs,
             issues=[_detached(i, directory) for i in builder.issues],
             selection=builder.selection,
+            problem=builder.problem,
             blocks={
                 name: {
                     "backend": block.backend["name"] if block.backend else None,
@@ -339,6 +342,7 @@ class _Record:
         self.timings: dict[str, float] = {}
         self.checks: list[str] = []
         self.post_solve: list[dict[str, Any]] | None = None
+        self.problem: dict[str, Any] | None = None
         self.retry = False
         """``--retry-alternatives``: try the alternatives after a failed solve (ADR 0080)."""
         self.attempts: list[dict[str, Any]] | None = None
@@ -466,6 +470,9 @@ class _Record:
         if any(i.severity == "error" for i in issues):
             self.status = "refused"
             return None
+        assert self.mesh is not None
+        values = self.case_record()["values"]
+        self.problem = statement.problem(self.directory, self.si, self.mesh, values)
         return mesh
 
     # --- a coupled run (ADR 0091) ------------------------------------------------------
@@ -616,6 +623,7 @@ class _Record:
         """Take the coupled run's status, issues and results from its blocks."""
         assert self.si is not None
         seen = set()
+        self.problem = statement.together([b.problem for b in self.blocks.values()])
         for name, block in self.blocks.items():
             for issue in block.found:
                 pointer = issue.pointer or f"/physics/{name}"
@@ -1131,6 +1139,7 @@ class _Record:
             "results": self.results,
             "diagnostics": self.diagnostics,
             "checks": list(self.checks),
+            "problem": self.problem,
             "post_solve": self.post_solve,
             "coupling": self.coupling,
             "blocks": self.block_records(),

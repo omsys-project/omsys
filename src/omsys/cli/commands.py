@@ -822,6 +822,7 @@ def dry_run(
         "backend": done.backend,
         "mesh": done.mesh,
         "dofs": done.dofs,
+        "problem": done.problem,
         "selection": _selection(done.selection),
         "blocks": None
         if done.blocks is None

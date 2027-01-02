@@ -775,6 +775,7 @@ def contents(directory: Path, record: dict[str, Any]) -> dict[str, Any]:
         "query": "contents",
         "status": record["status"],
         "blocks": None,
+        "problem": record.get("problem"),
         "fields": listed,
         "regions": [  # a record written before ADR 0102 has no more than their kind
             {"name": n, "kind": r["kind"], **{key: r.get(key) for key in REGION_FACTS}}
@@ -829,6 +830,7 @@ def coupled_contents(record: dict[str, Any]) -> dict[str, Any]:
             }
             for name, block in record["blocks"].items()
         ],
+        "problem": record.get("problem"),
         "fields": [],
         "regions": [],
     }

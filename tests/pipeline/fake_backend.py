@@ -558,6 +558,22 @@ class OffsetFieldBackend(FieldBackend):
     OFFSET = 0.25
 
 
+class AcceptingBackend(FakeBackend):
+    """Offers dry runs and takes every condition of heat conduction, in time too."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        heat = self.manifest.physics["heat_transfer"].model_copy(
+            update={
+                "boundary_conditions": ["temperature", "heat_flux", "convection"],
+                "analyses": ["steady", "transient"],
+            }
+        )
+        self.manifest = self.manifest.model_copy(
+            update={"dry_run": True, "physics": {"heat_transfer": heat}}
+        )
+
+
 class CountingBackend(FakeBackend):
     """Offers dry runs: asked to count, it reports 4 temperature unknowns and solves nothing.
 

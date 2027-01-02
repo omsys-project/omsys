@@ -48,6 +48,37 @@
       "items": { "enum": ["case", "before_run", "mesh", "results", "post_solve"] },
       "uniqueItems": true
     },
+    "problem": {
+      "description": "The problem in plain words, written from the case, the physics catalog and the mesh (ADR 0104). Null before there is a mesh. Records written before ADR 0104 lack it.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "statement",
+            "loads"
+          ],
+          "properties": {
+            "statement": {
+              "description": "One sentence or two per item, in order; names stand between backticks.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "loads": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/load"
+              }
+            }
+          }
+        }
+      ]
+    },
     "post_solve": {
       "description": "The checks of the solution once its results were kept: convergence first, then the balance of each physics block (ADR 0077). Null when the run did not get that far.",
       "oneOf": [{ "type": "null" }, { "type": "array", "items": { "$ref": "#/$defs/post_solve_check" } }]
@@ -450,6 +481,88 @@
                 "cells": { "type": "integer", "minimum": 0 }
               }
             }
+          ]
+        }
+      }
+    },
+    "load": {
+      "description": "One load whose total is known before the solve (ADR 0104).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "load",
+        "condition",
+        "physics",
+        "region",
+        "quantity",
+        "unit",
+        "time",
+        "resultant",
+        "reason"
+      ],
+      "properties": {
+        "load": {
+          "enum": [
+            "source",
+            "body_force",
+            "heat_flux",
+            "traction",
+            "pressure"
+          ]
+        },
+        "condition": {
+          "description": "JSON pointer to the load in the case.",
+          "type": "string"
+        },
+        "physics": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "quantity": {
+          "enum": [
+            "force",
+            "heat"
+          ]
+        },
+        "unit": {
+          "description": "Of the resultant; per metre of thickness in 2D.",
+          "enum": [
+            "N",
+            "N/m",
+            "W",
+            "W/m"
+          ]
+        },
+        "time": {
+          "description": "The time the resultant is taken at, in seconds: the start, for a load given by an expression in a run in time. Null for a constant load or a steady run.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resultant": {
+          "description": "The load integrated over its region of the mesh: the force by component, or the heat into the body. Null when it could not be found.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 1,
+              "maxItems": 3
+            }
+          ]
+        },
+        "reason": {
+          "description": "Why there is no resultant.",
+          "type": [
+            "string",
+            "null"
           ]
         }
       }

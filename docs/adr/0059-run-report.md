@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14
+- Amended by: [0104](0104-the-problem-in-words.md) (the problem in words)
 - Refines: [0039](0039-run-report-and-diagnostics.md)
 - Amends: [0058](0058-run-directory-and-record.md) (`run.json` gains `formulation` and `checks`)
 

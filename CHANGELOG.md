@@ -94,6 +94,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `mesh.refine` gives smaller elements near named regions, on built-in shapes, STEP files and `.geo` files; the run record and the report show the sizes asked for and made (ADR 0101, [#158](https://github.com/omsys-project/omsys/issues/158)).
 - `omsys inspect` and the MCP tool list the domains and boundaries of a STEP, `.geo` or `.msh` file, or of a case, with their tags, sizes, extents and normals (ADR 0103, [#112](https://github.com/omsys-project/omsys/issues/112)).
 - The run record, the report, the dry run and `omsys query … contents` give the size and extent of every named region and the quality of the elements. Flat or folded elements are an error, badly shaped ones a warning (ADR 0102, [#113](https://github.com/omsys-project/omsys/issues/113), [#115](https://github.com/omsys-project/omsys/issues/115)).
+- The report opens with the problem in plain words: the regions and their sizes, the materials, the conditions, and each load with the total force or heat it adds up to on the mesh. The dry run, `run.json` and `omsys query … contents` give the same (ADR 0104, [#119](https://github.com/omsys-project/omsys/issues/119)).
 
 ### Changed
 

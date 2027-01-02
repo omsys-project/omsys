@@ -37,16 +37,17 @@ give absolute paths.
 The loop: `inspect` a geometry file to see what it holds; start from one of the
 `examples`; read the `catalog` entry of its physics, and `schema` with `at` for the part
 of the case you write; `check` it and fix each issue at its pointer; `dry_run` it to see
-its size; `run` it; then `query` the run directory. Give `backend` "auto" to have omsys
-choose the backend by recorded rules. Query `checks` first: take numbers only from a run
-whose checks passed, and say which were not checked. Then query `stats`, `probe`, `line`
-or `integral` for the numbers you need rather than estimating them. With
-`retry_alternatives`, a failed solve is tried again with the settings the case leaves
-open; every attempt is recorded. A `run` or `verify` that may take longer than your
-client waits for a tool: `start` it as a job, follow it with `status` (its `wait`
-returns as soon as the job ends) and `logs`, and `cancel` it if it goes wrong; the
-finished job's `outcome` is the document the command would have returned. omsys reports
-only numbers its solvers computed.
+its size and its `problem` in words, with the total of each load: compare that with what
+was asked, and show it to the person who asked; `run` it; then `query` the run
+directory. Give `backend` "auto" to have omsys choose the backend by recorded rules.
+Query `checks` first: take numbers only from a run whose checks passed, and say which
+were not checked. Then query `stats`, `probe`, `line` or `integral` for the numbers you
+need rather than estimating them. With `retry_alternatives`, a failed solve is tried
+again with the settings the case leaves open; every attempt is recorded. A `run` or
+`verify` that may take longer than your client waits for a tool: `start` it as a job,
+follow it with `status` (its `wait` returns as soon as the job ends) and `logs`, and
+`cancel` it if it goes wrong; the finished job's `outcome` is the document the command
+would have returned. omsys reports only numbers its solvers computed.
 """
 
 TOOL_NAMES = (
