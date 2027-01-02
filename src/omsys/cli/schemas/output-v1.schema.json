@@ -39,6 +39,7 @@
         "verify",
         "compare",
         "query",
+        "picture",
         "start",
         "status",
         "logs",
@@ -392,6 +393,29 @@
               },
               {
                 "$ref": "#/$defs/query_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "picture"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/picture_result"
               }
             ]
           }
@@ -4329,6 +4353,91 @@
             "string",
             "null"
           ]
+        }
+      }
+    },
+    "picture_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "directory",
+        "picture"
+      ],
+      "properties": {
+        "directory": {
+          "description": "The run directory, a block's in a coupled run.",
+          "type": "string"
+        },
+        "picture": {
+          "$ref": "#/$defs/picture"
+        }
+      }
+    },
+    "picture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "field",
+        "physics",
+        "component",
+        "unit",
+        "time",
+        "low",
+        "high",
+        "view",
+        "stretched",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "file": {
+          "description": "The PNG file, relative to `directory`.",
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "physics": {
+          "type": "string"
+        },
+        "component": {
+          "description": "value of a scalar, magnitude of a vector, or a component.",
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "time": {
+          "description": "The time of the step drawn, in seconds.",
+          "type": "number"
+        },
+        "low": {
+          "description": "The lowest value at the nodes drawn, in the darkest colour.",
+          "type": "number"
+        },
+        "high": {
+          "description": "The highest value at the nodes drawn, in the lightest colour.",
+          "type": "number"
+        },
+        "view": {
+          "description": "plane for a mesh in two dimensions; outside, or inside with the cells of the nearer half taken away, for one in three.",
+          "enum": [
+            "plane",
+            "outside",
+            "inside"
+          ]
+        },
+        "stretched": {
+          "description": "Whether a thin mesh is drawn with its two directions to different scales.",
+          "type": "boolean"
+        },
+        "width": {
+          "description": "Pixels.",
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
         }
       }
     }

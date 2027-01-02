@@ -8,6 +8,7 @@ package, which is imported only here.
 
 from __future__ import annotations
 
+import json
 import signal
 from collections.abc import Callable
 from pathlib import Path
@@ -15,11 +16,13 @@ from typing import Annotated, Any
 
 import anyio
 from mcp.server import MCPServer
-from mcp.types import ToolAnnotations
+from mcp.server.mcpserver import Image
+from mcp.types import CallToolResult, ContentBlock, TextContent, ToolAnnotations
 from pydantic import Field
 
 from omsys import __version__
 from omsys.model.errors import Issue
+from omsys.pipeline.internal.pictures import VIEWS
 from omsys.pipeline.internal.query import KINDS, SAMPLES
 
 from . import commands
@@ -45,7 +48,8 @@ were not checked. Its `assumptions` say whether the model fits the results: repo
 that may not hold. Its `credibility` lists what is known of the result and what was not
 checked: pass both on with the numbers, and never call a result validated, since omsys
 compares none with measured data. Then query `stats`, `probe`, `line` or `integral` for
-the numbers you need rather than estimating them. For a number that matters, `study` the
+the numbers you need rather than estimating them, and look at a `picture` of a field to
+see whether it is what was meant. For a number that matters, `study` the
 case on coarser meshes too, and give the number with the error of its mesh. To see how
 a number depends on a value, name the value under `parameters` and `sweep` it. With
 `retry_alternatives`, a failed solve is tried again with the settings the case leaves
@@ -66,6 +70,7 @@ TOOL_NAMES = (
     "verify",
     "compare",
     "query",
+    "picture",
     "start",
     "status",
     "logs",
@@ -430,6 +435,57 @@ def build_server() -> MCPServer:
                 Path(benchmark), output=directory, backends=backends, wall_time=wall_time
             ),
         )
+
+    @server.tool(
+        title="Draw a result field",
+        description=(
+            "Draw a field of a finished run and return the image, a PNG also written into the "
+            "run directory's `pictures`. The image has no numbers in it: `low` and `high` in "
+            "the document are the values of its darkest and lightest colour, which the strip "
+            "at its right shows. Look at it to see where things happen and whether the shape "
+            "and the boundary conditions are as meant; take numbers from `query`. A run draws "
+            "its fields itself at the last time, as its report shows."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+    )
+    async def picture(
+        run: Annotated[str, _shown("Absolute path of a run directory.")],
+        field: Annotated[str, _shown("A result field, as `query` `contents` lists them.")],
+        block: Annotated[
+            str | None, _shown("Which block, for a run of several physics blocks.")
+        ] = None,
+        component: Annotated[
+            str | None,
+            _shown("One component; default a vector's magnitude. A tensor needs one, as `xx`."),
+        ] = None,
+        time: Annotated[float | None, _shown("A step's time in seconds; default the last.")] = None,
+        view: Annotated[
+            str | None,
+            _shown(
+                "For a mesh in three dimensions: `outside`, the default, or `inside`, with the "
+                "cells of the nearer half taken away.",
+                choices=VIEWS,
+            ),
+        ] = None,
+    ) -> Annotated[CallToolResult, dict[str, Any]]:
+        document = await _in_thread(
+            "picture",
+            lambda: commands.picture(
+                Path(run), field, block=block, component=component, time=time, view=view
+            ),
+        )
+        text = json.dumps(document, indent=2, ensure_ascii=False)
+        content: list[ContentBlock] = [TextContent(type="text", text=text)]
+        if document["result"] is not None:
+            made = document["result"]
+            file = Path(made["directory"]) / made["picture"]["file"]
+            content.append(Image(path=file).to_image_content())
+        return CallToolResult(content=content, structured_content=document)
 
     @server.tool(
         title="Query a run's results",

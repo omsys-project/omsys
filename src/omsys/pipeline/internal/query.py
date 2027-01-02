@@ -968,6 +968,24 @@ register(
         "Use one of the fields listed; `contents` lists them.",
     ),
     ErrorCode(
+        "query.component_required",
+        "error",
+        "A tensor has no single value to draw.",
+        "Name one of the components listed, such as `xx`.",
+    ),
+    ErrorCode(
+        "query.unknown_component",
+        "error",
+        "The field has no component of that name.",
+        "Use one of the components listed, or none for a scalar or a vector's magnitude.",
+    ),
+    ErrorCode(
+        "query.unknown_view",
+        "error",
+        "The mesh cannot be seen that way.",
+        "Use `outside` or `inside` for a mesh in three dimensions, and none for one in two.",
+    ),
+    ErrorCode(
         "query.unknown_region",
         "error",
         "The run's mesh has no region of that name.",

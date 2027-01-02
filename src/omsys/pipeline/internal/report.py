@@ -1,12 +1,13 @@
 """The run report: Markdown and HTML generated from ``run.json`` (ADR 0039, ADR 0059).
 
-:func:`render_report` is a pure function of the record: the same ``run.json``
-always gives the same bytes. It prints only what the record holds, and every
+:func:`render_report` is a pure function of the record and its pictures: the same ones
+always give the same bytes. It prints only what the record holds, and every
 string from the case, the backend or the engine is escaped for the format.
 """
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
@@ -71,7 +72,16 @@ class CodeBlock:
     text: str
 
 
-Block = Heading | Paragraph | Bullets | Table | CodeBlock
+@dataclass(frozen=True)
+class Figure:
+    """A picture file of the run, named relative to its directory (ADR 0127)."""
+
+    file: str
+    title: str
+    caption: Text
+
+
+Block = Heading | Paragraph | Bullets | Table | CodeBlock | Figure
 
 
 def _text(*parts: Span | None) -> Text:
@@ -130,6 +140,8 @@ def to_markdown(blocks: list[Block], source: tuple[str, str] = RUN_SOURCE) -> st
             for row in block.rows:
                 out.append("| " + " | ".join(_md_text(cell, True) for cell in row) + " |")
             out.append("")
+        elif isinstance(block, Figure):
+            out += [f"![{_md_plain(block.title)}]({block.file})", "", _md_text(block.caption), ""]
         else:
             longest = max((len(run) for run in re.findall(r"`+", block.text)), default=0)
             fence = "`" * max(3, longest + 1)
@@ -147,6 +159,8 @@ th, td { border: 1px solid #8884; padding: 0.25rem 0.5rem; text-align: left;
          vertical-align: top; }
 code, pre { font-family: ui-monospace, monospace; }
 pre { padding: 0.5rem; border: 1px solid #8884; overflow-x: auto; }
+figure { margin: 0 0 1.5rem; }
+img { max-width: 100%; height: auto; background: #fff; }
 """.strip()
 
 
@@ -159,8 +173,17 @@ def _html_text(text: Text) -> str:
     return "".join(parts)
 
 
-def to_html(blocks: list[Block], title: str, source: tuple[str, str] = RUN_SOURCE) -> str:
-    """Render ``blocks`` as one self-contained HTML page: no scripts, no outside resources."""
+def to_html(
+    blocks: list[Block],
+    title: str,
+    source: tuple[str, str] = RUN_SOURCE,
+    pictures: dict[str, bytes] | None = None,
+) -> str:
+    """Render ``blocks`` as one self-contained HTML page: no scripts, no outside resources.
+
+    ``pictures`` holds the PNG files of the figures by name. One that is missing leaves
+    its caption.
+    """
     out = [
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -192,6 +215,15 @@ def to_html(blocks: list[Block], title: str, source: tuple[str, str] = RUN_SOURC
                 out.append("<tr>" + "".join(f"<td>{_html_text(c)}</td>" for c in row) + "</tr>")
             out.append("</tbody>")
             out.append("</table>")
+        elif isinstance(block, Figure):
+            out.append("<figure>")
+            data = (pictures or {}).get(block.file)
+            if data is not None:
+                inside = base64.b64encode(data).decode("ascii")
+                alt = html.escape(block.title)
+                out.append(f'<img src="data:image/png;base64,{inside}" alt="{alt}">')
+            out.append(f"<figcaption>{_html_text(block.caption)}</figcaption>")
+            out.append("</figure>")
         else:
             out.append(f"<pre><code>{html.escape(block.text)}</code></pre>")
     out += ["</body>", "</html>"]
@@ -993,6 +1025,36 @@ def _results(record: dict[str, Any]) -> list[Block]:
     ]
 
 
+def _pictures(record: dict[str, Any]) -> list[Block]:
+    """Show the fields; a record of several blocks has none of its own (ADR 0127)."""
+    pictures = record.get("pictures")
+    if pictures is None:
+        return []
+    blocks: list[Block] = [Heading(2, "Pictures")]
+    for p in pictures["drawn"]:
+        of = "" if p["component"] == "value" else f", {p['component']}"
+        name = f"{p['field']}{of}"
+        seen = {
+            "plane": "",
+            "outside": ", seen from outside",
+            "inside": ", with the cells of the nearer half taken away",
+        }[p["view"]]
+        when = f" at {number(p['time'])} s" if record["analysis"] == "transient" else ""
+        scale = " The two directions are drawn to different scales." if p["stretched"] else ""
+        caption = _text(
+            f"{name}{when}{seen}: from ",
+            Code(f"{number(p['low'])} {p['unit']}"),
+            " (dark) to ",
+            Code(f"{number(p['high'])} {p['unit']}"),
+            f" (light).{scale}",
+        )
+        blocks.append(Figure(p["file"], f"{name}{seen}", caption))
+    if pictures["left_out"]:
+        items = (_text(Code(f["field"]), f": {f['reason']}") for f in pictures["left_out"])
+        blocks += [Paragraph(("Not drawn:",)), Bullets(tuple(items))]
+    return blocks
+
+
 def _environments(record: dict[str, Any]) -> list[Block]:
     blocks: list[Block] = [Heading(2, "Environments")]
     if not record["environments"]:
@@ -1100,6 +1162,7 @@ def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         *((_coupling,) if coupled or record["coupling"] else ()),
         *(() if coupled else (_mesh, _backend, _convergence, _checks)),
         _results,
+        _pictures,
         _environments,
         _steps,
         _timing,
@@ -1116,10 +1179,13 @@ class Report:
     html: str
 
 
-def render_report(record: dict[str, Any]) -> Report:
-    """Render the report of a run from its record; the same record gives the same bytes."""
+def render_report(record: dict[str, Any], pictures: dict[str, bytes] | None = None) -> Report:
+    """Render the report of a run from its record and its picture files, by name.
+
+    The same record and pictures give the same bytes.
+    """
     title, blocks = report_blocks(record)
-    return Report(to_markdown(blocks), to_html(blocks, title))
+    return Report(to_markdown(blocks), to_html(blocks, title, pictures=pictures))
 
 
 class RecordUnreadable(Exception):
@@ -1163,7 +1229,9 @@ def read_record(directory: Path, schema: dict[str, Any]) -> dict[str, Any]:
 
 def write_report(directory: Path, record: dict[str, Any]) -> list[Path]:
     """Write ``report.md`` and ``report.html`` for ``record`` into the run ``directory``."""
-    report = render_report(record)
+    files = [p["file"] for p in (record.get("pictures") or {"drawn": []})["drawn"]]
+    pictures = {f: (directory / f).read_bytes() for f in files if (directory / f).is_file()}
+    report = render_report(record, pictures)
     written = []
     for name, text in zip(REPORT_FILES, (report.markdown, report.html), strict=True):
         path = directory / name

@@ -6,6 +6,7 @@
       run.json             the run record, written on every outcome
       report.md            the run report, generated from run.json
       report.html          the same report as one self-contained page
+      pictures/            the result fields drawn, as the report shows them
       case/<file>          the case file as given
       environments/*.txt   what each environment held
       steps/<role>/NN-*/   each step's request, response and log
@@ -67,6 +68,7 @@ from omsys.pipeline.internal.environments import (
     describe_environment,
 )
 from omsys.pipeline.internal.limits import Limits, TooManyJobs, check_disk, job_slot
+from omsys.pipeline.internal.pictures import write_all
 from omsys.pipeline.internal.report import read_record, remove_report, write_report
 from omsys.pipeline.internal.runner import (
     RUN_GRACE,
@@ -346,6 +348,7 @@ class _Record:
         self.post_solve: list[dict[str, Any]] | None = None
         self.problem: dict[str, Any] | None = None
         self.assumptions: list[dict[str, Any]] | None = None
+        self.pictures: dict[str, Any] | None = None
         self.retry = False
         """``--retry-alternatives``: try the alternatives after a failed solve (ADR 0080)."""
         self.attempts: list[dict[str, Any]] | None = None
@@ -906,6 +909,12 @@ class _Record:
             message = f"the assumption checks stopped: {type(err).__name__}: {err}"
             more = [Issue("check.not_checked", "", message)]
         self.add(issues + more)
+        try:
+            self.pictures = write_all(self.directory, partial)
+        except Exception as err:  # as above
+            why = f"drawing stopped: {type(err).__name__}: {err}"
+            names = [f["name"] for file in self.results for f in file["fields"]]
+            self.pictures = {"drawn": [], "left_out": [{"field": n, "reason": why} for n in names]}
 
     def ok_so_far(self) -> bool:
         return not any(issue.severity == "error" for issue in self.issues)
@@ -1238,6 +1247,7 @@ class _Record:
             "problem": self.problem,
             "post_solve": self.post_solve,
             "assumptions": self.assumptions,
+            "pictures": self.pictures,
             "coupling": self.coupling,
             "blocks": self.block_records(),
             "issues": [i.to_dict() for i in self.issues],

@@ -338,6 +338,15 @@ def _text_compare(result: dict[str, Any]) -> None:
     print(f"report: {Path(result['directory']) / 'comparison.md'}")
 
 
+def _text_picture(result: dict[str, Any]) -> None:
+    p = result["picture"]
+    print(Path(result["directory"]) / p["file"])
+    print(
+        f"  {p['field']} ({p['component']}), t = {p['time']:g} s, {p['view']}: "
+        f"{p['low']:g} {p['unit']} (dark) to {p['high']:g} {p['unit']} (light)"
+    )
+
+
 def _text_query(result: dict[str, Any]) -> None:
     kind = result["query"]
     if kind == "contents":
@@ -456,6 +465,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "sweep": _text_sweep,
     "compare": _text_compare,
     "query": _text_query,
+    "picture": _text_picture,
     "start": _text_job,
     "status": _text_status,
     "logs": _text_logs,
@@ -539,6 +549,15 @@ def _call(args: argparse.Namespace) -> Outcome:
             end=args.end,
             samples=args.samples,
             time=args.time,
+        )
+    if command == "picture":
+        return commands.picture(
+            Path(args.directory),
+            args.field,
+            block=args.block,
+            component=args.component,
+            time=args.time,
+            view=args.view,
         )
     if command == "start":
         return commands.start(
@@ -691,6 +710,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--samples", type=int, help=f"for line: how many places to read (default: {SAMPLES})"
     )
     p.add_argument("--time", type=float, help="the step's time in seconds (default: the last)")
+    p = command("picture", "draw a result field of a run as a PNG image in its directory")
+    p.add_argument("directory", help="the run directory")
+    p.add_argument("field", help="a result field")
+    p.add_argument("--block", help="for a run of several physics blocks: the one to draw")
+    p.add_argument("--component", help="one component, such as x or xy (default: the magnitude)")
+    p.add_argument("--time", type=float, help="the step's time in seconds (default: the last)")
+    p.add_argument("--view", help="for a mesh in three dimensions: outside (default) or inside")
     p = command("verify", "run a verification benchmark and report each of its rules")
     p.add_argument("benchmark", help="the benchmark file")
     p.add_argument("--backend", help="the backend to use; needed when several are installed")

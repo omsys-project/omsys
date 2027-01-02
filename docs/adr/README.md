@@ -133,3 +133,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0124](0124-monolithic-coupling.md) | Two blocks solved as one system | Accepted |
 | [0125](0125-flow-with-a-deforming-solid.md) | A flow with a solid that deforms | Accepted |
 | [0126](0126-parameter-sweeps.md) | Parameter sweeps | Accepted |
+| [0127](0127-pictures-of-results.md) | Pictures of the results | Accepted |

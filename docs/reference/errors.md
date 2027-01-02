@@ -167,6 +167,7 @@ returns this list.
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
 | `query.block_required` | error | The run has several physics blocks, and the query does not say which it is about. | Name one of the blocks listed; `contents` lists them too. |
+| `query.component_required` | error | A tensor has no single value to draw. | Name one of the components listed, such as `xx`. |
 | `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, line, integral, convergence or checks, with the arguments each takes. |
 | `query.line_outside_mesh` | error | No sample of the line is inside the mesh. | Give a line through the geometry; a number without a unit is in metres. |
 | `query.no_results` | error | The run has no results to query, or no diagnostics, since it did not get that far. | Query a run that succeeded; a failed run still has its convergence history. |
@@ -174,8 +175,10 @@ returns this list.
 | `query.point_outside_mesh` | error | The point is not inside the mesh. | Give a point inside the geometry; a number without a unit is in metres. |
 | `query.reader_unavailable` | error | Querying results needs numpy and h5py, which are not installed. | Install omsys with its verify extra: pip install 'omsys[verify]'. |
 | `query.unknown_block` | error | The run has no physics block of that name with results of its own. | Use one of the blocks listed, or none for a run of one physics. |
+| `query.unknown_component` | error | The field has no component of that name. | Use one of the components listed, or none for a scalar or a vector's magnitude. |
 | `query.unknown_field` | error | The run has no result field of that name. | Use one of the fields listed; `contents` lists them. |
 | `query.unknown_region` | error | The run's mesh has no region of that name. | Use one of the regions listed; `contents` lists them. |
+| `query.unknown_view` | error | The mesh cannot be seen that way. | Use `outside` or `inside` for a mesh in three dimensions, and none for one in two. |
 | `query.unsupported_result` | error | The result or mesh file is in a form a query does not read, so it is refused rather than read approximately. | Query a result on cells of order 1 or 2 (triangles, quadrilaterals, tetrahedra, hexahedra), in one piece; or query the whole mesh when its regions cannot be read. |
 | `reference.different_region` | error | A field is taken from a physics block on another region. | Give both blocks the same region. |
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |

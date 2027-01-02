@@ -10,6 +10,8 @@ omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME] [--retry-alter
 omsys dry-run CASE [--backend NAME] [--wall-time TIME]
                                                mesh a case and count the unknowns of each
                                                system, without solving
+omsys picture DIR FIELD [--component NAME] [--time T] [--view VIEW] [--block NAME]
+                                               draw a result field of a run as a PNG image
 omsys report DIR                               write a run's report again from its run.json
 omsys query DIR KIND [FIELD] [--block NAME] [--region NAME] [--point X Y [Z]] [--time T]
                                                query a run's results: contents, stats, probe,
@@ -21,8 +23,11 @@ omsys compare BENCHMARK [--backend NAME]... [--output DIR] [--wall-time TIME]
 omsys study CASE --quantity TEXT... [--levels N] [--ratio R] [--backend NAME] [--output DIR] [--wall-time TIME]
                                                solve a case on coarser meshes too and estimate
                                                the error of its own
+omsys sweep CASE --vary NAME=VALUES... --quantity TEXT... [--backend NAME] [--output DIR] [--wall-time TIME]
+                                               solve a case for every combination of some of
+                                               its parameters' values
 omsys start COMMAND FILE [the options of COMMAND]
-                                               start a run, a verification or a mesh study as a job
+                                               start a run, verification, study or sweep as a job
 omsys status [JOB] [--wait TIME]               tell a job's state, step and outcome, or list them
 omsys logs JOB [--file NAME] [--lines N]       print the end of one of a job's logs
 omsys cancel JOB                               stop a job and the engines it started
@@ -186,6 +191,17 @@ When the backend's capability manifest refuses the case, `check` and `run` add a
 When `--backend` is left out and only one backend is installed, that backend is used. When several are registered, as FEniCSx, MFEM and OpenFOAM are, name one, even if only one of them is installed: otherwise the command stops with `cli.backend_required`, listing them.
 
 For a [case of several physics blocks](coupling.md), `--backend` names one backend for all physics blocks, or one for each: `--backend plate=fenicsx,block=auto`. A query of its run needs `--block`, except `contents`, which lists the blocks.
+
+## Pictures
+
+A run draws its result fields at the last time into `pictures/`, and its report shows them ([ADR 0127](../adr/0127-pictures-of-results.md)). `omsys picture` draws another component, step or view:
+
+```bash
+omsys picture runs/case-1 stress --component xx
+omsys picture runs/case-1 temperature --time 5 --view inside
+```
+
+Colours run evenly from dark, the lowest value drawn, to light, the highest. The image holds no numbers: the command prints both values, and the report has them in the caption. Values are linear between the nodes of a cell, on the mesh as it was solved. A mesh in three dimensions is seen from one corner, from `outside` or `inside`, with the cells of the nearer half taken away.
 
 ## Trusted input
 

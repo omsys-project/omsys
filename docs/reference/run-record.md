@@ -9,6 +9,7 @@ RUN/
   run.json             the run record
   report.md            the run report
   report.html          the same report as one self-contained page
+  pictures/            the result fields drawn, as the report shows them
   case/<file>          the case file as given
   environments/*.txt   what each environment held
   steps/<role>/NN-*/   each step's request, response and log
@@ -60,6 +61,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `assumptions` | whether the assumptions of each physics that can be seen in the results hold, with the value, the limit and its source ([ADR 0105](../adr/0105-checking-the-models-assumptions.md)) |
 | `credibility` | what is known of the result: each check with its status and reason, those that were not done too ([below](#what-is-known-of-a-result)) |
 | `coupling` | for a coupled case: the strategy, the settings applied and who chose each, the time steps, and how often they were repeated; null otherwise, also when the blocks are solved one after the other |
+| `pictures` | the fields drawn, each with its file, the values of its darkest and lightest colour and how it is seen, and the fields left out with the reason ([ADR 0127](../adr/0127-pictures-of-results.md)) |
 | `blocks` | for a case of several physics blocks: each physics block's run directory, status, backend and mesh size; `mesh`, `backend`, `diagnostics` and `post_solve` are then null here and in the block's own `run.json`; null otherwise |
 | `issues` | everything found, with [error codes](errors.md) |
 | `steps` | each step, the environment it ran in, its exit status and its log |
@@ -87,7 +89,7 @@ The same case file and environments give the same `run.json`, apart from `volati
 
 ## The run report
 
-Every run, whatever its status, also has a report, `report.md` and `report.html`, generated from `run.json` alone ([ADR 0059](../adr/0059-run-report.md)). It shows:
+Every run, whatever its status, also has a report, `report.md` and `report.html`, generated from `run.json` and the run's pictures ([ADR 0059](../adr/0059-run-report.md)). It shows:
 
 - the problem solved, in plain words, with the total of each load;
 - the status and versions;
@@ -102,6 +104,6 @@ Every run, whatever its status, also has a report, `report.md` and `report.html`
 - the results, environments and steps;
 - the timings.
 
-The same `run.json` always gives the same report. Only the last section, *Timing*, differs between runs of the same case. The report shows only numbers the record holds. A convergence history longer than 200 rows shows its first and last 100 and says how many it leaves out. The HTML page needs no network and runs no scripts.
+The same `run.json` and pictures always give the same report. Only the last section, *Timing*, differs between runs of the same case. The report shows only numbers the record holds. A convergence history longer than 200 rows shows its first and last 100 and says how many it leaves out. The HTML page needs no network and runs no scripts.
 
 If the report cannot be written, the run records the warning `run.report_failed` and keeps `run.json`.

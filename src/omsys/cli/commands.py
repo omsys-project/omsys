@@ -32,6 +32,8 @@ from omsys.pipeline.internal import coupling, sequence
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.credibility import brief
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
+from omsys.pipeline.internal.pictures import draw
+from omsys.pipeline.internal.pictures import write as write_picture
 from omsys.pipeline.internal.query import Point, QueryError, block_of
 from omsys.pipeline.internal.query import query as answer
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable, read_record
@@ -923,6 +925,36 @@ def query(
     except (RecordUnreadable, QueryError) as err:
         return Outcome(None, [err.issue])
     return Outcome({"directory": str(directory.absolute()), **result})
+
+
+def picture(
+    directory: Path,
+    field: str | None,
+    *,
+    block: str | None = None,
+    component: str | None = None,
+    time: float | None = None,
+    view: str | None = None,
+) -> Outcome:
+    """Draw a result field of a run as a PNG file in its directory (ADR 0127).
+
+    The file of a step other than the last carries its time in its name.
+    """
+    try:
+        record = read_record(directory, run_record_schema())
+        inside = block_of(record, "picture", block)
+        if inside is not None:
+            directory = directory / inside
+            record = read_record(directory, run_record_schema())
+        made, data = draw(directory.absolute(), record, field, component, time, view)
+    except (RecordUnreadable, QueryError) as err:
+        return Outcome(None, [err.issue])
+    name = made.file
+    if time is not None:
+        name = f"{name.removesuffix('.png')}-at-{made.time!r}s.png"
+    file = write_picture(directory, name, data)
+    shown = {"file": file, **made.to_dict()}
+    return Outcome({"directory": str(directory.absolute()), "picture": shown})
 
 
 def verify(

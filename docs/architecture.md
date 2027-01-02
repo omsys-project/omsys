@@ -124,7 +124,7 @@ Not in the core project at all: a web frontend, a database server, Kubernetes/Pr
 
 Not in the first release:
 
-CAD modelling, any GUI, a geometry DSL beyond basic shapes, a bundled material database, raw weak forms, monolithic coupling of anything but heat conduction, IGA, optimisation, UQ, checkpoint/restart, scheduler integrations, parallel MFEM, rendered result images, runtime estimates, PDF reports, problem kinds other than `field`. Optimisation and UQ come after the first release, on OpenMDAO and OpenTURNS.
+CAD modelling, any GUI, a geometry DSL beyond basic shapes, a bundled material database, raw weak forms, monolithic coupling of anything but heat conduction, IGA, optimisation, UQ, checkpoint/restart, scheduler integrations, parallel MFEM, runtime estimates, PDF reports, problem kinds other than `field`. Optimisation and UQ come after the first release, on OpenMDAO and OpenTURNS.
 
 ## Open questions
 

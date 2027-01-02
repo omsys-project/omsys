@@ -97,6 +97,10 @@
         }
       ]
     },
+    "pictures": {
+      "description": "The result fields drawn at the last time, and those left out (ADR 0127). Null when the run did not get that far, and for a run of several physics blocks, whose runs have their own. Records written before ADR 0127 lack it.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pictures" }]
+    },
     "credibility": {
       "description": "What is known of the result: each check with its status, those that were not done too (ADR 0107). Taken from the rest of this record; `omsys study` and `omsys compare` add what they found to the runs they make. Null when nothing was solved. Records written before ADR 0107 lack it.",
       "oneOf": [
@@ -117,6 +121,42 @@
     "volatile": { "$ref": "#/$defs/volatile" }
   },
   "$defs": {
+    "pictures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["drawn", "left_out"],
+      "properties": {
+        "drawn": { "type": "array", "items": { "$ref": "#/$defs/picture" } },
+        "left_out": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "reason"],
+            "properties": { "field": { "type": "string" }, "reason": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "picture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "field", "physics", "component", "unit", "time", "low", "high", "view", "stretched", "width", "height"],
+      "properties": {
+        "file": { "description": "The PNG file.", "$ref": "#/$defs/path" },
+        "field": { "type": "string" },
+        "physics": { "type": "string" },
+        "component": { "description": "value of a scalar, magnitude of a vector, or a component.", "type": "string" },
+        "unit": { "type": "string" },
+        "time": { "description": "The time of the step drawn, in seconds.", "type": "number" },
+        "low": { "description": "The lowest value at the nodes drawn, in the darkest colour.", "type": "number" },
+        "high": { "description": "The highest value at the nodes drawn, in the lightest colour.", "type": "number" },
+        "view": { "description": "plane for a mesh in two dimensions; outside, or inside with the cells of the nearer half taken away, for one in three.", "enum": ["plane", "outside", "inside"] },
+        "stretched": { "description": "Whether a thin mesh is drawn with its two directions to different scales.", "type": "boolean" },
+        "width": { "description": "Pixels.", "type": "integer" },
+        "height": { "type": "integer" }
+      }
+    },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "path": { "description": "A path relative to the run directory.", "type": "string", "pattern": "^[^/]" },
     "case": {
