@@ -104,3 +104,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0095](0095-heated-plate.md) | The heated plate, acceptance case of the coupled milestone | Accepted |
 | [0096](0096-openfoam-cells-around-the-nodes.md) | OpenFOAM solves on cells around the mesh nodes | Accepted |
 | [0097](0097-engines-end-with-omsys.md) | An engine ends when omsys ends | Accepted |
+| [0098](0098-quadrilaterals-and-hexahedra.md) | Results on quadrilaterals and hexahedra | Accepted |

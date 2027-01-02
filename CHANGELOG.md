@@ -88,6 +88,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `thermal_flow` catalog entry in schema `omsys/v0.1`: laminar flow of an incompressible fluid that carries heat, in time, without buoyancy, with `velocity`, `slip`, `pressure`, `temperature` and `heat_flux` conditions. The OpenFOAM backend solves it in 2D with `buoyantBoussinesqPimpleFoam`, by implicit Euler or BDF2, until each time step converges. Conditions that depend on time are refused with `openfoam.time_dependent_condition`. Five benchmarks with exact solutions (ADR 0093).
 - OpenFOAM takes part in a coupled run: a `thermal_flow` block takes the heat flux of the block beside it and gives its temperature. `pixi run openfoam-precice` builds preCICE and its OpenFOAM adapter for the container, which still has no network. Five coupled benchmarks with exact solutions check OpenFOAM with FEniCSx (ADR 0094).
 - Acceptance case of milestone M5: preCICE's flow over a heated plate, with OpenFOAM for the fluid and FEniCSx for the plate, gives the interface temperature preCICE publishes within 0.05 K, started and followed as a job over MCP and from the command line, in CI (`benchmarks/coupled/heated_plate.yaml`, `tests/acceptance/test_heated_plate.py`; ADR 0095).
+- `omsys query`, the balance check and the L2 norm of a benchmark read results on quadrilaterals and hexahedra of order 1 and 2, and the L2 norm triangles and tetrahedra of order 2 (ADR 0098, [#155](https://github.com/omsys-project/omsys/issues/155)).
 
 ### Changed
 
@@ -114,3 +115,4 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - In the SI form of a case, expressions keep only their formula; their conversion to SI is recorded beside the case instead of as `si_scale`/`si_offset` keys (ADR 0051).
 - Benchmark files need a `problem` statement. In `omsys verify` results, a level's `value` is null when the benchmark runs once, and each rule's keys depend on its kind.
 - Fixed: an engine, OpenFOAM in its container included, went on after omsys was ended by SIGTERM or killed, or after an MCP client closed its connection during a `run`. The engine now ends with omsys, and SIGTERM stops a command as Ctrl-C does, with exit status 130 (ADR 0097, [#156](https://github.com/omsys-project/omsys/issues/156)).
+- Fixed: on quadrilaterals, hexahedra and curved cells, FEniCSx integrated a reaction with another rule than the solve, so the balance of a correct solution could fail (ADR 0098).

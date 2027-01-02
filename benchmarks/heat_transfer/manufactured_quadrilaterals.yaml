@@ -1,0 +1,34 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction on quadrilaterals, manufactured solution
+description: >-
+  Bilinear elements on three unstructured meshes of quadrilaterals, each with element size
+  halved. The L2 error of the temperature must fall as h^2.
+problem: |
+  Steady heat conduction with unit conductivity:
+
+  $$-\nabla \cdot (k \nabla T) = Q, \qquad T = g \ \text{on the boundary}, \qquad k = 1\ \mathrm{W/(m\,K)}.$$
+
+  The manufactured solution is $T = 1 + \sin(\pi x)\cos(\pi y)$ K, which gives the source
+  $Q = 2\pi^2 \sin(\pi x)\cos(\pi y)$ W/m³ and the values on the boundary.
+
+  The unit square is meshed by Gmsh in triangles that it joins into quadrilaterals of no
+  particular shape. The error is integrated over the quadrilaterals with the bilinear
+  interpolation of the temperature at their nodes.
+source: >-
+  Method of manufactured solutions: P. J. Roache, "Code verification by the method of
+  manufactured solutions", J. Fluids Eng. 124(1), 4-10, 2002. L2 error of Lagrange
+  elements of degree p of order h^(p+1): S. C. Brenner and L. R. Scott, "The mathematical
+  theory of finite element methods", 3rd ed., Springer, 2008, chapter 5.
+case: manufactured_quadrilaterals.case.yaml
+exact:
+  temperature: "1 + sin(pi*x)*cos(pi*y)"
+refinement:
+  pointer: /mesh/size
+  values: [0.03, 0.015, 0.0075]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: Lagrange elements of degree 1 converge at order 2 in the L2 norm

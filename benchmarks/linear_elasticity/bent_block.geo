@@ -1,0 +1,26 @@
+// A block in hexahedra whose sides across x lean, except at its two ends.
+Point(1) = {0, -0.5, 0};
+Point(2) = {0.8, -0.5, 0};
+Point(3) = {2, -0.5, 0};
+Point(4) = {2, 0.5, 0};
+Point(5) = {1.2, 0.5, 0};
+Point(6) = {0, 0.5, 0};
+Line(1) = {1, 2};
+Line(2) = {2, 5};
+Line(3) = {5, 6};
+Line(4) = {6, 1};
+Line(5) = {2, 3};
+Line(6) = {3, 4};
+Line(7) = {4, 5};
+Curve Loop(1) = {1, 2, 3, 4};
+Curve Loop(2) = {5, 6, 7, -2};
+Plane Surface(1) = {1};
+Plane Surface(2) = {2};
+Transfinite Curve {1, 2, 3, 4, 5, 6, 7} = 3;
+Transfinite Surface {1, 2};
+Recombine Surface {1, 2};
+left[] = Extrude {0, 0, 0.5} { Surface{1}; Layers{2}; Recombine; };
+right[] = Extrude {0, 0, 0.5} { Surface{2}; Layers{2}; Recombine; };
+Physical Surface("held") = {left[5]};
+Physical Surface("pulled") = {right[3]};
+Physical Volume("domain") = {left[1], right[1]};

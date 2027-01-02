@@ -373,7 +373,10 @@ class Solver:
         residual = la.vector(
             u.function_space.dofmap.index_map, u.function_space.dofmap.index_map_bs
         )
-        fem.assemble_vector(residual.array, fem.form(ufl.action(a, u) - L))
+        # Apart, as they were solved: in one form both would be integrated with the higher of
+        # their two degrees, which on cells with a nonlinear map gives another ``a``.
+        fem.assemble_vector(residual.array, fem.form(-L))
+        fem.assemble_vector(residual.array, fem.form(ufl.action(a, u)))
         residual.scatter_reverse(la.InsertMode.add)
         space = u.function_space
         width = space.dofmap.index_map_bs
@@ -582,8 +585,9 @@ class Solver:
     def held(self, problem: LinearProblem) -> tuple[Any, np.ndarray]:
         """Return the residual that holds the heat through the interface, and where it does not.
 
-        None when no temperature is fixed on the interface; otherwise the residual as a form,
-        and the degrees of freedom that conditions on other boundaries fix.
+        None when no temperature is fixed on the interface; otherwise the forms that add up to
+        the residual, kept apart as in ``react``, and the degrees of freedom that conditions on
+        other boundaries fix.
         """
         a, L, bcs = self.systems[id(problem)]
         tag = self.problem.interface_tag
@@ -595,7 +599,7 @@ class Solver:
             return None, np.empty(0, dtype=np.int32)
         others = [bc.dof_indices()[0] for bc, p in zip(bcs, pointers, strict=True) if p not in on]
         fixed = np.unique(np.concatenate(others)) if others else np.empty(0, dtype=np.int32)
-        return ufl.action(a, problem.u) - L, fixed
+        return (-L, ufl.action(a, problem.u)), fixed
 
     # --- linear elasticity ------------------------------------------------------------------
 

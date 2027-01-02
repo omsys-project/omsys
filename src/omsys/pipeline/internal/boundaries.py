@@ -7,13 +7,13 @@ no named region, so the facets are found from the cells, not from the file's bou
 from __future__ import annotations
 
 from collections import Counter
-from itertools import combinations
 from typing import Any
 
 from omsys.model.errors import Issue
 from omsys.model.pointers import escape
 from omsys.model.validation import FLOWS, flow_boundaries
 from omsys.pipeline.interfaces import Mesh
+from omsys.pipeline.internal.elements import BY_GMSH
 from omsys.pipeline.internal.msh import MeshUnreadable, read_gmsh
 
 
@@ -29,29 +29,29 @@ def uncovered_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
         read = read_gmsh(mesh.path)
     except MeshUnreadable:
         return []
-    size = mesh.dimension  # nodes of a facet's corners: 2 of an edge, 3 of a triangle
+    size = mesh.dimension
     issues = []
     for name, block in flows.items():
         domain = mesh.regions.get(block["region"])
         cells = read.groups.get((size, domain.tag)) if domain is not None else None
         if cells is None:
             continue
-        # A simplex lists its corners first, whatever its order.
+        # An element lists its corners first, whatever its order.
         seen = Counter(
-            tuple(sorted(facet))
-            for _, nodes in cells.elements
-            for facet in combinations(nodes[: size + 1], size)
+            tuple(sorted(nodes[i] for i in facet))
+            for kind, nodes in cells.elements
+            for facet in BY_GMSH[kind].facets
         )
         for boundary in sorted(flow_boundaries(block)):
             region = mesh.regions.get(boundary)
             group = read.groups.get((size - 1, region.tag)) if region is not None else None
-            for _, nodes in group.elements if group is not None else []:
-                seen.pop(tuple(sorted(nodes[:size])), None)
+            for kind, nodes in group.elements if group is not None else []:
+                seen.pop(tuple(sorted(nodes[: BY_GMSH[kind].corners])), None)
         bare = [facet for facet, count in seen.items() if count == 1]
         if not bare:
             continue
         corners = [read.nodes[n] for n in min(bare)]
-        middle = [sum(c) / size for c in zip(*corners, strict=True)][:size]
+        middle = [sum(c) / len(c) for c in zip(*corners, strict=True)][:size]
         where = ", ".join(f"{v:.6g}" for v in middle)
         issues.append(
             Issue(

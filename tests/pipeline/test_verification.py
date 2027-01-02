@@ -167,7 +167,9 @@ def test_unmeasurable_results_are_refused(tmp_path: Path) -> None:
     zero = [0.0] * 4
     exact = parse_expression("x")
     cases: dict[str, Path] = {
-        "not all linear simplices": write_result(tmp_path / "quad.h5", SQUARE, zero, cell_type=9),
+        "cells of VTK type 9 with 3 nodes": write_result(
+            tmp_path / "quad.h5", SQUARE, zero, cell_type=9
+        ),
         "more than one piece": write_result(tmp_path / "parts.h5", SQUARE, zero, parts=2),
         "no point field named": write_result(tmp_path / "field.h5", SQUARE, zero, field="other"),
     }

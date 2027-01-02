@@ -19,7 +19,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +26,9 @@ from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import ErrorCode, Issue, register
 
 from ..interfaces import SICase
-from .fields import QUADRATURE, ReaderUnavailable, evaluate_array, modules, quadrature
-from .query import FieldOf, QueryError, Read, Region, _times, fields_of, read, region_of, shape
+from .elements import BY_NODES
+from .fields import QUADRATURE, ReaderUnavailable, evaluate_array, modules, rule, shape
+from .query import FieldOf, QueryError, Read, Region, _times, fields_of, read, region_of
 
 RESIDUAL = 1e-6
 """The largest true relative residual of a linear solve that passes, unless the case
@@ -44,7 +44,7 @@ TOLERANCE = 1e-4
 of the terms."""
 
 COARSE_RULE = 1
-"""The Grundmann-Moeller rule a load given by an expression is integrated with a second
+"""The index of the rule a load given by an expression is integrated with a second
 time, of degree 3, to see how much its integral depends on the rule."""
 
 MARGIN = 10.0
@@ -278,20 +278,20 @@ class Balance:
             self.regions[name] = region_of(self.directory, self.record, self.last, name)
         return self.regions[name]
 
-    def points(self, name: str, normals: bool = False, rule: int = QUADRATURE) -> Points:
-        """Return the points of a Grundmann-Moeller rule on a region, with outward normals."""
-        key = (name, rule, normals)
+    def points(self, name: str, normals: bool = False, index: int = QUADRATURE) -> Points:
+        """Return the points of the rule of an ``index`` on a region, with outward normals."""
+        key = (name, index, normals)
         if key in self.cache:
             return self.cache[key]
         np, _ = modules()
         region = self.region(name)
         d = region.dimension
-        bary, weights = quadrature(d, rule)
         xs, ws, ns, shapes = [], [], [], []
         for nodes in region.blocks:
             if nodes.shape[0] == 0:
                 continue
-            n, dn = shape(d, nodes.shape[1], bary)
+            at, weights = rule(d, nodes.shape[1], index)
+            n, dn = shape(d, nodes.shape[1], at)
             x = self.last.points[nodes]
             jacobian = np.einsum("qnd,cnk->cqkd", dn, x)
             metric = np.einsum("cqkd,cqke->cqde", jacobian, jacobian)
@@ -323,10 +323,10 @@ class Balance:
         elif d == 2:
             normal = np.cross(jacobian[:, :, :, 0], jacobian[:, :, :, 1])
         else:
-            raise NotChecked("normals are taken on lines and triangles only")
+            raise NotChecked("normals are taken on lines and surfaces only")
         normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
         centres = self.owners()
-        corners = nodes[:, : d + 1]
+        corners = nodes[:, : BY_NODES[(d, nodes.shape[1])].corners]
         middle = self.last.points[corners].mean(axis=1)
         inside = []
         for row in corners.tolist():
@@ -343,12 +343,11 @@ class Balance:
         if self.facets is None:
             found: dict[frozenset[int], Any] = {}
             for cells in self.last.cells:
-                d = cells.dimension
-                corners = cells.nodes[:, : d + 1]
+                corners = cells.nodes[:, : cells.kind.corners]
                 centres = self.last.points[corners].mean(axis=1)
                 for row, centre in zip(corners.tolist(), centres, strict=True):
-                    for facet in combinations(row, d):
-                        found.setdefault(frozenset(facet), centre)
+                    for facet in cells.kind.facets:
+                        found.setdefault(frozenset(row[i] for i in facet), centre)
             self.facets = found
         return self.facets
 
@@ -372,7 +371,7 @@ class Balance:
         values = fine.integrate(integrand(fine))
         spread = 0.0
         if load is not None:
-            coarse = self.points(region, normals, rule=COARSE_RULE)
+            coarse = self.points(region, normals, index=COARSE_RULE)
             exact = fine.integrate(load(fine))
             rough = coarse.integrate(load(coarse))
             spread = MARGIN * _norm([a - b for a, b in zip(exact, rough, strict=True)])

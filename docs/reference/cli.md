@@ -115,7 +115,7 @@ omsys query runs/nafems_le1-1 probe stress --point 2 0
 omsys query runs/nafems_le1-1 integral displacement --region outer --json
 ```
 
-The field is evaluated with the shape functions of its own cells, curved quadratic ones included, and integrated exactly for quadratic fields. A query reads Lagrange lines, triangles and tetrahedra of order 1 or 2; anything else is refused with `query.unsupported_result` rather than read approximately. It needs numpy and h5py, the `verify` extra, except for `convergence` and `checks`.
+The field is evaluated with the shape functions of its own cells, curved quadratic ones included, and integrated exactly for quadratic fields on straight cells. A query reads Lagrange lines, triangles, quadrilaterals, tetrahedra and hexahedra of order 1 or 2 ([ADR 0098](../adr/0098-quadrilaterals-and-hexahedra.md)); anything else is refused with `query.unsupported_result` rather than read approximately. It needs numpy and h5py, the `verify` extra, except for `convergence` and `checks`.
 
 `check` never meshes or solves. It reads the case's [material files](materials.md) from beside the case file. With `--backend`, it also applies the [limits](configuration.md) and the backend's own checks.
 

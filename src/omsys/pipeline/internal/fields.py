@@ -4,7 +4,7 @@ Reads the VTKHDF result files backends write and integrates the error over the c
 It needs numpy and h5py, the ``verify`` extra; only this module imports them.
 
 Both measures apply to the field **as written**. The L2 norm reads values at the mesh
-nodes of linear triangles or tetrahedra, interpolated linearly within each cell; the
+nodes, interpolated within each cell by its own shape functions, of order 1 or 2; the
 nodal error reads the values at the nodes of any cells. Any other layout is refused
 with ``verify.unsupported_result`` rather than measured wrongly.
 """
@@ -29,19 +29,13 @@ from omsys.model.expressions import (
     VariableNode,
 )
 
+from .elements import BY_NODES, BY_VTK, READ, Kind
+
 if TYPE_CHECKING:
     import numpy as np
 
 QUADRATURE = 3
 """Grundmann-Moeller rule index s: exact for polynomials of degree 2s + 1 = 7."""
-
-LINEAR_SIMPLICES = {
-    # VTK cell type: (dimension, nodes per cell)
-    5: (2, 3),  # VTK_TRIANGLE
-    69: (2, 3),  # VTK_LAGRANGE_TRIANGLE, first order
-    10: (3, 4),  # VTK_TETRA
-    71: (3, 4),  # VTK_LAGRANGE_TETRAHEDRON, first order
-}
 
 
 class ReaderUnavailable(Exception):
@@ -127,6 +121,78 @@ def quadrature(dimension: int, s: int = QUADRATURE) -> tuple[Any, Any]:
     return np.array(points), np.array(weights)
 
 
+@cache
+def rule(dimension: int, nodes: int, s: int = QUADRATURE) -> tuple[Any, Any]:
+    """Return the points and weights of a rule on a kind of cell, as ``shape`` takes them.
+
+    On a simplex it is the Grundmann-Moeller rule of index ``s``. On a quadrilateral or
+    hexahedron it is Gauss's rule with ``s + 1`` points along each axis, exact for the same
+    degree, 2s + 1, in each coordinate.
+    """
+    if BY_NODES[(dimension, nodes)].simplex:
+        return quadrature(dimension, s)
+    np, _ = modules()
+    points, weights = np.polynomial.legendre.leggauss(s + 1)
+    along = np.meshgrid(*[(points + 1) / 2] * dimension, indexing="ij")
+    each = np.meshgrid(*[weights / 2] * dimension, indexing="ij")
+    return np.stack([a.ravel() for a in along], axis=1), np.prod(each, axis=0).ravel()
+
+
+def shape(dimension: int, nodes: int, at: Any) -> tuple[Any, Any]:
+    """Return the shape functions of a kind of cell and their derivatives at points.
+
+    ``at`` has a row per point: on a simplex its ``dimension + 1`` barycentric coordinates,
+    on a quadrilateral or hexahedron its coordinates from 0 to 1. The derivatives, points x
+    nodes x dimension, are with respect to the latter, or to ``λ1 … λd`` with
+    ``λ0 = 1 - Σ λk``.
+    """
+    kind = BY_NODES[(dimension, nodes)]
+    return _simplex(kind, at) if kind.simplex else _box(kind, at)
+
+
+def _simplex(kind: Kind, bary: Any) -> tuple[Any, Any]:
+    np, _ = modules()
+    q = bary.shape[0]
+    n = np.zeros((q, kind.nodes))
+    dl = np.zeros((q, kind.nodes, kind.corners))  # with respect to each λ
+    for i in range(kind.corners):
+        if kind.middles:
+            n[:, i] = bary[:, i] * (2 * bary[:, i] - 1)
+            dl[:, i, i] = 4 * bary[:, i] - 1
+        else:
+            n[:, i] = bary[:, i]
+            dl[:, i, i] = 1.0
+    for k, (a, b) in enumerate(kind.middles):
+        n[:, kind.corners + k] = 4 * bary[:, a] * bary[:, b]
+        dl[:, kind.corners + k, a] = 4 * bary[:, b]
+        dl[:, kind.corners + k, b] = 4 * bary[:, a]
+    return n, dl[:, :, 1:] - dl[:, :, :1]
+
+
+def _box(kind: Kind, xi: Any) -> tuple[Any, Any]:
+    """Products of the line's shape functions along each axis."""
+    np, _ = modules()
+    if kind.middles:  # of the nodes at 0, 1/2 and 1
+        along = {
+            0.0: ((1 - xi) * (1 - 2 * xi), 4 * xi - 3),
+            0.5: (4 * xi * (1 - xi), 4 - 8 * xi),
+            1.0: (xi * (2 * xi - 1), 4 * xi - 1),
+        }
+    else:
+        along = {0.0: (1 - xi, -np.ones_like(xi)), 1.0: (xi, np.ones_like(xi))}
+    corners = np.array(kind.places, dtype=float)
+    places = [*corners, *(corners[list(between)].mean(axis=0) for between in kind.middles)]
+    n = np.ones((xi.shape[0], kind.nodes))
+    dn = np.ones((xi.shape[0], kind.nodes, kind.dimension))
+    for i, place in enumerate(places):
+        for axis, where in enumerate(place.tolist()):
+            value, slope = along[where]
+            n[:, i] *= value[:, axis]
+            for towards in range(kind.dimension):
+                dn[:, i, towards] *= (slope if towards == axis else value)[:, axis]
+    return n, dn
+
+
 _UFUNCS = {"abs": "fabs", "asin": "arcsin", "acos": "arccos", "atan": "arctan"}
 
 
@@ -166,7 +232,7 @@ def evaluate_array(node: ExpressionNode, points: np.ndarray, t: float = 0.0) -> 
 
 ONE_PIECE = (
     "measure a result in one piece, with the field at every node of each step; "
-    "the L2 norm also needs one component on linear triangles or tetrahedra"
+    f"the L2 norm also needs {READ}"
 )
 
 
@@ -281,31 +347,38 @@ def l2_error(
             f"{field!r} has {read.values.shape[1]} components and the exact solution "
             f"{len(components)}",
         )
-    kinds = {LINEAR_SIMPLICES.get(int(k)) for k in np.unique(types)}
-    if len(kinds) != 1 or None in kinds:
-        names = ", ".join(str(int(k)) for k in np.unique(types))
-        raise _unsupported(path, f"its cells are not all linear simplices (VTK types {names})")
-    (dimension, per_cell) = kinds.pop()  # type: ignore[misc]
-    if np.any(np.diff(offsets) != per_cell):
-        raise _unsupported(path, "its cells do not all have the nodes of a linear simplex")
+    counts = np.diff(offsets)
+    found = sorted(set(zip(types.tolist(), counts.tolist(), strict=True)))
+    for kind, count in found:
+        if (kind, count) not in BY_VTK:
+            raise _unsupported(
+                path, f"it has cells of VTK type {kind} with {count} nodes; omsys reads {READ}"
+            )
+    dimensions = {BY_VTK[pair].dimension for pair in found}
+    if len(dimensions) != 1:
+        raise _unsupported(path, "it has cells of more than one dimension")
+    (dimension,) = dimensions
     if dimension == 2 and np.ptp(points[:, 2]) != 0:
-        raise _unsupported(path, "its triangles do not lie in the plane z = 0")
-    cells = read.connectivity.reshape(-1, per_cell)
-    bary, weights = quadrature(dimension)
-    corners = points[cells]  # cells x nodes x 3
-    jacobian = corners[:, 1:, :dimension] - corners[:, :1, :dimension]
-    volume = np.abs(np.linalg.det(jacobian))  # 1/dimension! of it is the cell's measure
-    at = np.einsum("qn,cnk->cqk", bary, corners)  # quadrature points, cells x q x 3
+        raise _unsupported(path, "its cells do not lie in the plane z = 0")
     squared = 0.0
-    for values, component in zip(read.values.T, components, strict=True):
-        approximate = np.einsum("qn,cn->cq", bary, values[cells])
-        reference = _exact(path, component, at.reshape(-1, 3), read.time)
-        difference = approximate - reference.reshape(approximate.shape)
-        squared += float(np.sum(volume * (difference**2 @ weights)))
+    for kind, count in found:
+        chosen = np.flatnonzero((types == kind) & (counts == count))
+        cells = read.connectivity[offsets[chosen][:, None] + np.arange(count)[None, :]]
+        where, weights = rule(dimension, count)
+        n, dn = shape(dimension, count, where)
+        x = points[cells]  # cells x nodes x 3
+        jacobian = np.einsum("qnd,cnk->cqkd", dn, x[:, :, :dimension])
+        volume = np.abs(np.linalg.det(jacobian))  # cells x q
+        at = np.einsum("qn,cnk->cqk", n, x)  # quadrature points, cells x q x 3
+        for values, component in zip(read.values.T, components, strict=True):
+            approximate = np.einsum("qn,cn->cq", n, values[cells])
+            reference = _exact(path, component, at.reshape(-1, 3), read.time)
+            difference = approximate - reference.reshape(approximate.shape)
+            squared += float(np.sum(volume * difference**2 * weights))
     return Measurement(
         error=math.sqrt(max(squared, 0.0)),  # some weights are negative: no -1e-28
         dimension=dimension,
-        cells=cells.shape[0],
+        cells=len(counts),
         nodes=points.shape[0],
         time=read.time,
     )
