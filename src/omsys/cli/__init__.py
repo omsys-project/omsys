@@ -24,6 +24,7 @@ import omsys.pipeline.internal.limits
 import omsys.pipeline.internal.run  # noqa: F401  (register their error codes)
 from omsys import __version__
 from omsys.model.errors import Issue
+from omsys.pipeline.internal.query import SAMPLES
 
 from . import commands
 from .commands import Outcome
@@ -266,9 +267,12 @@ def _text_query(result: dict[str, Any]) -> None:
     where = f" on {result['region']}" if result.get("region") else ""
     print(f"{result['field']}{where} at t = {result['time']:g} s ({result['unit']})")
     if kind == "probe":
-        at = ", ".join(f"{c:g}" for c in result["point"])
-        for v in result["values"]:
-            print(f"  {v['component']} at ({at}): {v['value']:.6g}")
+        for row in result.get("points") or [result]:
+            at = ", ".join(f"{c:g}" for c in row["point"])
+            for v in row["values"]:
+                print(f"  {v['component']} at ({at}): {v['value']:.6g}")
+    elif kind == "line":
+        _text_line(result)
     elif kind == "integral":
         print(f"  measure: {result['measure']:.6g} {result['measure_unit']}")
         for v in result["integrals"]:
@@ -277,6 +281,20 @@ def _text_query(result: dict[str, Any]) -> None:
         for row in result["statistics"]:
             mean = "-" if row["mean"] is None else f"{row['mean']:.6g}"
             print(f"  {row['component']}: min {row['min']:.6g}, max {row['max']:.6g}, mean {mean}")
+
+
+def _text_line(result: dict[str, Any]) -> None:
+    for row in result["profiles"]:
+        low, high = (", ".join(f"{c:g}" for c in row[f"{m}_at"]) for m in ("min", "max"))
+        print(
+            f"  {row['component']}: min {row['min']:.6g} at ({low}), "
+            f"max {row['max']:.6g} at ({high})"
+        )
+    print("  " + "  ".join(["distance (m)", *(row["component"] for row in result["profiles"])]))
+    for i, distance in enumerate(result["distances"]):
+        values = [row["values"][i] for row in result["profiles"]]
+        shown = ["outside" if v is None else f"{v:.6g}" for v in values]
+        print("  " + "  ".join([f"{distance:.6g}", *shown]))
 
 
 def _text_job(job: dict[str, Any]) -> None:
@@ -372,7 +390,10 @@ def _call(args: argparse.Namespace) -> Outcome:
             block=args.block,
             field=args.field,
             region=args.region,
-            point=args.point,
+            points=args.point,
+            start=args.start,
+            end=args.end,
+            samples=args.samples,
             time=args.time,
         )
     if command == "start":
@@ -392,6 +413,14 @@ def _call(args: argparse.Namespace) -> Outcome:
         return commands.cancel(args.job)
     assert command == "report"
     return commands.report(Path(args.directory))
+
+
+def _coordinate(text: str) -> float | str:
+    """Return a coordinate as a number, or as it was given, for its unit."""
+    try:
+        return float(text)
+    except ValueError:
+        return text
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -452,15 +481,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("directory", help="the run directory")
     p = command(
         "query",
-        "query a run's results: contents, stats, probe, integral, convergence or checks",
+        "query a run's results: contents, stats, probe, line, integral, convergence or checks",
     )
     p.add_argument("directory", help="the run directory")
-    p.add_argument("kind", help="contents, stats, probe, integral, convergence or checks")
-    p.add_argument("field", nargs="?", help="a result field, for stats, probe and integral")
+    p.add_argument("kind", help="contents, stats, probe, line, integral, convergence or checks")
+    p.add_argument("field", nargs="?", help="a result field, for stats, probe, line and integral")
     p.add_argument("--block", help="for a coupled run: the physics block to query")
     p.add_argument("--region", help="a region or boundary of the mesh (default: the whole mesh)")
     p.add_argument(
-        "--point", nargs="+", type=float, metavar="X", help="for probe: the point, in metres"
+        "--point",
+        nargs="+",
+        action="append",
+        type=_coordinate,
+        metavar="X",
+        help='for probe: the point, in metres or with a unit, as "10 mm"; give it once per point',
+    )
+    for end in ("start", "end"):
+        p.add_argument(
+            f"--{end}", nargs="+", type=_coordinate, metavar="X", help=f"for line: its {end}"
+        )
+    p.add_argument(
+        "--samples", type=int, help=f"for line: how many places to read (default: {SAMPLES})"
     )
     p.add_argument("--time", type=float, help="the step's time in seconds (default: the last)")
     p = command("verify", "run a verification benchmark and report each of its rules")

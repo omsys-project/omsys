@@ -925,6 +925,33 @@ def test_query_answers_each_kind(field_run: Path, capsys: pytest.CaptureFixture[
     assert document["result"]["point"] == [0.25, 0.5, 0]
     assert document["result"]["values"] == [{"component": "value", "value": pytest.approx(1.25)}]
 
+    code, document = call(
+        capsys,
+        *("query", run, "probe", "temperature"),
+        *("--point", "250 mm", "0.5", "--point", "0.5", "50 cm"),
+    )
+    assert code == 0
+    assert document["result"]["points"] == [
+        {"point": [x, 0.5, 0], "values": [{"component": "value", "value": pytest.approx(1 + x)}]}
+        for x in (0.25, 0.5)
+    ]
+
+    code, document = call(
+        capsys,
+        *("query", run, "line", "temperature", "--samples", "4"),
+        *("--start", "0", "0.5", "--end", "1500 mm", "0.5"),
+    )
+    assert code == 0
+    result = document["result"]
+    assert (result["samples"], result["outside"]) == (4, 1)  # the square ends at x = 1
+    assert result["distances"] == pytest.approx([0, 0.5, 1, 1.5])
+    (profile,) = result["profiles"]
+    assert profile["values"] == [pytest.approx(1), pytest.approx(1.5), pytest.approx(2), None]
+    assert profile["max"] == pytest.approx(2)
+    assert profile["max_at"] == pytest.approx([1, 0.5, 0])
+    assert main(["query", run, "line", "temperature", "--start", "0", "0", "--end", "2", "0"]) == 0
+    assert "outside" in capsys.readouterr().out
+
     code, document = call(capsys, "query", run, "convergence")
     assert code == 0
     assert (document["result"]["converged"], document["result"]["status"]) == (True, "succeeded")
@@ -951,6 +978,18 @@ def test_query_answers_each_kind(field_run: Path, capsys: pytest.CaptureFixture[
         (["probe", "temperature", "--point", "2", "0"], "query.point_outside_mesh"),
         (["probe", "temperature"], "query.invalid_request"),
         (["probe", "temperature", "--point", "1"], "query.invalid_request"),
+        (["probe", "temperature", "--point", "1 K", "0"], "query.invalid_request"),
+        (["probe", "temperature", "--point", "0", "0", "--samples", "3"], "query.invalid_request"),
+        (["line", "temperature", "--start", "0", "0"], "query.invalid_request"),
+        (["line", "temperature", "--start", "0", "0", "--end", "0", "0"], "query.invalid_request"),
+        (
+            ["line", "temperature", "--start", "0", "0", "--end", "1", "0", "--samples", "1"],
+            "query.invalid_request",
+        ),
+        (
+            ["line", "temperature", "--start", "2", "0", "--end", "3", "0"],
+            "query.line_outside_mesh",
+        ),
         (["convergence", "temperature"], "query.invalid_request"),
         (["checks", "--region", "xmin"], "query.invalid_request"),
     ],

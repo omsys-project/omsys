@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Amended by: [0098](0098-quadrilaterals-and-hexahedra.md) (what a query reads)
+- Amended by: [0098](0098-quadrilaterals-and-hexahedra.md) (what a query reads), [0099](0099-values-along-a-line.md) (the kinds of query, and how a point is given)
 - Refines: [0027](0027-ai-agents-first-class.md), [0044](0044-simulator-for-agents.md)
 
 ## Context

@@ -99,6 +99,9 @@ def query_arguments(run: Path, query: dict[str, Any]) -> list[str]:
         argv += ["--region", query["region"]]
     if "point" in query:
         argv += ["--point", *(str(c) for c in query["point"])]
+    for end in ("start", "end"):
+        if end in query:
+            argv += [f"--{end}", *(str(c) for c in query[end])]
     return argv
 
 
@@ -115,7 +118,8 @@ def assert_answered(query: dict[str, Any], document: dict[str, Any]) -> None:
     if "field" in query:
         assert result["field"] == query["field"]
         width = len(result["components"])
-        rows = result.get("statistics") or result.get("values") or result.get("integrals")
+        kinds = ("statistics", "values", "integrals", "profiles")
+        rows = next((result[k] for k in kinds if k in result), None)
         assert rows is not None and len(rows) in (width, width + 1)  # a vector's magnitude
     if "region" in query:
         assert result["region"] == query["region"] and result["measure"] > 0

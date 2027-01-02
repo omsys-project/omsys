@@ -18,7 +18,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from omsys import __version__
-from omsys.pipeline.internal.query import KINDS
+from omsys.pipeline.internal.query import KINDS, SAMPLES
 
 from . import commands
 from .commands import JOB_COMMANDS, SCHEMAS, Outcome
@@ -34,13 +34,13 @@ The loop: read `schema` and `catalog` before writing a case; `check` it and fix 
 issue at its pointer; `dry_run` it to see its size; `run` it; then `query` the run
 directory. Give `backend` "auto" to have omsys choose the backend by recorded rules.
 Query `checks` first: take numbers only from a run whose checks passed, and say which
-were not checked. Then query `stats`, `probe` or `integral` for the numbers you need rather than
-estimating them. With `retry_alternatives`, a failed solve is tried again with the
-settings the case leaves open; every attempt is recorded. A `run` or `verify` that may
-take longer than your client waits for a tool: `start` it as a job, follow it with
-`status` (its `wait` returns as soon as the job ends) and `logs`, and `cancel` it if it
-goes wrong; the finished job's `outcome` is the document the command would have returned.
-omsys reports only numbers its solvers computed.
+were not checked. Then query `stats`, `probe`, `line` or `integral` for the numbers you
+need rather than estimating them. With `retry_alternatives`, a failed solve is tried
+again with the settings the case leaves open; every attempt is recorded. A `run` or
+`verify` that may take longer than your client waits for a tool: `start` it as a job,
+follow it with `status` (its `wait` returns as soon as the job ends) and `logs`, and
+`cancel` it if it goes wrong; the finished job's `outcome` is the document the command
+would have returned. omsys reports only numbers its solvers computed.
 """
 
 TOOL_NAMES = (
@@ -314,7 +314,9 @@ def build_server() -> MCPServer:
             "omsys's own reading of its result files; nothing is estimated. `kind` is "
             "`contents` (the fields, their components and times, and the mesh's regions), "
             "`stats` (per component, the minimum and maximum at the nodes with where they "
-            "are, and the mean), `probe` (the field interpolated at `point`, in metres), "
+            "are, and the mean), `probe` (the field interpolated at `point`, or at each of "
+            "`points`), `line` (the field at evenly spaced `samples` from `start` to `end`, "
+            "with the minimum and maximum over them; null outside the mesh), "
             "`integral` (of each component, over a region, a boundary or the whole mesh) "
             "`convergence` (the solver's history and messages, also for a failed run) or "
             "`checks` (the checks after the solve: convergence, and the energy or force "
@@ -341,7 +343,24 @@ def build_server() -> MCPServer:
             ),
         ] = None,
         point: Annotated[
-            list[float] | None, _shown("For `probe`: the point's coordinates, in metres.")
+            list[float | str] | None,
+            _shown(
+                "For `probe`: the point's coordinates, each a number in metres or a length "
+                'with its unit, e.g. "10 mm".'
+            ),
+        ] = None,
+        points: Annotated[
+            list[list[float | str]] | None,
+            _shown("For `probe`: several points, instead of `point`."),
+        ] = None,
+        start: Annotated[
+            list[float | str] | None, _shown("For `line`: its first end, as `point`.")
+        ] = None,
+        end: Annotated[
+            list[float | str] | None, _shown("For `line`: its other end, as `point`.")
+        ] = None,
+        samples: Annotated[
+            int | None, _shown(f"For `line`: how many places to read; default {SAMPLES}.")
         ] = None,
         time: Annotated[float | None, _shown("A step's time in seconds; default the last.")] = None,
     ) -> dict[str, Any]:
@@ -353,7 +372,10 @@ def build_server() -> MCPServer:
                 block=block,
                 field=field,
                 region=region,
-                point=point,
+                points=[*([] if point is None else [point]), *(points or [])] or None,
+                start=start,
+                end=end,
+                samples=samples,
                 time=time,
             ),
         )

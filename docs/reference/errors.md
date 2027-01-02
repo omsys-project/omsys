@@ -124,10 +124,11 @@ returns this list.
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
 | `query.block_required` | error | The run is coupled, and the query does not say which physics block it is about. | Name one of the blocks listed; `contents` lists them too. |
-| `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, integral, convergence or checks, with the arguments each takes. |
+| `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, line, integral, convergence or checks, with the arguments each takes. |
+| `query.line_outside_mesh` | error | No sample of the line is inside the mesh. | Give a line through the geometry; a number without a unit is in metres. |
 | `query.no_results` | error | The run has no results to query, or no diagnostics, since it did not get that far. | Query a run that succeeded; a failed run still has its convergence history. |
 | `query.no_step_at_time` | error | The result file has no step at the time given. | Give one of the times listed, in seconds, or leave the time out for the last step. |
-| `query.point_outside_mesh` | error | The point is not inside the mesh. | Give a point inside the geometry, in metres. |
+| `query.point_outside_mesh` | error | The point is not inside the mesh. | Give a point inside the geometry; a number without a unit is in metres. |
 | `query.reader_unavailable` | error | Querying results needs numpy and h5py, which are not installed. | Install omsys with its verify extra: pip install 'omsys[verify]'. |
 | `query.unknown_block` | error | The run has no physics block of that name with results of its own. | Use one of the blocks listed, or none for a run that is not coupled. |
 | `query.unknown_field` | error | The run has no result field of that name. | Use one of the fields listed; `contents` lists them. |

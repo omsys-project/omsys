@@ -103,3 +103,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0094](0094-openfoam-in-a-coupled-run.md) | OpenFOAM in a coupled run | Accepted |
 | [0095](0095-heated-plate.md) | The heated plate, acceptance case of the coupled milestone | Accepted |
 | [0098](0098-quadrilaterals-and-hexahedra.md) | Results on quadrilaterals and hexahedra | Accepted |
+| [0099](0099-values-along-a-line.md) | Values along a line, at several points, and with units | Accepted |

@@ -2069,6 +2069,237 @@
             "dimension",
             "components",
             "time",
+            "points"
+          ],
+          "properties": {
+            "query": {
+              "const": "probe"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "physics": {
+              "type": "string"
+            },
+            "unit": {
+              "description": "The field's SI unit.",
+              "type": "string"
+            },
+            "dimension": {
+              "type": "string"
+            },
+            "components": {
+              "description": "Component names in the order the file holds them: `value` for a scalar, `x` to `z` for a vector, `xx` to `zz`, row by row, for a tensor.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "time": {
+              "description": "Time of the step queried, in seconds.",
+              "type": "number"
+            },
+            "points": {
+              "description": "Each of several points, in the order asked, in metres, with the value of each component.",
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point",
+                  "values"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "component",
+                        "value"
+                      ],
+                      "properties": {
+                        "component": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "field",
+            "physics",
+            "unit",
+            "dimension",
+            "components",
+            "time",
+            "start",
+            "end",
+            "samples",
+            "outside",
+            "distances",
+            "profiles"
+          ],
+          "properties": {
+            "query": {
+              "const": "line"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "physics": {
+              "type": "string"
+            },
+            "unit": {
+              "description": "The field's SI unit.",
+              "type": "string"
+            },
+            "dimension": {
+              "type": "string"
+            },
+            "components": {
+              "description": "Component names in the order the file holds them: `value` for a scalar, `x` to `z` for a vector, `xx` to `zz`, row by row, for a tensor.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "time": {
+              "description": "Time of the step queried, in seconds.",
+              "type": "number"
+            },
+            "start": {
+              "description": "The first end, in metres.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "end": {
+              "description": "The other end, in metres.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "samples": {
+              "description": "Evenly spaced places read, both ends included.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "outside": {
+              "description": "Samples that are not in the mesh; their values are null.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "distances": {
+              "description": "Distance of each sample from `start`, in metres.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "profiles": {
+              "description": "One row per component and, for a vector, its magnitude. The minimum and maximum are over the samples.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "component",
+                  "min",
+                  "min_at",
+                  "max",
+                  "max_at",
+                  "values"
+                ],
+                "properties": {
+                  "component": {
+                    "type": "string"
+                  },
+                  "min": {
+                    "type": "number"
+                  },
+                  "min_at": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "max": {
+                    "type": "number"
+                  },
+                  "max_at": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "values": {
+                    "description": "The value at each sample; null outside the mesh.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "field",
+            "physics",
+            "unit",
+            "dimension",
+            "components",
+            "time",
             "region",
             "region_kind",
             "measure",

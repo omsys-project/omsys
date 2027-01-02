@@ -304,15 +304,18 @@ def test_query_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(components, "backends", lambda: dict(installed))
     monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
     run = str(fakes / "run")
+    field = {"run": run, "field": "temperature"}
     calls = [
         ("run", {"case": str(fakes / "case.yaml"), "output": run}),
         ("query", {"run": run, "kind": "contents"}),
         ("query", {"run": run, "kind": "stats", "field": "temperature", "region": "domain"}),
-        ("query", {"run": run, "kind": "probe", "field": "temperature", "point": [0.5, 0.5]}),
+        ("query", {"run": run, "kind": "probe", "field": "temperature", "point": [0.5, "50 cm"]}),
         ("query", {"run": run, "kind": "integral", "field": "temperature", "region": "xmax"}),
         ("query", {"run": run, "kind": "convergence"}),
         ("query", {"run": run, "kind": "checks"}),
         ("query", {"run": run, "kind": "stats", "field": "temperature", "region": "x"}),
+        ("query", {**field, "kind": "probe", "points": [[0.5, 0.5], ["1 m", 0]]}),
+        ("query", {**field, "kind": "line", "start": [0, 0], "end": [1, "1 m"], "samples": 3}),
     ]
     _, documents = session(calls)
     validator = Draft202012Validator(output_schema())
@@ -323,7 +326,8 @@ def test_query_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyP
             arguments["kind"],
             field=arguments.get("field"),
             region=arguments.get("region"),
-            point=arguments.get("point"),
+            points=[arguments["point"]] if "point" in arguments else arguments.get("points"),
+            **{k: arguments.get(k) for k in ("start", "end", "samples")},
         )
         assert document["result"] == expected.result
         assert [i["code"] for i in document["issues"]] == [i.code for i in expected.issues]
@@ -331,6 +335,8 @@ def test_query_returns_the_cli_document(fakes: Path, monkeypatch: pytest.MonkeyP
     assert [c["status"] for c in documents[6]["result"]["checks"]] == ["not_checked"] * 2
     assert [c["check"] for c in documents[0]["result"]["checks"]] == ["convergence", "balance"]
     assert [i["code"] for i in documents[7]["issues"]] == ["query.unknown_region"]
+    assert [p["point"] for p in documents[8]["result"]["points"]] == [[0.5, 0.5, 0], [1, 0, 0]]
+    assert documents[9]["result"]["samples"] == 3
     tools, _ = session([])
     query = next(t for t in tools if t.name == "query")
     assert query.annotations.read_only_hint is True

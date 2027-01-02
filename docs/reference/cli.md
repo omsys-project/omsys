@@ -101,7 +101,8 @@ A job takes one of the slots of the [`jobs` limit](configuration.md), 1 by defau
 |---|---|
 | `contents` | The result fields, with their units, components and written times, and the mesh's regions |
 | `stats FIELD` | Per component, and a vector's magnitude: the minimum and maximum at the nodes, with where they are, and the mean |
-| `probe FIELD --point X Y [Z]` | Each component at a point, in metres, interpolated in the cell that holds it |
+| `probe FIELD --point X Y [Z]` | Each component at a point, interpolated in the cell that holds it; give `--point` once for each of several points |
+| `line FIELD --start X Y [Z] --end X Y [Z]` | The same at evenly spaced places on a line, 101 unless `--samples` says otherwise, with the minimum and maximum over them and where they are |
 | `integral FIELD` | The integral of each component, and the length, area or volume integrated over |
 | `convergence` | The unknowns of each system solved, one record per linear solve with its true relative residual, or per equation of a segregated solver with its nonlinear residual (`measure` says which), and the engine messages, also for a run that failed |
 | `checks` | The checks after the solve: convergence, and the energy or force balance of each physics block with its terms, each passed, failed or not checked with its reason ([ADR 0077](../adr/0077-checks-after-the-solve.md)) |
@@ -112,8 +113,11 @@ A job takes one of the slots of the [`jobs` limit](configuration.md), 1 by defau
 omsys query runs/nafems_le1-1 contents
 omsys query runs/nafems_le1-1 stats von_mises_stress --region membrane
 omsys query runs/nafems_le1-1 probe stress --point 2 0
+omsys query runs/nafems_le1-1 line stress --start 2 0 --end "3250 mm" 0 --samples 51
 omsys query runs/nafems_le1-1 integral displacement --region outer --json
 ```
+
+A coordinate is a number in metres or a length with its unit, such as `"10 mm"`. A line may leave the mesh, for example across a hole: a sample there has no value (`null` in JSON), and `outside` counts them. The field can exceed the line's minimum and maximum between two samples ([ADR 0099](../adr/0099-values-along-a-line.md)).
 
 The field is evaluated with the shape functions of its own cells, curved quadratic ones included, and integrated exactly for quadratic fields on straight cells. A query reads Lagrange lines, triangles, quadrilaterals, tetrahedra and hexahedra of order 1 or 2 ([ADR 0098](../adr/0098-quadrilaterals-and-hexahedra.md)); anything else is refused with `query.unsupported_result` rather than read approximately. It needs numpy and h5py, the `verify` extra, except for `convergence` and `checks`.
 
