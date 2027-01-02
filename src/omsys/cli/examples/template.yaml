@@ -1,0 +1,17 @@
+# A quarter of a plate with a hole under tension, from a template that names its sides.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {template: plate_with_hole, part: quarter, width: 100 mm, height: 60 mm, hole_radius: 10 mm}
+mesh: {generator: gmsh, size: 4 mm, refine: [{near: hole, size: 1 mm, distance: 15 mm}]}
+materials: {steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3}}
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:
+      - {boundary: x_symmetry, type: displacement, x: 0 m}
+      - {boundary: y_symmetry, type: displacement, y: 0 m}
+      # nothing acts on `hole` and `top`
+      - {boundary: right, type: traction, value: {x: 10 MPa}}

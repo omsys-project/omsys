@@ -1,0 +1,14 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {template: pipe_sector, inner_radius: 10 cm, outer_radius: 20 cm, angle: 270 deg}
+mesh: {generator: gmsh, size: 2 cm}
+materials:
+  steel: {conductivity: 50 W/(m*K)}
+physics:
+  pipe:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:  # `start` and `end` are insulated
+      - {boundary: inner, type: heat_flux, value: 50 kW/m^2}
+      - {boundary: outer, type: temperature, value: 300 K}

@@ -1,0 +1,8 @@
+# issue: model.template_parameter "/geometry/angle"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {template: pipe_sector, inner_radius: 1 cm, outer_radius: 2 cm, angle: 360 deg}
+mesh: {generator: gmsh, size: 5 mm}
+materials: {steel: {conductivity: 45 W/(m*K)}}
+physics:
+  body: {type: heat_transfer, region: domain, material: steel, boundary_conditions: [{boundary: inner, type: temperature, value: 300 K}]}

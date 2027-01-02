@@ -1,0 +1,30 @@
+benchmark: omsys-benchmark/v1
+title: Heat through three quarters of a pipe, from a template
+description: >-
+  Checks the geometry template `pipe_sector` over more than half a turn. The L2 error of the temperature
+  must fall as h^2.
+problem: |
+  Three quarters of a pipe wall, from $a = 0.1$ m to $b = 0.2$ m, with $k = 50$ W/(m·K). A heat flux
+  $q = 50$ kW/m² enters inside, and the outside is at 300 K. No heat crosses the two cuts, so
+
+  $$T = 300 + \frac{q a}{k} \ln\frac{b}{r}$$
+
+  in kelvin: 69.3 K hotter inside than outside.
+source: >-
+  F. P. Incropera and D. P. DeWitt, "Fundamentals of heat and mass transfer", 5th ed., Wiley, 2002,
+  section 3.3.1.
+case: pipe_template.case.yaml
+exact:
+  temperature: "300 + 100*log(0.2/(x^2 + y^2)^0.5)"
+refinement:
+  pointer: /mesh/size
+  values: [2 cm, 1 cm, 0.5 cm]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.2
+    reason: >-
+      linear Lagrange elements converge at second order in the L2 norm; the meshes are unstructured,
+      which scatters the rate

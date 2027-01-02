@@ -182,6 +182,7 @@ SWEEP = {
     "adaptive_plate.yaml": ("succeeded", []),
     "rubber_plate.yaml": ("succeeded", []),
     "yielding_plate.yaml": ("succeeded", []),
+    "template.yaml": ("succeeded", []),
     "vibrating_plate.yaml": ("succeeded", []),
     "combined_shapes.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),

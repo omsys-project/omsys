@@ -270,7 +270,7 @@ def test_examples_command(capsys: pytest.CaptureFixture[str], tmp_path: Path) ->
     code, document = call(capsys, "examples")
     assert code == 0
     names = [e["name"] for e in document["result"]["examples"]]
-    assert names == ["shape", "parts", "geo_file", "step_file"]
+    assert names == ["shape", "parts", "template", "geo_file", "step_file"]
     for name in names:
         code, document = call(capsys, "examples", name)
         assert code == 0

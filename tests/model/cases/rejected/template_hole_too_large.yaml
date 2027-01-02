@@ -1,0 +1,16 @@
+# issue: model.template_parameter "/geometry/hole_radius"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {template: plate_with_hole, part: quarter, width: 100 mm, height: 60 mm, hole_radius: 30 mm}
+mesh: {generator: gmsh, size: 5 mm}
+materials: {steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3}}
+physics:
+  plate:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:
+      - {boundary: x_symmetry, type: displacement, x: 0 m}
+      - {boundary: y_symmetry, type: displacement, y: 0 m}
+      - {boundary: right, type: traction, value: {x: 10 MPa}}

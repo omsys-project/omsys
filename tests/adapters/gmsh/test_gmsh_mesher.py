@@ -230,6 +230,27 @@ def test_sides_in_one_plane_that_meet_are_one_boundary(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "template",
+    [
+        "plate_with_hole, part: whole, width: 2, height: 1, hole_radius: 0.2",
+        "plate_with_hole, part: quarter, width: 2, height: 1, hole_radius: 0.2",
+        "l_bracket, height: 2, length: 1, thickness: 0.3, fillet_radius: 0.1",
+        "pipe_sector, inner_radius: 1, outer_radius: 2, angle: 30 deg",
+        "pipe_sector, inner_radius: 1, outer_radius: 2, angle: 300 deg",
+    ],
+)
+def test_a_template_has_the_boundaries_it_names(template: str, tmp_path: Path) -> None:
+    from omsys.model.shapes import sides
+
+    case = case_from(f"{MINIMAL}geometry: {{template: {template}}}\n")
+    outcome = mesh(case, tmp_path)
+    assert outcome.issues == []
+    assert outcome.mesh is not None
+    geometry = case.model_dump(mode="json")["case"]["geometry"]
+    assert set(outcome.mesh.regions) == {"domain", *sides(geometry)}
+
+
+@pytest.mark.parametrize(
     ("part", "code"),
     [
         ("away subtract disk, centre: [9, 9], radius: 1", "mesh.part_without_effect"),

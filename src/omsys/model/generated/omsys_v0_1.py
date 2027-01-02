@@ -88,6 +88,13 @@ class QuantityObject(BaseModel):
     unit: Annotated[StrictStr, Field(min_length=1)]
 
 
+class PlatePart(RootModel[Literal["whole", "quarter"]]):
+    root: Annotated[Literal["whole", "quarter"], Field(title="PlatePart")]
+    """
+    `whole`, or the `quarter` with x > 0 and y > 0, for a load that is symmetric about both axes.
+    """
+
+
 class GeometryFile(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -424,6 +431,77 @@ class Cylinder(BaseModel):
     The centre of the other end.
     """
     radius: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+
+
+class PlateWithHole(BaseModel):
+    """A flat plate with a circular hole in its middle, which is the origin. Names its domain `domain` and its boundaries `hole`, `right` and `top`; the whole plate has `left` and `bottom` too, and a quarter has `x_symmetry` (at x = 0) and `y_symmetry` (at y = 0)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    template: Literal["plate_with_hole"]
+    part: Annotated[PlatePart, Field(title="PlatePart")]
+    """
+    `whole`, or the `quarter` with x > 0 and y > 0, for a load that is symmetric about both axes.
+    """
+    width: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Width of the whole plate, along x.
+    """
+    height: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Height of the whole plate, along y.
+    """
+    hole_radius: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Radius of the hole; less than half the width and half the height.
+    """
+
+
+class LBracket(BaseModel):
+    """An L-shaped bracket seen from the side, its outer corner at the origin, one leg up along y and the other along x, with a rounded inner corner. Names its domain `domain` and its boundaries `back` (x = 0), `base` (y = 0), `top` and `tip` (the ends of the legs), `inner_vertical`, `inner_horizontal` and `fillet`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    template: Literal["l_bracket"]
+    height: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Height of the upright leg, from the outer corner.
+    """
+    length: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Length of the other leg, from the outer corner.
+    """
+    thickness: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Thickness of both legs.
+    """
+    fillet_radius: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Radius of the inner corner; less than what each leg has beyond the thickness.
+    """
+
+
+class PipeSector(BaseModel):
+    """A sector of the cross-section of a pipe about the origin, from the x axis towards the y axis. Names its domain `domain` and its boundaries `inner`, `outer`, and `start` (on the x axis) and `end`, the two flat cuts."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    template: Literal["pipe_sector"]
+    inner_radius: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Radius of the inside.
+    """
+    outer_radius: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Radius of the outside.
+    """
+    angle: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "angle"})]
+    """
+    Angle of the sector, as `90 deg`; more than 0 and less than a full turn.
+    """
 
 
 class Rectangle(BaseModel):
@@ -1176,12 +1254,33 @@ class Solver(BaseModel):
     """
 
 
-class Geometry(RootModel[GeometryFile | Rectangle | Disk | Box | Cylinder | CombinedShapes]):
+class Geometry(
+    RootModel[
+        GeometryFile
+        | Rectangle
+        | Disk
+        | Box
+        | Cylinder
+        | CombinedShapes
+        | PlateWithHole
+        | LBracket
+        | PipeSector
+    ]
+):
     root: Annotated[
-        GeometryFile | Rectangle | Disk | Box | Cylinder | CombinedShapes, Field(title="Geometry")
+        GeometryFile
+        | Rectangle
+        | Disk
+        | Box
+        | Cylinder
+        | CombinedShapes
+        | PlateWithHole
+        | LBracket
+        | PipeSector,
+        Field(title="Geometry"),
     ]
     """
-    What Gmsh meshes: a CAD or .geo file, a built-in shape, or several shapes combined (ADR 0024, ADR 0117). Required when the mesh is generated.
+    What Gmsh meshes: a CAD or .geo file, a built-in shape, several shapes combined, or a template of a common part (ADR 0024, ADR 0117, ADR 0123). Required when the mesh is generated.
     """
 
 

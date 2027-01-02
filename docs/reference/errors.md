@@ -145,6 +145,7 @@ returns this list.
 | `model.region_and_materials` | error | A physics gives `materials`, which names each domain and its material, and also `region` or `material`. | Keep `materials` for several domains, or `region` and `material` for one. |
 | `model.scheme_needs_equal_steps` | error | The time scheme needs steps of one length, and the case lets them adapt. | Use `implicit_euler` or `crank_nicolson` with `solver.time.adaptive`. |
 | `model.scheme_not_available` | error | The physics cannot be solved with the time scheme the case asks for. | Use one of the schemes the issue lists, or leave `scheme` out. |
+| `model.template_parameter` | error | The parameters of a geometry template do not make the part it describes. | Give sizes within the limits the issue states. |
 | `model.unsupported_analysis` | error | The case asks for a transient run of a physics that has only a steady form, or the other way round. | Remove `solver.time` for a steady run, or choose a physics with a transient form. |
 | `model.unused_parameter` | error | A parameter has no effect without another one, which the physics block does not give. | Add the other parameter, or remove this one. |
 | `openfoam.boundary_inside` | error | A condition is prescribed on facets inside the domain. | Prescribe it on the boundary of the domain. |

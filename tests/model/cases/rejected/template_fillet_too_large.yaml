@@ -1,0 +1,8 @@
+# issue: model.template_parameter "/geometry/fillet_radius"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {template: l_bracket, height: 120 mm, length: 90 mm, thickness: 20 mm, fillet_radius: 70 mm}
+mesh: {generator: gmsh, size: 5 mm}
+materials: {steel: {conductivity: 45 W/(m*K)}}
+physics:
+  body: {type: heat_transfer, region: domain, material: steel, boundary_conditions: [{boundary: back, type: temperature, value: 300 K}]}

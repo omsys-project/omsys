@@ -1,0 +1,29 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {template: plate_with_hole, part: whole, width: 4 m, height: 4 m, hole_radius: 0.5 m}
+mesh: {generator: gmsh, size: 0.1 m}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3}
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:  # nothing acts on `hole`
+      - boundary: left
+        type: displacement
+        x: {expression: "8.125000000000001e-05*(6.153846153846154*x + 1.0/(x^2 + y^2)*(3.076923076923077*x + (4*x^3/(x^2 + y^2) - 3*x)) - 0.25/(x^2 + y^2)^2*(4*x^3/(x^2 + y^2) - 3*x))", unit: m}
+        y: {expression: "8.125000000000001e-05*(-1.846153846153846*y + 1.0/(x^2 + y^2)*(-1.076923076923077*y + (3*y - 4*y^3/(x^2 + y^2))) - 0.25/(x^2 + y^2)^2*(3*y - 4*y^3/(x^2 + y^2)))", unit: m}
+      - boundary: right
+        type: displacement
+        x: {expression: "8.125000000000001e-05*(6.153846153846154*x + 1.0/(x^2 + y^2)*(3.076923076923077*x + (4*x^3/(x^2 + y^2) - 3*x)) - 0.25/(x^2 + y^2)^2*(4*x^3/(x^2 + y^2) - 3*x))", unit: m}
+        y: {expression: "8.125000000000001e-05*(-1.846153846153846*y + 1.0/(x^2 + y^2)*(-1.076923076923077*y + (3*y - 4*y^3/(x^2 + y^2))) - 0.25/(x^2 + y^2)^2*(3*y - 4*y^3/(x^2 + y^2)))", unit: m}
+      - boundary: bottom
+        type: displacement
+        x: {expression: "8.125000000000001e-05*(6.153846153846154*x + 1.0/(x^2 + y^2)*(3.076923076923077*x + (4*x^3/(x^2 + y^2) - 3*x)) - 0.25/(x^2 + y^2)^2*(4*x^3/(x^2 + y^2) - 3*x))", unit: m}
+        y: {expression: "8.125000000000001e-05*(-1.846153846153846*y + 1.0/(x^2 + y^2)*(-1.076923076923077*y + (3*y - 4*y^3/(x^2 + y^2))) - 0.25/(x^2 + y^2)^2*(3*y - 4*y^3/(x^2 + y^2)))", unit: m}
+      - boundary: top
+        type: displacement
+        x: {expression: "8.125000000000001e-05*(6.153846153846154*x + 1.0/(x^2 + y^2)*(3.076923076923077*x + (4*x^3/(x^2 + y^2) - 3*x)) - 0.25/(x^2 + y^2)^2*(4*x^3/(x^2 + y^2) - 3*x))", unit: m}
+        y: {expression: "8.125000000000001e-05*(-1.846153846153846*y + 1.0/(x^2 + y^2)*(-1.076923076923077*y + (3*y - 4*y^3/(x^2 + y^2))) - 0.25/(x^2 + y^2)^2*(3*y - 4*y^3/(x^2 + y^2)))", unit: m}

@@ -41,6 +41,7 @@
     },
     "steady": {
       "fenicsx": [
+        "heat_transfer/bracket_template",
         "heat_transfer/conductivity_of_temperature",
         "heat_transfer/conductivity_table",
         "heat_transfer/conductivity_two_ranks",
@@ -58,6 +59,7 @@
         "heat_transfer/manufactured_square",
         "heat_transfer/manufactured_two_ranks",
         "heat_transfer/mesh_study",
+        "heat_transfer/pipe_template",
         "heat_transfer/selected_regions",
         "heat_transfer/step_bar",
         "heat_transfer/submicron_square",
@@ -66,6 +68,7 @@
         "heat_transfer/wall_layer"
       ],
       "mfem": [
+        "heat_transfer/bracket_template",
         "heat_transfer/fixed_temperature",
         "heat_transfer/fixed_temperature_iterative",
         "heat_transfer/layered_wall",
@@ -76,6 +79,7 @@
         "heat_transfer/linear_iterative_default",
         "heat_transfer/manufactured_square",
         "heat_transfer/mesh_study",
+        "heat_transfer/pipe_template",
         "heat_transfer/selected_regions",
         "heat_transfer/step_bar",
         "heat_transfer/submicron_square",
@@ -131,6 +135,7 @@
         "linear_elasticity/nafems_le1",
         "linear_elasticity/plane_strain_tension",
         "linear_elasticity/plane_stress_tension",
+        "linear_elasticity/plate_template",
         "linear_elasticity/plate_with_hole",
         "linear_elasticity/prescribed_displacement",
         "linear_elasticity/pressure_tension",
@@ -151,6 +156,7 @@
         "linear_elasticity/nafems_le1",
         "linear_elasticity/plane_strain_tension",
         "linear_elasticity/plane_stress_tension",
+        "linear_elasticity/plate_template",
         "linear_elasticity/plate_with_hole",
         "linear_elasticity/prescribed_displacement",
         "linear_elasticity/pressure_tension",

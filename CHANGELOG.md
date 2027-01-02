@@ -114,6 +114,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `solver.time.output` chooses the times to write, and `solver.time.adaptive` chooses each step from its error, on FEniCSx (ADR 0120).
 - Physics `hyperelasticity` for large deformations of rubber-like bodies, on FEniCSx (ADR 0121).
 - Physics `plasticity` for metals that yield and harden under a history of loads, on FEniCSx (ADR 0122).
+- Geometry templates `plate_with_hole`, `l_bracket` and `pipe_sector`, whose sides have names (ADR 0123).
 
 ### Changed
 

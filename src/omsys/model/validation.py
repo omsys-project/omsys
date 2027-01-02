@@ -1181,6 +1181,41 @@ def _extent_issues(shape: dict[str, Any], pointer: str) -> list[Issue]:
     return [Issue("mesh.empty_shape", pointer, message, found=found)]
 
 
+def _template_issues(given: dict[str, Any]) -> list[Issue]:
+    """Check that the parameters of a template, in SI, make the part it describes (ADR 0123)."""
+    size = {k: float(v) for k, v in given.items() if k not in ("template", "part")}
+    limits: dict[str, tuple[float, str]] = {}
+    if given["template"] == "plate_with_hole":
+        limits["hole_radius"] = (
+            min(size["width"], size["height"]) / 2,
+            "half the smaller of `width` and `height`",
+        )
+    elif given["template"] == "l_bracket":
+        shorter = min(size["height"], size["length"])
+        limits["thickness"] = (shorter, "the smaller of `height` and `length`")
+        limits["fillet_radius"] = (
+            shorter - size["thickness"],
+            "what the shorter leg has beyond the thickness",
+        )
+    else:
+        limits["inner_radius"] = (size["outer_radius"], "`outer_radius`")
+        limits["angle"] = (2 * math.pi * (1 - 1e-9), "a full turn")
+    for name, value in size.items():
+        unit = "rad" if name == "angle" else "m"
+        below, what = limits.get(name, (math.inf, ""))
+        if not 0 < value < below:
+            return [
+                Issue(
+                    "model.template_parameter",
+                    f"/geometry/{name}",
+                    f"`{name}` must be more than 0" + (f" and less than {what}" if what else ""),
+                    expected=f"0 < {name} < {below:g} {unit}" if what else "> 0 m",
+                    found=f"{value:g} {unit}",
+                )
+            ]
+    return []
+
+
 def _geometry_dimension(data: dict[str, Any]) -> int | None:
     """Return the dimension of the mesh a case will get, when it is known before meshing."""
     return shape_dimension(data.get("geometry"))
@@ -1553,6 +1588,8 @@ def _shape_issues(si: dict[str, Any]) -> list[Issue]:
     geometry = si.get("geometry")
     if isinstance(geometry, dict) and "shape" in geometry:
         issues += _extent_issues(geometry, "/geometry")
+    if isinstance(geometry, dict) and "template" in geometry:
+        issues += _template_issues(geometry)
     for i, (_, operation, shape) in enumerate(parts_of(geometry)):
         issues += _extent_issues(shape, f"/geometry/parts/{i}/{operation}")
     return issues

@@ -87,7 +87,7 @@ class GmshMesher:
             name="gmsh",
             version=_gmsh_version(),
             contract=CONTRACT_VERSION,
-            geometry=[*SIDES, "combined", "step", "geo", "mesh_file"],
+            geometry=[*SIDES, "combined", "template", "step", "geo", "mesh_file"],
             formats=["msh4"],
         )
 
@@ -530,7 +530,11 @@ class _Builder:
             return
         geometry = self.case.case.geometry.root
         if not hasattr(geometry, "file"):
-            self._shapes(geometry.model_dump(exclude_none=True))
+            given = geometry.model_dump(exclude_none=True)
+            if "template" in given:
+                self._template(given)
+            else:
+                self._shapes(given)
             self.sized_points = True
             return
         path = self.case.resolve(plain(geometry.file))
@@ -640,6 +644,78 @@ class _Builder:
                 self.sides[f"{name}_{side}"] = found
         occ.remove([part], recursive=True)
         occ.synchronize()
+
+    # --- templates (ADR 0123) -------------------------------------------------------
+
+    def _template(self, given: dict[str, Any]) -> None:
+        """Draw a template; each of its curves has its name."""
+        occ = self.gmsh.model.occ
+        size = {k: float(v) for k, v in given.items() if k not in ("template", "part")}
+        if given["template"] == "plate_with_hole":
+            w, h, r = size["width"] / 2, size["height"] / 2, size["hole_radius"]
+            if given["part"] == "quarter":
+                outline = self._outline(
+                    [(r, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, r)],
+                    ["y_symmetry", "right", "top", "x_symmetry", "hole"],
+                    {"hole": (0.0, 0.0)},
+                )
+                occ.addPlaneSurface([outline])
+            else:
+                outline = self._outline(
+                    [(-w, -h), (w, -h), (w, h), (-w, h)], ["bottom", "right", "top", "left"]
+                )
+                circle = occ.addCircle(0, 0, 0, r)
+                self.sides["hole"] = [circle]
+                occ.addPlaneSurface([outline, occ.addCurveLoop([circle])])
+        elif given["template"] == "l_bracket":
+            high, long = size["height"], size["length"]
+            t, r = size["thickness"], size["fillet_radius"]
+            outline = self._outline(
+                [
+                    (0.0, 0.0),
+                    (long, 0.0),
+                    (long, t),
+                    (t + r, t),
+                    (t, t + r),
+                    (t, high),
+                    (0.0, high),
+                ],
+                ["base", "tip", "inner_horizontal", "fillet", "inner_vertical", "top", "back"],
+                {"fillet": (t + r, t + r)},
+            )
+            occ.addPlaneSurface([outline])
+        else:
+            a, b, angle = size["inner_radius"], size["outer_radius"], size["angle"]
+            # an arc spans less than half a turn, so each is drawn in three
+            ways = [(math.cos(angle * k / 3), math.sin(angle * k / 3)) for k in range(4)]
+            outline = self._outline(
+                [(r * c, r * s) for r, turn in ((b, ways), (a, ways[::-1])) for c, s in turn],
+                ["outer", "outer", "outer", "end", "inner", "inner", "inner", "start"],
+                {"outer": (0.0, 0.0), "inner": (0.0, 0.0)},
+            )
+            occ.addPlaneSurface([outline])
+        occ.synchronize()
+
+    def _outline(
+        self,
+        corners: list[tuple[float, float]],
+        names: list[str],
+        centres: dict[str, tuple[float, float]] | None = None,
+    ) -> int:
+        """Join each corner to the next, in a line or an arc about its centre, and name it."""
+        occ = self.gmsh.model.occ
+        points = [occ.addPoint(x, y, 0.0) for x, y in corners]
+        curves = []
+        for start, end, name in zip(points, points[1:] + points[:1], names, strict=True):
+            if centres and name in centres:
+                middle = occ.addPoint(*centres[name], 0.0)
+                curve = occ.addCircleArc(start, middle, end)
+                occ.remove([(0, middle)])
+            else:
+                curve = occ.addLine(start, end)
+            self.sides.setdefault(name, []).append(curve)
+            curves.append(curve)
+        return int(occ.addCurveLoop(curves))
 
     def _missing_file(self, path: Path, pointer: str) -> MeshOutcome:
         self.issues.append(

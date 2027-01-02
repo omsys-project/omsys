@@ -51,6 +51,7 @@ nav:
           - plasticity: reference/catalog/plasticity.md
       - Coupling: reference/coupling.md
       - Expressions: reference/expressions.md
+      - Geometry templates: reference/geometry-templates.md
       - Parameters: reference/parameters.md
       - Materials: reference/materials.md
       - Run record and report: reference/run-record.md
@@ -69,6 +70,7 @@ nav:
           - reference/benchmarks/coupled/two_blocks.md
           - reference/benchmarks/coupled/two_way_slabs.md
           - reference/benchmarks/heat_transfer/adaptive_steps.md
+          - reference/benchmarks/heat_transfer/bracket_template.md
           - reference/benchmarks/heat_transfer/fixed_temperature.md
           - reference/benchmarks/heat_transfer/fixed_temperature_iterative.md
           - reference/benchmarks/heat_transfer/linear_convection.md
@@ -91,6 +93,7 @@ nav:
           - reference/benchmarks/heat_transfer/heat_capacity_bdf2.md
           - reference/benchmarks/heat_transfer/heat_capacity_crank_nicolson.md
           - reference/benchmarks/heat_transfer/layered_wall.md
+          - reference/benchmarks/heat_transfer/pipe_template.md
           - reference/benchmarks/heat_transfer/two_slabs.md
           - reference/benchmarks/heat_transfer/varying_conductivity.md
           - reference/benchmarks/heat_transfer/wall_layer.md
@@ -130,6 +133,7 @@ nav:
           - reference/benchmarks/linear_elasticity/nafems_le1.md
           - reference/benchmarks/linear_elasticity/plane_strain_tension.md
           - reference/benchmarks/linear_elasticity/plane_stress_tension.md
+          - reference/benchmarks/linear_elasticity/plate_template.md
           - reference/benchmarks/linear_elasticity/plate_with_hole.md
           - reference/benchmarks/linear_elasticity/prescribed_displacement.md
           - reference/benchmarks/linear_elasticity/pressure_tension.md

@@ -385,6 +385,12 @@ register(
         "Give times within the run that the steps reach, or let the steps adapt.",
     ),
     ErrorCode(
+        "model.template_parameter",
+        "error",
+        "The parameters of a geometry template do not make the part it describes.",
+        "Give sizes within the limits the issue states.",
+    ),
+    ErrorCode(
         "model.scheme_not_available",
         "error",
         "The physics cannot be solved with the time scheme the case asks for.",

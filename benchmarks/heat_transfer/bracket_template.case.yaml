@@ -1,0 +1,19 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {template: l_bracket, height: 120 mm, length: 90 mm, thickness: 20 mm, fillet_radius: 10 mm}
+mesh: {generator: gmsh, size: 4 mm}
+materials:
+  steel: {conductivity: 50 W/(m*K)}
+physics:
+  bracket:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: fillet, type: temperature, value: {expression: "300 + 10000*((x + 0.05)^2 - (y + 0.04)^2)", unit: K}}
+      - {boundary: back, type: heat_flux, value: -50 kW/m^2}
+      - {boundary: base, type: heat_flux, value: 40 kW/m^2}
+      - {boundary: tip, type: heat_flux, value: 140 kW/m^2}
+      - {boundary: top, type: heat_flux, value: -160 kW/m^2}
+      - {boundary: inner_vertical, type: heat_flux, value: 70 kW/m^2}
+      - {boundary: inner_horizontal, type: heat_flux, value: -60 kW/m^2}

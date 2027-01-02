@@ -1,0 +1,30 @@
+benchmark: omsys-benchmark/v1
+title: Heat through an L-bracket, from a template
+description: >-
+  Checks the geometry template `l_bracket`: a different heat flux enters each of its straight sides, so a
+  wrong size or a wrong name gives a wrong temperature. The L2 error must fall as h^2.
+problem: |
+  The bracket is 120 mm high and 90 mm long, 20 mm thick, with an inner corner rounded to 10 mm, and
+  conducts heat with $k = 50$ W/(m·K). The temperature
+
+  $$T = 300 + 10^4\left[(x + 0.05)^2 - (y + 0.04)^2\right]$$
+
+  in kelvin, with $x$ and $y$ in metres, satisfies $\nabla^2 T = 0$. Each straight side lies at a fixed
+  $x$ or $y$, so the heat flux $k\,\partial T/\partial n$ into the body is the same all along it, and no
+  two sides have the same. The fillet has the exact temperature.
+source: 'A harmonic polynomial: it satisfies the equation by substitution.'
+case: bracket_template.case.yaml
+exact:
+  temperature: "300 + 10000*((x + 0.05)^2 - (y + 0.04)^2)"
+refinement:
+  pointer: /mesh/size
+  values: [4 mm, 2 mm, 1 mm]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.2
+    reason: >-
+      linear Lagrange elements converge at second order in the L2 norm; the meshes are unstructured,
+      which scatters the rate

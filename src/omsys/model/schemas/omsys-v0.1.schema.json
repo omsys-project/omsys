@@ -128,14 +128,17 @@
     },
     "geometry": {
       "title": "Geometry",
-      "description": "What Gmsh meshes: a CAD or .geo file, a built-in shape, or several shapes combined (ADR 0024, ADR 0117). Required when the mesh is generated.",
+      "description": "What Gmsh meshes: a CAD or .geo file, a built-in shape, several shapes combined, or a template of a common part (ADR 0024, ADR 0117, ADR 0123). Required when the mesh is generated.",
       "oneOf": [
         { "$ref": "#/$defs/geometry_file" },
         { "$ref": "#/$defs/rectangle" },
         { "$ref": "#/$defs/disk" },
         { "$ref": "#/$defs/box" },
         { "$ref": "#/$defs/cylinder" },
-        { "$ref": "#/$defs/combined_shapes" }
+        { "$ref": "#/$defs/combined_shapes" },
+        { "$ref": "#/$defs/plate_with_hole" },
+        { "$ref": "#/$defs/l_bracket" },
+        { "$ref": "#/$defs/pipe_sector" }
       ]
     },
     "built_in_shape": {
@@ -170,6 +173,117 @@
         "start": { "$ref": "#/$defs/point_3d", "description": "The centre of one end." },
         "end": { "$ref": "#/$defs/point_3d", "description": "The centre of the other end." },
         "radius": { "$ref": "#/$defs/quantity", "x-omsys-dimension": "length" }
+      }
+    },
+    "plate_with_hole": {
+      "title": "PlateWithHole",
+      "description": "A flat plate with a circular hole in its middle, which is the origin. Names its domain `domain` and its boundaries `hole`, `right` and `top`; the whole plate has `left` and `bottom` too, and a quarter has `x_symmetry` (at x = 0) and `y_symmetry` (at y = 0).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template",
+        "part",
+        "width",
+        "height",
+        "hole_radius"
+      ],
+      "properties": {
+        "template": {
+          "const": "plate_with_hole"
+        },
+        "part": {
+          "title": "PlatePart",
+          "description": "`whole`, or the `quarter` with x > 0 and y > 0, for a load that is symmetric about both axes.",
+          "enum": [
+            "whole",
+            "quarter"
+          ]
+        },
+        "width": {
+          "description": "Width of the whole plate, along x.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "height": {
+          "description": "Height of the whole plate, along y.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "hole_radius": {
+          "description": "Radius of the hole; less than half the width and half the height.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        }
+      }
+    },
+    "l_bracket": {
+      "title": "LBracket",
+      "description": "An L-shaped bracket seen from the side, its outer corner at the origin, one leg up along y and the other along x, with a rounded inner corner. Names its domain `domain` and its boundaries `back` (x = 0), `base` (y = 0), `top` and `tip` (the ends of the legs), `inner_vertical`, `inner_horizontal` and `fillet`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template",
+        "height",
+        "length",
+        "thickness",
+        "fillet_radius"
+      ],
+      "properties": {
+        "template": {
+          "const": "l_bracket"
+        },
+        "height": {
+          "description": "Height of the upright leg, from the outer corner.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "length": {
+          "description": "Length of the other leg, from the outer corner.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "thickness": {
+          "description": "Thickness of both legs.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "fillet_radius": {
+          "description": "Radius of the inner corner; less than what each leg has beyond the thickness.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        }
+      }
+    },
+    "pipe_sector": {
+      "title": "PipeSector",
+      "description": "A sector of the cross-section of a pipe about the origin, from the x axis towards the y axis. Names its domain `domain` and its boundaries `inner`, `outer`, and `start` (on the x axis) and `end`, the two flat cuts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template",
+        "inner_radius",
+        "outer_radius",
+        "angle"
+      ],
+      "properties": {
+        "template": {
+          "const": "pipe_sector"
+        },
+        "inner_radius": {
+          "description": "Radius of the inside.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "outer_radius": {
+          "description": "Radius of the outside.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "angle": {
+          "description": "Angle of the sector, as `90 deg`; more than 0 and less than a full turn.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "angle"
+        }
       }
     },
     "combined_shapes": {

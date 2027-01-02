@@ -18,6 +18,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Two blocks in contact in 3D, strongly coupled, with implicit Euler and BDF2](coupled/two_blocks.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
 | [Order in time of a two-way coupling](coupled/two_way_slabs.md) | a temperature L2 rate in time 1 ± 0.15; b temperature L2 rate in time 1 ± 0.15 |
 | [A burst of heat with steps that adapt](heat_transfer/adaptive_steps.md) | temperature nodal error ≤ 0.02 K at t = 0.5 s; temperature nodal error ≤ 0.02 K at t = 1 s |
+| [Heat through an L-bracket, from a template](heat_transfer/bracket_template.md) | temperature L2 rate 2 ± 0.2 |
 | [A conductivity that depends on the temperature](heat_transfer/conductivity_of_temperature.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table in the temperature](heat_transfer/conductivity_table.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table on one and on two MPI ranks](heat_transfer/conductivity_two_ranks.md) | temperature L2 error ≤ 0.013 K·m^(d/2) |
@@ -38,6 +39,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A manufactured solution on one and on two MPI ranks](heat_transfer/manufactured_two_ranks.md) | temperature L2 error ≤ 0.0028 K·m^(d/2) |
 | [A mesh study of steady heat conduction on the unit square](heat_transfer/mesh_study.md) | mesh study of integral temperature, order 2 ± 0.2; temperature L2 rate 2 ± 0.1 |
 | [Transient heat conduction with a temperature rising linearly in time](heat_transfer/moving_boundary.md) | temperature nodal error ≤ 1e-08 K at t = 1 s |
+| [Heat through three quarters of a pipe, from a template](heat_transfer/pipe_template.md) | temperature L2 rate 2 ± 0.2 |
 | [Steady heat conduction between two boundaries named by selectors](heat_transfer/selected_regions.md) | temperature nodal error ≤ 1e-08 K |
 | [Steady heat conduction along a bar drawn in millimetres in a STEP file](heat_transfer/step_bar.md) | temperature nodal error ≤ 1e-08 K |
 | [Steady heat conduction across a square smaller than a micrometre](heat_transfer/submicron_square.md) | temperature nodal error ≤ 1e-08 K |
@@ -79,6 +81,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [NAFEMS LE1: the elliptic membrane](linear_elasticity/nafems_le1.md) | stress_yy_at_d ≤ 0.01 relative |
 | [Uniaxial tension of a plate in plane strain](linear_elasticity/plane_strain_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
 | [Uniaxial tension of a plate in plane stress](linear_elasticity/plane_stress_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
+| [A plate with a hole, from a template](linear_elasticity/plate_template.md) | displacement L2 rate 2 ± 0.1 |
 | [A plate with a hole, made of built-in shapes](linear_elasticity/plate_with_hole.md) | displacement L2 rate 2 ± 0.1 |
 | [A plate stretched by a prescribed displacement alone](linear_elasticity/prescribed_displacement.md) | displacement nodal error ≤ 2.5e-14 m |
 | [A negative pressure pulls a plate as a traction does](linear_elasticity/pressure_tension.md) | displacement nodal error ≤ 2.5e-14 m |
