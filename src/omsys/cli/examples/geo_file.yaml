@@ -1,0 +1,17 @@
+# A plate with a hole under tension, in plane stress, on a Gmsh .geo file.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: plate_with_hole.geo}  # lengths in a .geo file are metres
+mesh: {generator: gmsh, size: 5 mm, order: 2}
+materials:
+  steel: {youngs_modulus: 210 GPa, poisson_ratio: 0.3}
+physics:
+  body:
+    type: linear_elasticity
+    region: plate  # a physical group of the file
+    material: steel
+    plane: stress
+    boundary_conditions:
+      - {boundary: left, type: displacement, x: 0 mm, y: 0 mm}
+      - {boundary: right, type: traction, value: {x: 50 MPa}}
+      # the hole and the long sides have no condition: they are free

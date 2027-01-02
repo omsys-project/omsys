@@ -83,6 +83,22 @@ def _text_schema(result: dict[str, Any]) -> None:
     print(json.dumps(result["schema"], indent=2, ensure_ascii=False))
 
 
+def _text_examples(result: dict[str, Any]) -> None:
+    if "examples" in result:
+        for example in result["examples"]:
+            print(f"{example['name']:<10}  {example['summary']}")
+    elif result["directory"] is not None:
+        print(f"{result['directory']}/{result['name']}.yaml")
+        if result["geometry_file"] is not None:
+            print(f"{result['directory']}/{result['geometry_file']}")
+    else:
+        print(result["case"], end="")
+        if result["geometry"] is not None:
+            print(f"\n# --- {result['geometry_file']} ---\n{result['geometry']}", end="")
+        elif result["geometry_file"] is not None:
+            print(f"\n# --- {result['geometry_file']}: written with --output ---")
+
+
 def _text_catalog(result: dict[str, Any]) -> None:
     if "entries" in result:
         width = max((len(e["name"]) for e in result["entries"]), default=0)
@@ -330,6 +346,7 @@ def _text_logs(result: dict[str, Any]) -> None:
 _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "errors": _text_errors,
     "schema": _text_schema,
+    "examples": _text_examples,
     "catalog": _text_catalog,
     "backends": _text_backends,
     "check": _text_check,
@@ -354,7 +371,10 @@ def _call(args: argparse.Namespace) -> Outcome:
     if command == "errors":
         return commands.errors()
     if command == "schema":
-        return commands.schema(args.name)
+        return commands.schema(args.name, args.at)
+    if command == "examples":
+        output = None if args.output is None else Path(args.output)
+        return commands.examples(args.name, output=output)
     if command == "catalog":
         return commands.catalog(args.name)
     if command == "backends":
@@ -444,6 +464,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "name", nargs="?", default="case", help="case, run, output, benchmark or manifest"
     )
+    p.add_argument(
+        "--at",
+        metavar="POINTER",
+        help="only the part at this JSON pointer into the document, such as /geometry",
+    )
+    p = command("examples", "list the complete cases that ship with omsys, or print one")
+    p.add_argument("name", nargs="?", help="the example to print; omit to list them")
+    p.add_argument("--output", "-o", help="write its case and geometry file into this folder")
     p = command("catalog", "list the physics catalog, or show one entry")
     p.add_argument("name", nargs="?", help="a catalog entry, such as heat_transfer")
     command("backends", "list the installed backends and their capabilities")

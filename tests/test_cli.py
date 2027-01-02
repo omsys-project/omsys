@@ -239,6 +239,57 @@ def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert json.loads(capsys.readouterr().out) == output_schema()
 
 
+def test_schema_parts(capsys: pytest.CaptureFixture[str]) -> None:
+    for name in commands.SCHEMAS:
+        code, document = call(capsys, "schema", name, "--at", "")
+        assert code == 0
+        assert document["result"]["schema"] == commands.SCHEMAS[name]()
+    code, document = call(capsys, "schema", "--at", "/physics/any/boundary_conditions/0")
+    assert code == 0
+    part = document["result"]["schema"]
+    Draft202012Validator.check_schema(part)
+    whole = commands.SCHEMAS["case"]()
+    assert 0 < len(part["$defs"]) < len(whole["$defs"])
+    validator = Draft202012Validator(part)
+    assert validator.is_valid({"boundary": "xmin", "type": "temperature", "value": "300 K"})
+    assert not validator.is_valid({"boundary": "xmin", "type": "frobnicate"})
+    code, document = call(capsys, "schema", "--at", "/geometry/radius")
+    assert code == 1
+    assert codes(document) == ["cli.unknown_schema_part"]
+    assert "/geometry/shape" in document["issues"][0]["alternatives"]
+
+
+def test_examples_command(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    code, document = call(capsys, "examples")
+    assert code == 0
+    names = [e["name"] for e in document["result"]["examples"]]
+    assert names == ["shape", "geo_file", "step_file"]
+    for name in names:
+        code, document = call(capsys, "examples", name)
+        assert code == 0
+        result = document["result"]
+        assert result["directory"] is None
+        assert (result["geometry"] is not None) == (name == "geo_file")
+        assert main(["examples", name]) == 0
+        assert capsys.readouterr().out.startswith(result["case"])
+
+        folder = tmp_path / name
+        code, document = call(capsys, "examples", name, "--output", str(folder))
+        assert code == 0
+        assert (folder / f"{name}.yaml").read_text("utf-8") == result["case"]
+        code, document = call(capsys, "check", str(folder / f"{name}.yaml"), "--strict")
+        assert code == 0 and document["issues"] == []
+
+        (folder / f"{name}.yaml").write_text("mine", encoding="utf-8")
+        code, document = call(capsys, "examples", name, "--output", str(folder))
+        assert code == 1
+        assert codes(document) == ["cli.file_exists"]
+        assert (folder / f"{name}.yaml").read_text("utf-8") == "mine"
+    code, document = call(capsys, "examples", "sphere")
+    assert code == 1
+    assert codes(document) == ["cli.unknown_example"]
+
+
 def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
     code, document = call(capsys, "catalog")
     assert code == 0
@@ -739,6 +790,9 @@ def test_every_cli_code_is_produced_by_a_test() -> None:
         "cli.backend_unavailable",
         "cli.unknown_physics",
         "cli.unknown_schema",
+        "cli.unknown_schema_part",
+        "cli.unknown_example",
+        "cli.file_exists",
         "cli.unexpected_error",
         "cli.mcp_unavailable",
         "cli.usage",

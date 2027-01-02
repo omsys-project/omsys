@@ -58,6 +58,9 @@ from omsys.pipeline.internal.verification import (
 )
 
 from . import components, jobs
+from .examples import EXAMPLES
+from .examples import read as read_example
+from .schema_parts import NoSuchPart, schema_part
 
 
 @dataclass
@@ -103,12 +106,75 @@ def errors() -> Outcome:
     return Outcome({"codes": codes})
 
 
-def schema(name: str = "case") -> Outcome:
-    """Return a published schema: case files, runs, output, benchmarks or manifests."""
+def schema(name: str = "case", at: str | None = None) -> Outcome:
+    """Return a published schema: case files, runs, output, benchmarks or manifests.
+
+    ``at`` is a JSON pointer into the document the schema describes, such as ``/geometry``
+    or ``/physics/NAME/boundary_conditions``: only that part is returned (ADR 0100).
+    """
     if name not in SCHEMAS:
         return Outcome(None, [_unknown("cli.unknown_schema", "schema", name, list(SCHEMAS))])
     document = SCHEMAS[name]()
-    return Outcome({"name": name, "id": document["$id"], "schema": document})
+    if at is not None:
+        try:
+            document, whole = schema_part(document, at), document
+        except NoSuchPart as err:
+            return Outcome(
+                None,
+                [
+                    Issue(
+                        "cli.unknown_schema_part",
+                        "",
+                        f"the {name} schema has nothing at {at!r}"
+                        + (f"; it can be followed to {err.reached!r}" if err.reached else ""),
+                        found=at,
+                        alternatives=tuple(f"{err.reached}/{n}" for n in err.accepted),
+                    )
+                ],
+            )
+        return Outcome({"name": name, "id": whole["$id"], "at": at, "schema": document})
+    return Outcome({"name": name, "id": document["$id"], "at": None, "schema": document})
+
+
+def examples(name: str | None = None, *, output: Path | None = None) -> Outcome:
+    """List the cases that ship with omsys, or give one; with ``output``, write its files there."""
+    if name is None:
+        listed = [{"name": n, "summary": e.summary} for n, e in EXAMPLES.items()]
+        return Outcome({"examples": listed})
+    if name not in EXAMPLES:
+        return Outcome(None, [_unknown("cli.unknown_example", "example", name, list(EXAMPLES))])
+    example = EXAMPLES[name]
+    geometry = example.geometry
+    texts = {f: read_example(f) for f in (f"{name}.yaml", geometry) if f is not None}
+    if output is not None:
+        output.mkdir(parents=True, exist_ok=True)
+        taken = [f for f in texts if (output / f).exists()]
+        if taken:
+            return Outcome(
+                None,
+                [
+                    Issue(
+                        "cli.file_exists",
+                        "",
+                        f"{output / taken[0]} is there already, and is not overwritten",
+                        found=str(output / taken[0]),
+                        fix="name another folder",
+                    )
+                ],
+            )
+        for file, text in texts.items():
+            (output / file).write_text(text, encoding="utf-8")
+    readable = geometry is not None and geometry.endswith(".geo")
+    return Outcome(
+        {
+            "name": name,
+            "summary": example.summary,
+            "case": texts[f"{name}.yaml"],
+            "geometry_file": geometry,
+            "geometry": texts[geometry] if geometry is not None and readable else None,
+            "directory": None if output is None else str(output.absolute()),
+        }
+    )
 
 
 def catalog(name: str | None = None) -> Outcome:
@@ -1057,6 +1123,24 @@ register(
         "error",
         "There is no published schema with this name.",
         "Use one of the names in `alternatives`.",
+    ),
+    ErrorCode(
+        "cli.unknown_schema_part",
+        "error",
+        "The schema describes nothing at this JSON pointer.",
+        "Use one of the pointers in `alternatives`, or leave `at` out for the whole schema.",
+    ),
+    ErrorCode(
+        "cli.unknown_example",
+        "error",
+        "No case with this name ships with omsys.",
+        "Use a name `omsys examples` lists.",
+    ),
+    ErrorCode(
+        "cli.file_exists",
+        "error",
+        "A file the command would write is there already.",
+        "Name another folder, or move the file.",
     ),
     ErrorCode(
         "cli.invalid_wall_time",

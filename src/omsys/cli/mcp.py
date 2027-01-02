@@ -24,6 +24,7 @@ from omsys.pipeline.internal.query import KINDS, SAMPLES
 
 from . import commands
 from .commands import JOB_COMMANDS, SCHEMAS, Outcome
+from .examples import EXAMPLES
 from .stopping import Commands
 
 INSTRUCTIONS = """\
@@ -33,7 +34,8 @@ omsys/v0.1). Every tool returns an omsys-output/v1 document: `ok`, the command's
 where possible, alternatives and a fix. Paths are files on the machine running omsys;
 give absolute paths.
 
-The loop: read `schema` and `catalog` before writing a case; `check` it and fix each
+The loop: start from one of the `examples`; read the `catalog` entry of its physics, and
+`schema` with `at` for the part of the case you write; `check` it and fix each
 issue at its pointer; `dry_run` it to see its size; `run` it; then `query` the run
 directory. Give `backend` "auto" to have omsys choose the backend by recorded rules.
 Query `checks` first: take numbers only from a run whose checks passed, and say which
@@ -59,6 +61,7 @@ TOOL_NAMES = (
     "logs",
     "cancel",
     "schema",
+    "examples",
     "catalog",
     "backends",
     "errors",
@@ -493,14 +496,44 @@ def build_server() -> MCPServer:
         description=(
             "Return a JSON Schema: `case` for case files, `run` for run.json records, "
             "`output` for the documents these tools return, `benchmark` for verification "
-            "benchmark files, `manifest` for backend capability manifests."
+            "benchmark files, `manifest` for backend capability manifests. The case schema "
+            "is long: with `at`, a JSON pointer into the case such as `/geometry`, `/mesh` or "
+            "`/physics/NAME/boundary_conditions`, only that part is returned, with the "
+            "definitions it uses."
         ),
         annotations=_READ_ONLY,
     )
     def schema(
         name: Annotated[str, _shown("Which schema.", choices=tuple(SCHEMAS))] = "case",
+        at: Annotated[
+            str | None,
+            _shown("A JSON pointer into the document, as issues give them; default all of it."),
+        ] = None,
     ) -> dict[str, Any]:
-        return _document("schema", lambda: commands.schema(name))
+        return _document("schema", lambda: commands.schema(name, at))
+
+    @server.tool(
+        title="Get a complete example case",
+        description=(
+            "List the complete, tested cases that ship with omsys or, with `name`, return "
+            "one: a case on a built-in shape, on a Gmsh .geo file with physical groups, and on "
+            "a STEP file whose parts the case selects. With `output`, its files are written "
+            "into that folder, ready to run; nothing is overwritten."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, open_world_hint=False
+        ),
+    )
+    def examples(
+        name: Annotated[
+            str | None, _shown("An example; omit to list them.", choices=tuple(EXAMPLES))
+        ] = None,
+        output: Annotated[
+            str | None, _shown("Absolute path of a folder to write its files into.")
+        ] = None,
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        return _document("examples", lambda: commands.examples(name, output=directory))
 
     @server.tool(
         title="Read the physics catalog",

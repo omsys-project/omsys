@@ -1,0 +1,16 @@
+# Steady heat conduction in a wall, on a built-in shape.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 mm, 0 mm], max: [200 mm, 100 mm]}  # or a `box`, with points in 3D
+mesh: {generator: gmsh, size: 10 mm}
+materials:
+  brick: {conductivity: 0.7 W/(m*K)}
+physics:
+  wall:
+    type: heat_transfer
+    region: domain  # a shape names its inside `domain` ...
+    material: brick
+    boundary_conditions:  # ... and its sides xmin, xmax, ymin, ymax (and zmin, zmax of a box)
+      - {boundary: xmin, type: temperature, value: 20 degC}
+      - {boundary: xmax, type: convection, coefficient: 10 W/(m^2*K), ambient: -5 degC}
+      # ymin and ymax have no condition: no heat flows through them

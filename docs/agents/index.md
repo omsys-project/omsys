@@ -14,15 +14,16 @@ Start the MCP server with `omsys mcp`, as the [MCP server page](../reference/mcp
 ## Discover
 
 - `backends` lists the installed engines, with what each can do (its capability manifest), and whether its environment starts.
-- `schema` returns the case-file schema, `omsys/v0.1`, with a description of each part.
+- `examples` lists complete cases, one for each way of giving a geometry: a built-in shape, a `.geo` file and a STEP file. With a `name`, it returns one; with `output`, it writes its files, ready to run.
+- `schema` returns the case-file schema, `omsys/v0.1`, with a description of each part. It is long: give `at`, a JSON pointer such as `/geometry`, for one part.
 - `catalog` lists the physics. With a `name`, it returns one entry: its equation, assumptions, parameters, boundary conditions, result fields and examples. The [physics catalog](../reference/catalog/index.md) shows the same entries.
 - `errors` lists every error code, with how to fix it.
 
-Read the schema and the catalog entry before writing a case. The shipped [benchmarks](../reference/benchmarks/index.md) are working cases to start from.
+Start from an example, and read the catalog entry and the parts of the schema you need before writing a case. The shipped [benchmarks](../reference/benchmarks/index.md) are working cases to start from.
 
 ## Write
 
-A case file is YAML (or JSON) following the schema. Write every quantity with its unit, such as `10 cm`, `20 degC` or `210 GPa`; omsys converts them to SI and checks each against the dimension its place needs. A bare number is read as SI, and `check` with `strict` warns about each one. A load or a condition may be a formula in space and time ([expressions](../reference/expressions.md)), and a material may be read from a file ([materials](../reference/materials.md)). Name regions and boundaries as the geometry defines them: a rectangle's edges are `xmin`, `xmax`, `ymin` and `ymax`, and a geometry file names its own physical groups.
+A case file is YAML (or JSON) following the schema. Write every quantity with its unit, such as `10 cm`, `20 degC` or `210 GPa`; omsys converts them to SI and checks each against the dimension its place needs. A bare number is read as SI, and `check` with `strict` warns about each one. A load or a condition may be a formula in space and time ([expressions](../reference/expressions.md)), and a material may be read from a file ([materials](../reference/materials.md)). Name regions and boundaries as the geometry defines them: a rectangle's edges are `xmin`, `xmax`, `ymin` and `ymax`, and a `.geo` file names its own physical groups. A STEP file names nothing: select its parts under `regions`. Lengths in a `.geo` file are in metres; a STEP file states its own unit, which omsys converts.
 
 ## Check and fix
 

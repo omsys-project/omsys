@@ -22,7 +22,7 @@ pixi run omsys query runs/case-1 stats temperature --region xmin            # re
 pixi run omsys start verify benchmarks/coupled/heated_plate.yaml --backend flow=openfoam,heated_plate=fenicsx  # two engines, as a job
 ```
 
-Every command takes `--json` and prints one document following a published schema. `omsys schema`, `omsys catalog`, `omsys backends` and `omsys errors` describe the case-file schema, the physics, the installed backends and every error code. `omsys mcp` serves the same commands as MCP tools. See the [command line](docs/reference/cli.md) and the [MCP server](docs/reference/mcp.md).
+Every command takes `--json` and prints one document following a published schema. `omsys examples` gives complete cases to start from. `omsys schema`, `omsys catalog`, `omsys backends` and `omsys errors` describe the case-file schema, the physics, the installed backends and every error code. `omsys mcp` serves the same commands as MCP tools. See the [command line](docs/reference/cli.md) and the [MCP server](docs/reference/mcp.md).
 
 ## Development
 

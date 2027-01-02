@@ -199,10 +199,10 @@ def test_unknown_region_from_a_file_is_reported(tmp_path: Path) -> None:
 def test_step_file(tmp_path: Path) -> None:
     text = MINIMAL.replace(
         "mesh: {generator: gmsh, size: 0.25}",
-        "geometry: {file: cylinder.step}\nmesh: {generator: gmsh, size: 0.15}\n"
+        "geometry: {file: cylinder.step}\nmesh: {generator: gmsh, size: 0.15 mm}\n"
         "regions:\n  solid: {dim: domain, select: {tags: [1]}}\n"
-        "  top: {dim: boundary, select: {plane: {point: [0, 0, 1], normal: [0, 0, 1]}}}",
-    ).replace("region: domain", "region: solid")
+        "  top: {dim: boundary, select: {plane: {point: [0, 0, 1 mm], normal: [0, 0, 1]}}}",
+    ).replace("region: domain", "region: solid")  # the file is in millimetres
     outcome = mesh(case_from(text, base=HERE), tmp_path)
     assert outcome.mesh is not None, outcome.issues
     assert outcome.mesh.dimension == 3

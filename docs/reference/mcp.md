@@ -31,7 +31,8 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 | `status` | `job`, `wait` | Returns a job's state, step and, once it ended, its `outcome`, the document the command would have returned; `wait` returns as soon as the job ends. Without `job`, lists them all |
 | `logs` | `job`, `file`, `lines` | Returns the end of one of a job's logs |
 | `cancel` | `job` | Stops a job and its engines; the run directory stays |
-| `schema` | `name`: `case`, `run`, `output`, `benchmark` or `manifest` | Returns a published schema |
+| `schema` | `name`: `case`, `run`, `output`, `benchmark` or `manifest`; `at` | Returns a published schema, or the part at the JSON pointer `at`, such as `/geometry` |
+| `examples` | `name`, `output` | Lists the [complete cases that ship with omsys](cli.md#examples), returns one, or writes its files into the folder `output` |
 | `catalog` | `name` | Lists the physics catalog, or returns one entry |
 | `backends` | | Lists the backends and the mesher, with their manifests |
 | `errors` | | Lists every error code, with how to fix it |

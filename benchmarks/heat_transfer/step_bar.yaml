@@ -1,0 +1,30 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction along a bar drawn in millimetres in a STEP file
+problem: |
+  A bar 100 mm long, 20 mm wide and 10 mm high, read from a STEP file whose unit is the
+  millimetre, with $k = 50$ W/(m K) and no source:
+
+  $$-\nabla \cdot (k \nabla T) = 0 \quad \text{in } \Omega.$$
+
+  The temperature is held at 300 K on $x = 0$ and the heat flux $q = 10^5$ W/m² enters
+  through $x = 0.1$ m; the other sides are insulated. The solution is
+  $T = 300 + (q / k)\, x = 300 + 2000\, x$ K, with $x$ in metres: 500 K at the heated end.
+
+  The solution depends on the length of the bar, so a STEP file read in the wrong unit
+  does not pass. It is linear, so linear Lagrange elements hold it exactly: the only error
+  is the rounding of the linear solve. With nodal values up to 500 K and a direct solver,
+  $10^{-8}$ K is far above that rounding and far below any error of discretisation.
+source: 'Analytical solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998, on solutions the discretisation reproduces exactly.
+  Linear Lagrange elements contain every linear function: S. C. Brenner and L. R. Scott, "The
+  mathematical theory of finite element methods", 3rd ed., Springer, 2008, chapter 0.'
+case: step_bar.case.yaml
+exact:
+  temperature: "300 + 2000*x"
+rules:
+- rule: max_error
+  field: temperature
+  norm: nodal
+  tolerance: 1.0e-08
+  reason: linear elements hold a linear solution exactly; the tolerance covers the rounding
+    of the solve

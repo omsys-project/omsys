@@ -90,10 +90,12 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Acceptance case of milestone M5: preCICE's flow over a heated plate, with OpenFOAM for the fluid and FEniCSx for the plate, gives the interface temperature preCICE publishes within 0.05 K, started and followed as a job over MCP and from the command line, in CI (`benchmarks/coupled/heated_plate.yaml`, `tests/acceptance/test_heated_plate.py`; ADR 0095).
 - `omsys query`, the balance check and the L2 norm of a benchmark read results on quadrilaterals and hexahedra of order 1 and 2, and the L2 norm triangles and tetrahedra of order 2 (ADR 0098, [#155](https://github.com/omsys-project/omsys/issues/155)).
 - `omsys query line` and the MCP tool give a field at evenly spaced places on a line, with the minimum and maximum over them; `query probe` takes several points; coordinates may have units, as `10 mm` (ADR 0099, [#157](https://github.com/omsys-project/omsys/issues/157)).
+- `omsys schema --at` and the MCP tool give one part of a schema by a JSON pointer, and `omsys examples` gives complete cases for a built-in shape, a `.geo` file and a STEP file (ADR 0100, [#159](https://github.com/omsys-project/omsys/issues/159)).
 
 ### Changed
 
 - Fixed: the OpenFOAM backend gave a wrong velocity, reported as converged, on meshes that repeat a pattern, such as a grid cut into right triangles. It now solves on one cell around each mesh node, built from the triangles. Results of flow cases change a little, and `dofs` counts about half as many unknowns (ADR 0096, #154).
+- **STEP files are read in the unit they state.** Their lengths were taken as metres whatever the unit, so a part drawn in millimetres was solved a thousand times too large. A case with a STEP file that is not in metres gives different results now (ADR 0100).
 - The FEniCSx backend runs on dolfinx 0.11 instead of 0.10 (ADR 0088). A `OMSYS_FENICSX_PYTHON` of your own needs 0.11 too.
 - `omsys compare` without `--backend` runs every installed backend, OpenFOAM included. No benchmark suits both solids and flow, so that form now fails wherever OpenFOAM is registered: name the backends (ADR 0084).
 - Elastic cases left free to rotate are refused with `backend.not_well_posed` before they are solved, on every backend, with the free motion named; only a slide along an axis used to be detected (ADR 0082).

@@ -94,7 +94,7 @@ class GeometryFile(BaseModel):
     )
     file: Annotated[StrictStr, Field(pattern="\\.([Ss][Tt][Ee][Pp]|[Ss][Tt][Pp]|[Gg][Ee][Oo])$")]
     """
-    Path to a STEP (.step, .stp) or Gmsh .geo file, relative to the case file.
+    Path to a STEP (.step, .stp) or Gmsh .geo file, relative to the case file. Lengths in a .geo file are in metres; a STEP file states its own unit, which omsys converts. A .geo file names its regions and boundaries with physical groups; for a STEP file, select them under `regions`.
     """
 
 

@@ -1,0 +1,18 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: bar.step}
+mesh: {generator: gmsh, size: 10 mm}
+regions:
+  bar: {dim: domain, select: {tags: [1]}}
+  cold: {dim: boundary, select: {plane: {point: [0, 0, 0], normal: [1, 0, 0]}}}
+  heated: {dim: boundary, select: {plane: {point: [100 mm, 0, 0], normal: [1, 0, 0]}}}
+materials:
+  steel: {conductivity: 50 W/(m*K)}
+physics:
+  conduction:
+    type: heat_transfer
+    region: bar
+    material: steel
+    boundary_conditions:
+      - {boundary: cold, type: temperature, value: 300 K}
+      - {boundary: heated, type: heat_flux, value: 1e5 W/m^2}
