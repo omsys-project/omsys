@@ -14,6 +14,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -182,7 +183,24 @@ Watch = Callable[[], Issue | None]
 """Called while a step runs and once after it ends; an issue stops the step (ADR 0053)."""
 
 WATCH_INTERVAL = 1.0
-"""Seconds between two calls of a runner's watch while a step runs."""
+"""Seconds between two looks at a running step: at the runner's watch, and for an interrupt."""
+
+_INTERRUPTED = threading.Event()
+
+
+def interrupt_steps() -> None:
+    """Stop every step of this process, in whatever thread, and let none start any more.
+
+    Each raises ``KeyboardInterrupt`` in its own thread, which Ctrl-C does in the main
+    thread only. It is for a process about to end, and cannot be undone.
+    """
+    _INTERRUPTED.set()
+
+
+def check_interrupted() -> None:
+    """Raise ``KeyboardInterrupt`` once ``interrupt_steps`` was called."""
+    if _INTERRUPTED.is_set():
+        raise KeyboardInterrupt
 
 
 class SubprocessRunner:
@@ -244,7 +262,7 @@ class SubprocessRunner:
             # with every process it started that stayed in the group.
             process = subprocess.Popen(
                 command,
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.PIPE,  # never written to: it closes when omsys ends
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 env=variables,
@@ -255,6 +273,9 @@ class SubprocessRunner:
             except BaseException:
                 _stop(process)
                 raise
+            finally:
+                assert process.stdin is not None
+                process.stdin.close()
         record = StepRecord(step, directory, exit_code, time.monotonic() - start)
         self.records.append(record)
         if stopped_by is None and self.watch is not None and exit_code is not None:
@@ -268,12 +289,12 @@ class SubprocessRunner:
     ) -> tuple[int | None, Issue | None]:
         """Wait for the worker; stop it at ``timeout`` or when the watch reports an issue."""
         while True:
+            check_interrupted()
             left = None if timeout is None else timeout - (time.monotonic() - start)
             if left is not None and left <= 0:
                 _stop(process)
                 return None, None
-            interval = None if self.watch is None else WATCH_INTERVAL
-            wait = left if interval is None else interval if left is None else min(left, interval)
+            wait = WATCH_INTERVAL if left is None else min(left, WATCH_INTERVAL)
             try:
                 return process.wait(timeout=wait), None
             except subprocess.TimeoutExpired:

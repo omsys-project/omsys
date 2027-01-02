@@ -32,11 +32,12 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from types import FrameType
 from typing import Any, Literal
 
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.pipeline.internal.limits import TooManyJobs, holding_slot, load_limits, state_dir
+
+from .stopping import interrupt
 
 State = Literal["running", "finished", "cancelled", "lost"]
 """``finished``: the command ended and its document is the job's ``outcome``, whatever it
@@ -336,12 +337,6 @@ def cancel(job: str) -> tuple[dict[str, Any], list[Issue]]:
 # --- the job's own process ---------------------------------------------------------------
 
 
-def _interrupted(number: int, frame: FrameType | None) -> None:
-    """Stop the command as Ctrl-C would, so it stops its engines and writes its record."""
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # once: nothing interrupts the clean-up
-    raise KeyboardInterrupt
-
-
 def main(argv: Sequence[str]) -> int:
     """Run the job in the folder ``argv[0]``, holding its lock, the open file ``argv[1]``."""
     from . import commands, output_document
@@ -359,7 +354,7 @@ def main(argv: Sequence[str]) -> int:
         cancelled = False
         try:
             with holding_slot(load_limits()):
-                signal.signal(signal.SIGTERM, _interrupted)
+                signal.signal(signal.SIGTERM, interrupt)
                 _write(folder / "ready.json", {"process": os.getpid()})
                 if (folder / "cancel").exists():  # asked before there was a process to tell
                     raise KeyboardInterrupt
