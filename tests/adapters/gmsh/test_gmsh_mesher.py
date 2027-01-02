@@ -157,6 +157,105 @@ def test_unit_cube_with_named_boundaries(tmp_path: Path) -> None:
     assert set(outcome.mesh.regions) == {"domain", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"}
 
 
+def combined(*parts: str) -> str:
+    """Return a case with parts such as ``"plate add rectangle, min: [0, 0], max: [1, 1]"``."""
+    listed = []
+    for part in parts:
+        name, operation, one = part.split(" ", 2)
+        listed.append(f"    - {{name: {name}, {operation}: {{shape: {one}}}}}\n")
+    return f"{MINIMAL}geometry:\n  parts:\n{''.join(listed)}"
+
+
+def test_round_shapes_name_their_sides(tmp_path: Path) -> None:
+    for text, names in (
+        ("disk, centre: [1, 2], radius: 1", {"edge"}),
+        ("cylinder, start: [0, 0, 0], end: [1, 1, 1], radius: 1", {"side", "start", "end"}),
+    ):
+        outcome = mesh(case_from(shape(text)), tmp_path / text[:4])
+        assert outcome.mesh is not None, outcome.issues
+        assert set(outcome.mesh.regions) == {"domain", *names}
+    start, end = outcome.mesh.regions["start"], outcome.mesh.regions["end"]
+    assert start.low[0] < 0 < start.high[0] and end.low[0] < 1 < end.high[0]
+
+
+PLATE = "plate add rectangle, min: [0, 0], max: [4, 2]"
+SIDES = {"plate_xmin", "plate_xmax", "plate_ymin", "plate_ymax"}
+
+
+@pytest.mark.parametrize(
+    ("parts", "names"),
+    [
+        ([PLATE, "hole subtract disk, centre: [2, 1], radius: 0.3"], SIDES | {"hole_edge"}),
+        (  # round ends on both sides: the plate's own ends are inside, and no boundary
+            [
+                PLATE,
+                "left add disk, centre: [0, 1], radius: 1",
+                "right add disk, centre: [4, 1], radius: 1",
+            ],
+            {"plate_ymin", "plate_ymax", "left_edge", "right_edge"},
+        ),
+        (
+            [
+                "one add disk, centre: [0, 0], radius: 1",
+                "two intersect disk, centre: [1, 0], radius: 1",
+            ],
+            {"one_edge", "two_edge"},
+        ),
+        (
+            [
+                "block add box, min: [0, 0, 0], max: [4, 2, 1]",
+                "bore subtract cylinder, start: [2, 1, 0.5], end: [2, 1, 2], radius: 0.5",
+            ],
+            {f"block_{a}{b}" for a in "xyz" for b in ("min", "max")} | {"bore_side", "bore_start"},
+        ),
+    ],
+)
+def test_parts_name_the_boundaries(parts: list[str], names: set[str], tmp_path: Path) -> None:
+    outcome = mesh(case_from(combined(*parts)), tmp_path)
+    assert outcome.issues == []
+    assert outcome.mesh is not None
+    assert set(outcome.mesh.regions) == {"domain", *names}
+
+
+def test_sides_in_one_plane_that_meet_are_one_boundary(tmp_path: Path) -> None:
+    text = combined(PLATE, "arm add rectangle, min: [0, 0], max: [1, 4]")
+    outcome = mesh(case_from(text), tmp_path)
+    assert outcome.mesh is not None, outcome.issues
+    regions = outcome.mesh.regions
+    for names in (("plate_xmin", "arm_xmin"), ("plate_ymin", "arm_ymin")):
+        one, other = (regions[n] for n in names)
+        assert one.tag == other.tag  # the boundary has both names, and one group
+        assert one.measure == pytest.approx(4)
+    assert regions["plate_ymax"].measure == pytest.approx(3)
+
+
+@pytest.mark.parametrize(
+    ("part", "code"),
+    [
+        ("away subtract disk, centre: [9, 9], radius: 1", "mesh.part_without_effect"),
+        ("within add disk, centre: [2, 1], radius: 0.5", "mesh.part_without_effect"),
+        ("over subtract disk, centre: [2, 1], radius: 9", "mesh.empty_shape"),
+    ],
+)
+def test_parts_that_do_nothing_or_leave_nothing(part: str, code: str, tmp_path: Path) -> None:
+    outcome = mesh(case_from(combined(PLATE, part)), tmp_path)
+    operation = part.split()[1]
+    assert [(i.code, i.pointer) for i in outcome.issues] == [
+        (code, f"/geometry/parts/1/{operation}")
+    ]
+
+
+def test_a_side_cut_away_is_an_unknown_region(tmp_path: Path) -> None:
+    text = combined(PLATE, "end subtract rectangle, min: [3, -1], max: [5, 3]").replace(
+        "    material: steel\n",
+        "    material: steel\n    boundary_conditions:\n"
+        "      - {boundary: plate_xmax, type: temperature, value: 300 K}\n",
+    )
+    (issue,) = mesh(case_from(text), tmp_path).issues
+    assert issue.code == "reference.unknown_region"
+    assert "end_xmin" in issue.alternatives
+
+
 def test_second_order_mesh(tmp_path: Path) -> None:
     first = mesh(case_from("unit_square.yaml"), tmp_path / "a").mesh
     second = mesh(
@@ -618,6 +717,7 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
         "mesh.not_refined",
         "mesh.inverted_elements",
         "mesh.poor_elements",
+        "mesh.part_without_effect",
     }
     assert {c.code for c in registered_codes() if c.code.startswith("mesh.")} == tested
 

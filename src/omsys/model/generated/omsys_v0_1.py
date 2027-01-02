@@ -373,6 +373,35 @@ class Point(RootModel[Point2d | Point3d]):
     root: Point2d | Point3d
 
 
+class Disk(BaseModel):
+    """A disk in the x-y plane. Names its domain `domain` and its boundary `edge`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    shape: Literal["disk"]
+    centre: Point2d
+    radius: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+
+
+class Cylinder(BaseModel):
+    """A solid circular cylinder in any direction. Names its domain `domain` and its boundaries `start` and `end`, the flat ones, and `side`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    shape: Literal["cylinder"]
+    start: Point3d
+    """
+    The centre of one end.
+    """
+    end: Point3d
+    """
+    The centre of the other end.
+    """
+    radius: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+
+
 class Rectangle(BaseModel):
     """An axis-aligned rectangle. Names its domain `domain` and its boundaries `xmin`, `xmax`, `ymin`, `ymax`."""
 
@@ -668,10 +697,28 @@ class TimeStepping(BaseModel):
     """
 
 
-class Geometry(RootModel[GeometryFile | Rectangle | Box]):
-    root: Annotated[GeometryFile | Rectangle | Box, Field(title="Geometry")]
+class BuiltInShape(RootModel[Rectangle | Disk | Box | Cylinder]):
+    root: Annotated[Rectangle | Disk | Box | Cylinder, Field(title="BuiltInShape")]
+
+
+class ShapePart(BaseModel):
+    """A shape with a name, and what it does to the parts before it: one of `add`, `subtract` and `intersect`."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Name
+    add: BuiltInShape | None = None
     """
-    What Gmsh meshes: a CAD or .geo file, or a built-in shape (ADR 0024). Required when the mesh is generated.
+    Join this shape to the parts before it.
+    """
+    subtract: BuiltInShape | None = None
+    """
+    Cut this shape out of the parts before it.
+    """
+    intersect: BuiltInShape | None = None
+    """
+    Keep only what lies in this shape too.
     """
 
 
@@ -769,6 +816,18 @@ class Solver(BaseModel):
     backend_options: Annotated[BackendOptions | None, Field(title="BackendOptions")] = None
     """
     Settings for one backend, by backend name, passed to it unchanged as data (ADR 0022, ADR 0028). A case using them is not portable.
+    """
+
+
+class CombinedShapes(BaseModel):
+    """Built-in shapes put together in the order given, all in 2D or all in 3D. Names the result `domain`. Each boundary has the name of the part whose side it lies on and of that side, such as `plate_xmin` or `hole_edge`. Sides of several parts that lie in one plane and meet become one boundary, which has the name of each."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    parts: Annotated[list[ShapePart], Field(min_length=2)]
+    """
+    The first part is one to `add`.
     """
 
 
@@ -958,6 +1017,15 @@ class ThermalFlow(BaseModel):
     boundary_conditions: Annotated[list[ThermalFlowBc], Field(min_length=1)]
     """
     Conditions on boundary regions. Every boundary needs one on the flow: `velocity`, `slip` or `pressure`. Boundaries without `temperature` or `heat_flux` let no heat through by conduction.
+    """
+
+
+class Geometry(RootModel[GeometryFile | Rectangle | Disk | Box | Cylinder | CombinedShapes]):
+    root: Annotated[
+        GeometryFile | Rectangle | Disk | Box | Cylinder | CombinedShapes, Field(title="Geometry")
+    ]
+    """
+    What Gmsh meshes: a CAD or .geo file, a built-in shape, or several shapes combined (ADR 0024, ADR 0117). Required when the mesh is generated.
     """
 
 

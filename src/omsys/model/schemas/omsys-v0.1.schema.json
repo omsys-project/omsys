@@ -128,12 +128,80 @@
     },
     "geometry": {
       "title": "Geometry",
-      "description": "What Gmsh meshes: a CAD or .geo file, or a built-in shape (ADR 0024). Required when the mesh is generated.",
+      "description": "What Gmsh meshes: a CAD or .geo file, a built-in shape, or several shapes combined (ADR 0024, ADR 0117). Required when the mesh is generated.",
       "oneOf": [
         { "$ref": "#/$defs/geometry_file" },
         { "$ref": "#/$defs/rectangle" },
-        { "$ref": "#/$defs/box" }
+        { "$ref": "#/$defs/disk" },
+        { "$ref": "#/$defs/box" },
+        { "$ref": "#/$defs/cylinder" },
+        { "$ref": "#/$defs/combined_shapes" }
       ]
+    },
+    "built_in_shape": {
+      "title": "BuiltInShape",
+      "oneOf": [
+        { "$ref": "#/$defs/rectangle" },
+        { "$ref": "#/$defs/disk" },
+        { "$ref": "#/$defs/box" },
+        { "$ref": "#/$defs/cylinder" }
+      ]
+    },
+    "disk": {
+      "title": "Disk",
+      "description": "A disk in the x-y plane. Names its domain `domain` and its boundary `edge`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "centre", "radius"],
+      "properties": {
+        "shape": { "const": "disk" },
+        "centre": { "$ref": "#/$defs/point_2d" },
+        "radius": { "$ref": "#/$defs/quantity", "x-omsys-dimension": "length" }
+      }
+    },
+    "cylinder": {
+      "title": "Cylinder",
+      "description": "A solid circular cylinder in any direction. Names its domain `domain` and its boundaries `start` and `end`, the flat ones, and `side`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "start", "end", "radius"],
+      "properties": {
+        "shape": { "const": "cylinder" },
+        "start": { "$ref": "#/$defs/point_3d", "description": "The centre of one end." },
+        "end": { "$ref": "#/$defs/point_3d", "description": "The centre of the other end." },
+        "radius": { "$ref": "#/$defs/quantity", "x-omsys-dimension": "length" }
+      }
+    },
+    "combined_shapes": {
+      "title": "CombinedShapes",
+      "description": "Built-in shapes put together in the order given, all in 2D or all in 3D. Names the result `domain`. Each boundary has the name of the part whose side it lies on and of that side, such as `plate_xmin` or `hole_edge`. Sides of several parts that lie in one plane and meet become one boundary, which has the name of each.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts"],
+      "properties": {
+        "parts": {
+          "description": "The first part is one to `add`.",
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/shape_part" }
+        }
+      }
+    },
+    "shape_part": {
+      "title": "ShapePart",
+      "description": "A shape with a name, and what it does to the parts before it: one of `add`, `subtract` and `intersect`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "minProperties": 2,
+      "x-omsys-at-least-one-of": ["add", "subtract", "intersect"],
+      "maxProperties": 2,
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "add": { "$ref": "#/$defs/built_in_shape", "description": "Join this shape to the parts before it." },
+        "subtract": { "$ref": "#/$defs/built_in_shape", "description": "Cut this shape out of the parts before it." },
+        "intersect": { "$ref": "#/$defs/built_in_shape", "description": "Keep only what lies in this shape too." }
+      }
     },
     "geometry_file": {
       "title": "GeometryFile",

@@ -178,6 +178,7 @@ SWEEP = {
     "transient_plate.yaml": ("succeeded", ["backend.setting_not_used"]),
     "parameters.yaml": ("succeeded", ["backend.setting_not_used"]),
     "unit_square.yaml": ("succeeded", []),
+    "combined_shapes.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
     "lid_driven_cavity.yaml": ("refused", ["backend.unsupported_physics"]),
     "buoyant_channel.yaml": ("refused", ["backend.unsupported_physics"]),

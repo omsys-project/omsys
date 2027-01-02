@@ -609,9 +609,9 @@ def build_server() -> MCPServer:
         title="Get a complete example case",
         description=(
             "List the complete, tested cases that ship with omsys or, with `name`, return "
-            "one: a case on a built-in shape, on a Gmsh .geo file with physical groups, and on "
-            "a STEP file whose parts the case selects. With `output`, its files are written "
-            "into that folder, ready to run; nothing is overwritten."
+            "one: a case on a built-in shape, on shapes combined, on a Gmsh .geo file with "
+            "physical groups, and on a STEP file whose parts the case selects. With `output`, "
+            "its files are written into that folder, ready to run; nothing is overwritten."
         ),
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=False, open_world_hint=False

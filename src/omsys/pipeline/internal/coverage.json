@@ -49,6 +49,7 @@
         "heat_transfer/selected_regions",
         "heat_transfer/step_bar",
         "heat_transfer/submicron_square",
+        "heat_transfer/tilted_cylinder",
         "heat_transfer/varying_conductivity",
         "heat_transfer/wall_layer"
       ],
@@ -66,6 +67,7 @@
         "heat_transfer/selected_regions",
         "heat_transfer/step_bar",
         "heat_transfer/submicron_square",
+        "heat_transfer/tilted_cylinder",
         "heat_transfer/varying_conductivity",
         "heat_transfer/wall_layer"
       ]
@@ -118,6 +120,7 @@
         "linear_elasticity/nafems_le1",
         "linear_elasticity/plane_strain_tension",
         "linear_elasticity/plane_stress_tension",
+        "linear_elasticity/plate_with_hole",
         "linear_elasticity/prescribed_displacement",
         "linear_elasticity/pressure_tension",
         "linear_elasticity/standing_plate",
@@ -136,6 +139,7 @@
         "linear_elasticity/nafems_le1",
         "linear_elasticity/plane_strain_tension",
         "linear_elasticity/plane_stress_tension",
+        "linear_elasticity/plate_with_hole",
         "linear_elasticity/prescribed_displacement",
         "linear_elasticity/pressure_tension",
         "linear_elasticity/standing_plate"

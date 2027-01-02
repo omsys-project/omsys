@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from omsys.adapters.environments import environment_python
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.generated import plain
+from omsys.model.shapes import SIDES, parts_of
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
     ElementQuality,
@@ -51,6 +52,12 @@ POOR = 0.1
 """The quality below which an element is badly shaped (ADR 0102): a triangle with two equal
 sides has it when the angle between them is 3.3 degrees."""
 
+UNCHANGED = 1e-9
+"""The change of the area or volume, over the whole, below which a part had no effect."""
+
+SHARED = 1e-6
+"""The area a boundary shares with a side, over the smaller one, above which it lies on it."""
+
 FLAT = 1e-10
 """The quality below which an element has no area or volume to speak of."""
 
@@ -80,7 +87,7 @@ class GmshMesher:
             name="gmsh",
             version=_gmsh_version(),
             contract=CONTRACT_VERSION,
-            geometry=["rectangle", "box", "step", "geo", "mesh_file"],
+            geometry=[*SIDES, "combined", "step", "geo", "mesh_file"],
             formats=["msh4"],
         )
 
@@ -130,6 +137,8 @@ class _Builder:
         self.file_groups: dict[str, tuple[int, list[int]]] = {}
         self.points: dict[tuple[int, int], list[list[float]]] = {}
         """Points of each entity looked at, by dimension and tag."""
+        self.sides: dict[str, list[int]] = {}
+        """The boundaries of a built-in shape by name."""
         self.sized_points = False
         """Whether the geometry's points get ``mesh.size``: shapes and STEP files, whose
         points carry Gmsh's own default sizes; a ``.geo`` file keeps the sizes it sets."""
@@ -520,26 +529,11 @@ class _Builder:
             )
             return
         geometry = self.case.case.geometry.root
-        if hasattr(geometry, "shape"):
-            low = _point(geometry.min)[: 2 if geometry.shape == "rectangle" else 3]  # type: ignore[union-attr]
-            high = _point(geometry.max)[: len(low)]  # type: ignore[union-attr]
-            if any(h <= lo for lo, h in zip(low, high, strict=True)):
-                self.issues.append(
-                    Issue(
-                        "mesh.empty_shape",
-                        "/geometry",
-                        "every coordinate of `max` must be greater than that of `min`",
-                    )
-                )
-                return
-            if geometry.shape == "rectangle":  # type: ignore[union-attr]
-                gmsh.model.occ.addRectangle(low[0], low[1], 0.0, high[0] - low[0], high[1] - low[1])
-            else:
-                gmsh.model.occ.addBox(*low, *(h - lo for lo, h in zip(low, high, strict=True)))
-            gmsh.model.occ.synchronize()
+        if not hasattr(geometry, "file"):
+            self._shapes(geometry.model_dump(exclude_none=True))
             self.sized_points = True
             return
-        path = self.case.resolve(plain(geometry.file))  # type: ignore[union-attr]
+        path = self.case.resolve(plain(geometry.file))
         if not path.is_file():
             self._missing_file(path, "/geometry/file")
             return
@@ -549,6 +543,103 @@ class _Builder:
             gmsh.model.occ.importShapes(str(path))
             gmsh.model.occ.synchronize()
             self.sized_points = True
+
+    # --- built-in shapes ------------------------------------------------------------
+
+    def _shape(self, shape: dict[str, Any]) -> tuple[int, int]:
+        """Make one shape, and return its dimension and tag."""
+        occ = self.gmsh.model.occ
+        if "min" in shape:
+            low, high = ([float(v) for v in shape[end]] for end in ("min", "max"))
+            size = [h - lo for lo, h in zip(low, high, strict=True)]
+            if shape["shape"] == "rectangle":
+                return 2, occ.addRectangle(low[0], low[1], 0.0, *size)
+            return 3, occ.addBox(*low, *size)
+        radius = float(shape["radius"])
+        if shape["shape"] == "disk":
+            return 2, occ.addDisk(*(float(v) for v in shape["centre"]), 0.0, radius, radius)
+        start, end = ([float(v) for v in shape[k]] for k in ("start", "end"))
+        return 3, occ.addCylinder(*start, *(b - a for a, b in zip(start, end, strict=True)), radius)
+
+    def _sides(self, shape: dict[str, Any], dim: int, tag: int) -> dict[str, int]:
+        """Return the boundary that is each side of a shape on its own."""
+        occ = self.gmsh.model.occ
+        faces = [t for _, t in self.gmsh.model.getBoundary([(dim, tag)], oriented=False)]
+        if len(SIDES[shape["shape"]]) == 1:
+            return {SIDES[shape["shape"]][0]: faces[0]}
+        at = {t: occ.getCenterOfMass(dim - 1, t) for t in faces}
+        found = {}
+        if "min" in shape:
+            for axis, letter in enumerate("xyz"[:dim]):
+                found[f"{letter}min"] = min(faces, key=lambda t: at[t][axis])
+                found[f"{letter}max"] = max(faces, key=lambda t: at[t][axis])
+            return found
+        for name in ("start", "end"):
+            centre = [float(v) for v in shape[name]]
+            found[name] = min(faces, key=lambda t: math.dist(at[t], centre))
+        found["side"] = next(t for t in faces if t not in found.values())
+        return found
+
+    def _shapes(self, geometry: dict[str, Any]) -> None:
+        """Make the shape, or put the parts together in their order (ADR 0117)."""
+        occ = self.gmsh.model.occ
+        parts = parts_of(geometry)
+        if not parts:
+            dim, tag = self._shape(geometry)
+            occ.synchronize()
+            self.sides = {n: [t] for n, t in self._sides(geometry, dim, tag).items()}
+            return
+        whole = [self._shape(parts[0][2])]
+        dim = whole[0][0]
+        for i, (name, operation, shape) in enumerate(parts[1:], 1):
+            before = math.fsum(occ.getMass(*e) for e in whole)
+            combine = {"add": occ.fuse, "subtract": occ.cut, "intersect": occ.intersect}[operation]
+            whole = [e for e in combine(whole, [self._shape(shape)])[0] if e[0] == dim]
+            after = math.fsum(occ.getMass(*e) for e in whole)
+            pointer = f"/geometry/parts/{i}/{operation}"
+            if not whole:
+                self.issues.append(
+                    Issue("mesh.empty_shape", pointer, f"nothing is left after {name!r}")
+                )
+                return
+            if abs(after - before) <= UNCHANGED * before:
+                self.issues.append(
+                    Issue(
+                        "mesh.part_without_effect",
+                        pointer,
+                        f"the geometry is the same with and without {name!r}",
+                        fix="check the coordinates: a part to add lies inside the others, one to "
+                        "subtract is outside them, or one to intersect holds them all",
+                    )
+                )
+                return
+        occ.synchronize()
+        faces = self.gmsh.model.getBoundary(whole, oriented=False)
+        for name, _, shape in parts:
+            self._name_sides(name, shape, faces)
+
+    def _name_sides(self, name: str, shape: dict[str, Any], faces: list[tuple[int, int]]) -> None:
+        """Find the boundaries that lie on the sides of a part: those that share an area with it."""
+        occ = self.gmsh.model.occ
+        part = self._shape(shape)
+        occ.synchronize()
+        sides = self._sides(shape, *part)
+        for side, tag in sides.items():
+            own = (part[0] - 1, tag)
+            size = occ.getMass(*own)
+            found = []
+            for face in faces:
+                _, (one, other) = occ.intersect([face], [own], removeObject=False, removeTool=False)
+                # Gmsh's list of results leaves out one that was there before; its maps do not.
+                shared = math.fsum(occ.getMass(*e) for e in set(one) & set(other))
+                if shared > SHARED * min(size, occ.getMass(*face)):
+                    found.append(face[1])
+                made = {*one, *other} - {*faces, *((own[0], t) for t in sides.values())}
+                occ.remove(sorted(made), recursive=True)
+            if found:
+                self.sides[f"{name}_{side}"] = found
+        occ.remove([part], recursive=True)
+        occ.synchronize()
 
     def _missing_file(self, path: Path, pointer: str) -> MeshOutcome:
         self.issues.append(
@@ -594,7 +685,7 @@ class _Builder:
             if group_kind is not None:
                 regions[name] = _Region(group_kind, members)
         geometry = self.case.case.geometry.root if self.case.case.geometry else None
-        if geometry is not None and hasattr(geometry, "shape"):
+        if geometry is not None and not hasattr(geometry, "file"):
             regions.update(self._builtin_regions())
         for key, region in (self.case.case.regions or {}).items():
             name = plain(key)
@@ -605,22 +696,11 @@ class _Builder:
         return regions
 
     def _builtin_regions(self) -> dict[str, _Region]:
-        gmsh = self.gmsh
-        regions = {"domain": _Region("domain", [t for _, t in gmsh.model.getEntities(self.dim)])}
-        corners = [gmsh.model.getValue(0, t, []) for _, t in gmsh.model.getEntities(0)]
-        for axis, letter in enumerate("xyz"[: self.dim]):
-            values = [float(c[axis]) for c in corners]
-            for side, value in (("min", min(values)), ("max", max(values))):
-                entities = [
-                    tag
-                    for _, tag in gmsh.model.getEntities(self.dim - 1)
-                    if all(
-                        abs(p[axis] - value) <= self._tolerance
-                        for p in self._points(self.dim - 1, tag)
-                    )
-                ]
-                regions[f"{letter}{side}"] = _Region("boundary", entities)
-        return regions
+        domain = [t for _, t in self.gmsh.model.getEntities(self.dim)]
+        return {
+            "domain": _Region("domain", domain),
+            **{name: _Region("boundary", tags) for name, tags in self.sides.items()},
+        }
 
     @cached_property
     def _tolerance(self) -> float:
@@ -1014,6 +1094,12 @@ def _extent(points: list[list[float]]) -> float:
 
 
 register(
+    ErrorCode(
+        "mesh.part_without_effect",
+        "error",
+        "A part of a combined shape changes nothing.",
+        "Correct its coordinates, or remove it.",
+    ),
     ErrorCode(
         "mesh.file_not_found",
         "error",

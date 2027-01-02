@@ -22,6 +22,7 @@ EXAMPLES = {
     "shape": Example(
         "A built-in shape, with its own names for its sides: steady heat conduction in a wall."
     ),
+    "parts": Example("Built-in shapes combined: a plate with a hole cut out, in plane stress."),
     "geo_file": Example(
         "A Gmsh .geo file with physical groups: a plate with a hole in plane stress.",
         "plate_with_hole.geo",

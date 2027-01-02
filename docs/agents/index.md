@@ -14,7 +14,7 @@ Start the MCP server with `omsys mcp`, as the [MCP server page](../reference/mcp
 ## Discover
 
 - `backends` lists the installed engines, with what each can do (its capability manifest), and whether its environment starts.
-- `examples` lists complete cases, one for each way of giving a geometry: a built-in shape, a `.geo` file and a STEP file. With a `name`, it returns one; with `output`, it writes its files, ready to run.
+- `examples` lists complete cases, one for each way of giving a geometry: a built-in shape, shapes combined, a `.geo` file and a STEP file. With a `name`, it returns one; with `output`, it writes its files, ready to run.
 - `schema` returns the case-file schema, `omsys/v0.1`, with a description of each part. It is long: give `at`, a JSON pointer such as `/geometry`, for one part.
 - `catalog` lists the physics. With a `name`, it returns one entry: its equation, assumptions, parameters, boundary conditions, result fields and examples. The [physics catalog](../reference/catalog/index.md) shows the same entries.
 - `errors` lists every error code, with how to fix it.

@@ -1,0 +1,14 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: cylinder, start: [0 m, 0 m, 0 m], end: [0.5 m, 1 m, 1 m], radius: 0.5 m}
+mesh: {generator: gmsh, size: 0.2 m}  # the benchmark sets it for each level
+materials:
+  fuel: {conductivity: 2 W/(m*K)}
+physics:
+  rod:
+    type: heat_transfer
+    region: domain
+    material: fuel
+    source: 800 W/m^3
+    boundary_conditions:  # no heat flows through `start` and `end`
+      - {boundary: side, type: temperature, value: 300 K}

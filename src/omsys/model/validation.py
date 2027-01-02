@@ -42,6 +42,7 @@ from omsys.model.parameters import (
 )
 from omsys.model.pointers import escape, join, tokens
 from omsys.model.schema import SCHEMA_VERSIONS, case_validator, load_schema
+from omsys.model.shapes import DIMENSION, parts_of, shape_dimension, sides
 from omsys.model.units import ConvertedValue, UnitError, case_to_si, quantity_to_si, unit_to_si
 
 _UNIT_CODES = {
@@ -65,8 +66,6 @@ _FORMATS = {
 
 ONE_OF_KEYS = "x-omsys-at-least-one-of"
 """Schema annotation naming the keys of which a `minProperties` object needs one."""
-
-_BOX_BOUNDARIES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
 
 
 @dataclass
@@ -648,10 +647,9 @@ def _known_regions(data: dict[str, Any]) -> tuple[dict[str, str], bool]:
     regions: dict[str, str] = {}
     complete = True
     geometry = data.get("geometry")
-    if isinstance(geometry, dict) and geometry.get("shape") in ("rectangle", "box"):
+    if named := sides(geometry):
         regions["domain"] = "domain"
-        count = 4 if geometry["shape"] == "rectangle" else 6
-        regions.update(dict.fromkeys(_BOX_BOUNDARIES[:count], "boundary"))
+        regions.update(dict.fromkeys(named, "boundary"))
     elif geometry is None or str(geometry.get("file", "")).lower().endswith(".geo"):
         complete = False
     if "file" in data.get("mesh", {}):
@@ -677,6 +675,8 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
         issues.append(
             Issue("model.geometry_not_allowed", "/geometry", "geometry is given with a mesh file")
         )
+
+    issues += _part_issues(data.get("geometry"))
 
     regions, complete = _known_regions(data)
     materials = data.get("materials", {})
@@ -1094,11 +1094,81 @@ def _feature_issues(
     return issues
 
 
+def _part_issues(geometry: Any) -> list[Issue]:
+    """Check how the parts of a combined shape fit together (ADR 0117)."""
+    parts = parts_of(geometry)
+    issues: list[Issue] = []
+    if not parts:
+        return issues
+
+    def wrong(pointer: str, message: str, expected: str, found: str, fix: str) -> None:
+        issues.append(
+            Issue(
+                "model.parts_do_not_combine",
+                f"/geometry/parts/{pointer}",
+                message,
+                expected=expected,
+                found=found,
+                fix=fix,
+            )
+        )
+
+    first, operation, shape = parts[0]
+    if operation != "add":
+        wrong(
+            f"0/{operation}",
+            f"there is nothing before {first!r} to {operation} it from or with",
+            "add",
+            operation,
+            "begin with the part the others change",
+        )
+    dimension = DIMENSION[shape["shape"]]
+    seen: set[str] = set()
+    for i, (name, operation, one) in enumerate(parts):
+        if DIMENSION[one["shape"]] != dimension:
+            wrong(
+                f"{i}/{operation}/shape",
+                f"{one['shape']} {name!r} is {DIMENSION[one['shape']]}D, and {first!r} is "
+                f"{dimension}D",
+                f"a {dimension}D shape",
+                one["shape"],
+                "use rectangles and disks, or boxes and cylinders",
+            )
+        if name in seen:
+            wrong(
+                f"{i}/name",
+                f"another part is called {name!r} too",
+                "a name of its own",
+                name,
+                "the boundaries get their names from the parts: give each part its own",
+            )
+        seen.add(name)
+    return issues
+
+
+def _extent_issues(shape: dict[str, Any], pointer: str) -> list[Issue]:
+    """Check that a built-in shape, in SI, has an extent."""
+    if "min" in shape:
+        low, high = shape["min"], shape["max"]
+        empty = [a for a, lo, hi in zip("xyz", low, high, strict=False) if not hi > lo]
+        if not empty:
+            return []
+        found = ", ".join(empty)
+        message = f"every coordinate of `max` must be greater than that of `min`; not in {found}"
+    elif not float(shape["radius"]) > 0:
+        found = f"{float(shape['radius']):g} m"
+        message = f"the radius must be more than 0; it is {found}"
+    elif shape["shape"] == "cylinder" and shape["start"] == shape["end"]:
+        found = "a length of 0 m"
+        message = "`start` and `end` of a cylinder must be different points"
+    else:
+        return []
+    return [Issue("mesh.empty_shape", pointer, message, found=found)]
+
+
 def _geometry_dimension(data: dict[str, Any]) -> int | None:
     """Return the dimension of the mesh a case will get, when it is known before meshing."""
-    geometry = data.get("geometry")
-    shape = geometry.get("shape") if isinstance(geometry, dict) else None
-    return {"rectangle": 2, "box": 3}.get(shape) if isinstance(shape, str) else None
+    return shape_dimension(data.get("geometry"))
 
 
 def _z_components(node: Any, pointer: str) -> list[str]:
@@ -1220,10 +1290,10 @@ def _uncovered_face_issues(data: dict[str, Any]) -> list[Issue]:
     Flow has no default condition (ADR 0083). A region of another name may cover a face,
     which only the mesh tells, so nothing is reported when a condition uses one.
     """
-    dimension = _geometry_dimension(data)
-    if dimension is None:
+    geometry = data.get("geometry")
+    faces = () if parts_of(geometry) else sides(geometry)  # a part's side may be cut away
+    if not faces:
         return []
-    faces = _BOX_BOUNDARIES[: 2 * dimension]
     issues: list[Issue] = []
     for name, block in data["physics"].items():
         if block["type"] not in FLOWS:
@@ -1462,18 +1532,9 @@ def _shape_issues(si: dict[str, Any]) -> list[Issue]:
             )
     geometry = si.get("geometry")
     if isinstance(geometry, dict) and "shape" in geometry:
-        low, high = geometry["min"], geometry["max"]
-        empty = [a for a, lo, hi in zip("xyz", low, high, strict=False) if not hi > lo]
-        if empty:
-            issues.append(
-                Issue(
-                    "mesh.empty_shape",
-                    "/geometry",
-                    "every coordinate of `max` must be greater than that of `min`; it is not in "
-                    + ", ".join(empty),
-                    found=", ".join(empty),
-                )
-            )
+        issues += _extent_issues(geometry, "/geometry")
+    for i, (_, operation, shape) in enumerate(parts_of(geometry)):
+        issues += _extent_issues(shape, f"/geometry/parts/{i}/{operation}")
     return issues
 
 

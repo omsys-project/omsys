@@ -268,6 +268,12 @@ register(
         "Keep `materials` for several domains, or `region` and `material` for one.",
     ),
     _e(
+        "model.parts_do_not_combine",
+        "The parts of a combined shape do not fit together: the first one is not added, two have "
+        "the same name, or some are in 2D and others in 3D.",
+        "Begin with a part to `add`, name each part once, and use shapes of one dimension.",
+    ),
+    _e(
         "model.domain_left_out",
         "A domain is listed in `leave_out`, and a physics is solved on it.",
         "Remove it from `leave_out`, or from the physics.",
@@ -401,8 +407,9 @@ register(
     ),
     _e(
         "mesh.empty_shape",
-        "A built-in shape has no extent: `max` is not greater than `min` in every direction.",
-        "Swap or correct the coordinates.",
+        "A built-in shape has no extent: `max` is not greater than `min` in every direction, or a "
+        "radius or length is 0. Or nothing is left of the shapes combined.",
+        "Correct the coordinates.",
     ),
     _e(
         "reference.unknown_region",

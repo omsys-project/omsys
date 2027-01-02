@@ -1,0 +1,30 @@
+benchmark: omsys-benchmark/v1
+title: A tilted cylinder that makes heat
+description: >-
+  Checks the built-in cylinder, with its axis at an angle to all three coordinates. The L2 error
+  of the temperature must fall as h^2.
+problem: |
+  A solid cylinder of radius $R = 0.5$ m and length 1.5 m, with its axis along
+  $\mathbf a = (1, 2, 2)/3$, makes $q = 800$ W/m³ of heat and conducts it with
+  $k = 2$ W/(m K). Its side is at 300 K and no heat flows through its ends, so
+
+  $$T = 300 + \frac{q}{4k}\left(R^2 - \rho^2\right), \qquad \rho^2 = |\mathbf x|^2 - (\mathbf x \cdot \mathbf a)^2,$$
+
+  where $\rho$ is the distance from the axis. The flat triangles that stand for the side are off
+  it by $h^2$ too.
+source: >-
+  H. S. Carslaw and J. C. Jaeger, "Conduction of heat in solids", 2nd ed., Oxford University
+  Press, 1959, section 7.2. Checked by substitution.
+case: tilted_cylinder.case.yaml
+exact:
+  temperature: "300 + 100*(0.25 - (x^2 + y^2 + z^2 - ((x + 2*y + 2*z)/3)^2))"
+refinement:
+  pointer: /mesh/size
+  values: [0.2 m, 0.1 m, 0.05 m]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

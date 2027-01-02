@@ -1,0 +1,17 @@
+# issue: mesh.empty_shape "/geometry/parts/0/add"
+# issue: mesh.empty_shape "/geometry/parts/1/subtract"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry:
+  parts:
+    - {name: rod, add: {shape: cylinder, start: [0, 0, 1], end: [0, 0, 1], radius: 1}}
+    - {name: bore, subtract: {shape: cylinder, start: [0, 0, 0], end: [0, 0, 1], radius: 0 mm}}
+mesh: {generator: gmsh, size: 0.1}
+materials: {steel: {conductivity: 45}}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: rod_side, type: temperature, value: 300 K}

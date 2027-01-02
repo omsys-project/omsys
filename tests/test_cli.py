@@ -253,7 +253,7 @@ def test_schema_parts(capsys: pytest.CaptureFixture[str]) -> None:
     validator = Draft202012Validator(part)
     assert validator.is_valid({"boundary": "xmin", "type": "temperature", "value": "300 K"})
     assert not validator.is_valid({"boundary": "xmin", "type": "frobnicate"})
-    code, document = call(capsys, "schema", "--at", "/geometry/radius")
+    code, document = call(capsys, "schema", "--at", "/geometry/diameter")
     assert code == 1
     assert codes(document) == ["cli.unknown_schema_part"]
     assert "/geometry/shape" in document["issues"][0]["alternatives"]
@@ -263,7 +263,7 @@ def test_examples_command(capsys: pytest.CaptureFixture[str], tmp_path: Path) ->
     code, document = call(capsys, "examples")
     assert code == 0
     names = [e["name"] for e in document["result"]["examples"]]
-    assert names == ["shape", "geo_file", "step_file"]
+    assert names == ["shape", "parts", "geo_file", "step_file"]
     for name in names:
         code, document = call(capsys, "examples", name)
         assert code == 0

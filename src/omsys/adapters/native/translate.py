@@ -19,6 +19,7 @@ from omsys.model.generated.omsys_v0_1 import (
     PropertyTable,
 )
 from omsys.model.pointers import escape, tokens
+from omsys.model.shapes import shape_dimension
 from omsys.pipeline.interfaces import Mesh, SICase
 
 from .problem import (
@@ -85,8 +86,8 @@ def physics_issues(case: SICase) -> list[Issue]:
 
 def known_dimension(case: SICase) -> int | None:
     """Return the mesh's dimension when the geometry fixes it before meshing."""
-    shape = getattr(plain(case.case.geometry), "shape", None)
-    return {"rectangle": 2, "box": 3}.get(shape) if isinstance(shape, str) else None
+    geometry = case.case.geometry
+    return shape_dimension(geometry.model_dump(exclude_none=True)) if geometry else None
 
 
 def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | None) -> list[Issue]:

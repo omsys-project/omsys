@@ -129,7 +129,7 @@ def test_issues_carry_fixes_and_alternatives() -> None:
     (issue,) = run(CASES / "invalid" / "unknown_top_level_key.yaml").issues
     assert issue.found == "not_a_section"
     (issue,) = run(CASES / "invalid" / "geometry_unknown_shape.yaml").issues
-    assert issue.alternatives == ("rectangle", "box")
+    assert issue.alternatives == ("rectangle", "disk", "box", "cylinder")
     (issue,) = run(CASES / "rejected" / "material_property_typo.yaml").issues
     assert (issue.expected, issue.fix) == ("conductivity", "rename `conductivty` to `conductivity`")
     (issue,) = run(CASES / "invalid" / "wrong_schema_version.yaml").issues
@@ -201,7 +201,7 @@ def test_issue_to_dict_leaves_out_empty_fields() -> None:
     ("name", "expected", "alternatives"),
     [
         ("bc_without_type", "type", ("temperature", "heat_flux", "convection")),
-        ("geometry_without_shape", "shape", ("rectangle", "box")),
+        ("geometry_without_shape", "shape", ("rectangle", "disk", "box", "cylinder")),
         ("source_value_without_unit", "unit", ()),
         ("expression_without_formula", "expression or value", ("expression", "value")),
     ],

@@ -1,0 +1,23 @@
+# A plate with a hole under tension, made of built-in shapes.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry:
+  parts:  # put together in this order; each `add`, `subtract` or `intersect`
+    - {name: plate, add: {shape: rectangle, min: [0 mm, 0 mm], max: [100 mm, 50 mm]}}
+    - {name: hole, subtract: {shape: disk, centre: [50 mm, 25 mm], radius: 10 mm}}
+mesh:
+  generator: gmsh
+  size: 4 mm
+  refine:
+    - {near: hole_edge, size: 1 mm, distance: 15 mm}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3}
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    plane: stress
+    boundary_conditions:  # a side has the name of its part and its own: plate_xmin, hole_edge
+      - {boundary: plate_xmin, type: displacement, x: 0 mm, y: 0 mm}
+      - {boundary: plate_xmax, type: traction, value: {x: 10 MPa}}

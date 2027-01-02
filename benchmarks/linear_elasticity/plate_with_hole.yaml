@@ -1,0 +1,38 @@
+benchmark: omsys-benchmark/v1
+title: A plate with a hole, made of built-in shapes
+description: >-
+  Checks a shape cut out of another, with the names of their sides. The L2 error of the
+  displacement must fall as h^2.
+problem: |
+  A large thin steel plate with a round hole of radius $a = 0.5$ m, $E = 200$ GPa and
+  $\nu = 0.3$, is pulled along $x$ with $\sigma = 100$ MPa far from the hole. With
+  $G = E / 2(1 + \nu)$ and $\kappa = (3 - \nu)/(1 + \nu)$ the displacement in plane stress is
+
+  $$u_x = \frac{\sigma a}{8G}\left[\frac{r}{a}(\kappa + 1)\cos\theta + \frac{2a}{r}\big((1 + \kappa)\cos\theta + \cos 3\theta\big) - \frac{2a^3}{r^3}\cos 3\theta\right],$$
+
+  $$u_y = \frac{\sigma a}{8G}\left[\frac{r}{a}(\kappa - 3)\sin\theta + \frac{2a}{r}\big((1 - \kappa)\sin\theta + \sin 3\theta\big) - \frac{2a^3}{r^3}\sin 3\theta\right].$$
+
+  The case takes a quarter of the plate out to 2 m: a square with a disk cut out of its
+  corner. Two sides are planes of symmetry, the other two have the exact displacement, and
+  nothing acts on the edge of the hole.
+source: >-
+  G. Kirsch, "Die Theorie der Elastizitaet und die Beduerfnisse der Festigkeitslehre",
+  Zeitschrift des Vereines deutscher Ingenieure 42, 797-807, 1898; the stresses are in
+  S. P. Timoshenko and J. N. Goodier, "Theory of elasticity", 3rd ed., McGraw-Hill, 1970,
+  section 35.
+case: plate_with_hole.case.yaml
+exact:
+  displacement:
+    - "8.125000000000001e-05*(6.153846153846154*x + 1.0/(x^2 + y^2)*(3.076923076923077*x + (4*x^3/(x^2 + y^2) - 3*x)) - 0.25/(x^2 + y^2)^2*(4*x^3/(x^2 + y^2) - 3*x))"
+    - "8.125000000000001e-05*(-1.846153846153846*y + 1.0/(x^2 + y^2)*(-1.076923076923077*y + (3*y - 4*y^3/(x^2 + y^2))) - 0.25/(x^2 + y^2)^2*(3*y - 4*y^3/(x^2 + y^2)))"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [0.1 m, 0.05 m, 0.025 m]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

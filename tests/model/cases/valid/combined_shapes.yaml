@@ -1,0 +1,23 @@
+# A plate with a round end and a hole, made of built-in shapes.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry:
+  parts:
+    - {name: plate, add: {shape: rectangle, min: [0 mm, 0 mm], max: [60 mm, 40 mm]}}
+    - {name: end, add: {shape: disk, centre: [60 mm, 20 mm], radius: 20 mm}}
+    - {name: hole, subtract: {shape: disk, centre: [60 mm, 20 mm], radius: 8 mm}}
+mesh:
+  generator: gmsh
+  size: 4 mm
+  refine:
+    - {near: hole_edge, size: 2 mm, distance: 10 mm}
+materials: {steel: {conductivity: 45 W/(m*K)}}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: plate_xmin, type: temperature, value: 300 K}
+      - {boundary: hole_edge, type: temperature, value: 350 K}
+      - {boundary: end_edge, type: convection, coefficient: 20 W/(m^2*K), ambient: 290 K}

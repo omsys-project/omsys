@@ -1,0 +1,16 @@
+# issue: reference.unknown_region "/physics/body/boundary_conditions/0/boundary"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry:
+  parts:
+    - {name: plate, add: {shape: rectangle, min: [0, 0], max: [1, 1]}}
+    - {name: hole, subtract: {shape: disk, centre: [0, 0], radius: 0.1}}
+mesh: {generator: gmsh, size: 0.1}
+materials: {steel: {conductivity: 45}}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: hole_side, type: temperature, value: 300 K}

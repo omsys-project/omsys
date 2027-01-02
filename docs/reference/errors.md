@@ -108,13 +108,14 @@ returns this list.
 | `mesh.domain_without_physics` | error | A named part of the geometry has no physics. The engines would keep its cells in the mesh with nothing to solve there, and report values that mean nothing. | Give it a material in the physics's `materials`, or leave it out on purpose with the mesh's `leave_out`. |
 | `mesh.domains_not_joined` | error | The domains of one physics share no boundary, so their meshes would not join and nothing would pass from one to the other. | Join the parts in the geometry, so that they share the face between them: `Coherence;` or BooleanFragments in a `.geo` file, or an imprint in the CAD program. |
 | `mesh.empty_selection` | error | A region's box or plane selects nothing in the geometry. | Check the coordinates against the geometry. |
-| `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction. | Swap or correct the coordinates. |
+| `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction, or a radius or length is 0. Or nothing is left of the shapes combined. | Correct the coordinates. |
 | `mesh.file_has_fields` | error | The case refines the mesh near regions, and its .geo file sets sizes with fields. | Give the sizes in one place: the file's fields, or `mesh.refine`. |
 | `mesh.file_not_found` | error | A geometry or mesh file named in the case does not exist. | Give the path relative to the case file. |
 | `mesh.inverted_elements` | error | The mesh has elements that are flat or folded over, where no solution has a meaning. | Use a smaller mesh size where the geometry is thin or curved, or `order: 1`. |
 | `mesh.no_domain` | error | The geometry has no surface or volume to mesh. | Check that the geometry file holds a 2D or 3D body. |
 | `mesh.not_refined` | error | The mesh near a region is much coarser than `mesh.refine` asks for. | Remove what fixes the number of elements there in the .geo file, such as Transfinite. |
 | `mesh.overlapping_regions` | error | Two regions share part of the geometry but not all of it, so the mesh cannot say which of them a facet or cell belongs to. | Use regions that are the same or share nothing. |
+| `mesh.part_without_effect` | error | A part of a combined shape changes nothing. | Correct its coordinates, or remove it. |
 | `mesh.poor_elements` | warning | Some elements of the mesh are badly shaped; gradients such as stress are less accurate there. | Use a smaller mesh size near thin parts, or remove tiny edges from the geometry. |
 | `mesh.unknown_tag` | error | A region names entity tags the geometry does not have. | Use tags from `alternatives`; the Gmsh GUI shows them. |
 | `mfem.preconditioner_not_available` | error | The case asks for a preconditioner PyMFEM's serial build does not have. | Use `jacobi`, `ilu` or `none`, or another backend. |
@@ -131,6 +132,7 @@ returns this list.
 | `model.invalid_time_step` | error | The time step is not positive or is longer than the whole run. | Give a step between 0 and `end - start`. |
 | `model.missing_parameter` | error | A physics block lacks a parameter the run needs, e.g. an initial value for a transient run. | Add the parameter named in `expected`. |
 | `model.not_portable` | warning | The case uses backend options, which other backends ignore or read differently. | Keep them if the case is meant for that backend only; otherwise use the common `solver` settings. |
+| `model.parts_do_not_combine` | error | The parts of a combined shape do not fit together: the first one is not added, two have the same name, or some are in 2D and others in 3D. | Begin with a part to `add`, name each part once, and use shapes of one dimension. |
 | `model.plane_not_allowed` | error | `plane` is given, but the mesh is three-dimensional. | Remove `plane`. |
 | `model.plane_required` | error | A two-dimensional mesh needs `plane`: plane stress or plane strain. | Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long body. |
 | `model.region_and_materials` | error | A physics gives `materials`, which names each domain and its material, and also `region` or `material`. | Keep `materials` for several domains, or `region` and `material` for one. |

@@ -92,6 +92,7 @@ nav:
           - reference/benchmarks/heat_transfer/varying_conductivity.md
           - reference/benchmarks/heat_transfer/wall_layer.md
           - reference/benchmarks/heat_transfer/submicron_square.md
+          - reference/benchmarks/heat_transfer/tilted_cylinder.md
           - reference/benchmarks/heat_transfer/time_order_bdf2.md
           - reference/benchmarks/heat_transfer/time_order_crank_nicolson.md
           - reference/benchmarks/heat_transfer/time_order_implicit_euler.md
@@ -119,6 +120,7 @@ nav:
           - reference/benchmarks/linear_elasticity/nafems_le1.md
           - reference/benchmarks/linear_elasticity/plane_strain_tension.md
           - reference/benchmarks/linear_elasticity/plane_stress_tension.md
+          - reference/benchmarks/linear_elasticity/plate_with_hole.md
           - reference/benchmarks/linear_elasticity/prescribed_displacement.md
           - reference/benchmarks/linear_elasticity/pressure_tension.md
           - reference/benchmarks/linear_elasticity/standing_plate.md
