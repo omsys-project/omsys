@@ -1,0 +1,40 @@
+benchmark: omsys-benchmark/v1
+title: A thin thermal layer at a wall, on a mesh that is finer there
+problem: |
+  Steady heat conduction on the unit square $\Omega = (0, 1)^2$ with $k = 2$ W/(m K):
+
+  $$-\nabla \cdot (k \nabla T) = Q \quad \text{in } \Omega.$$
+
+  The reference is $T = 300 + 100\, e^{-50 x}$ K, which falls within a few times 1/50 m of
+  the wall $x = 0$. Substituting it gives $Q = -k\, T'' = -5 \cdot 10^5\, e^{-50 x}$ W/m³. The
+  reference is held on $x = 0$ and $x = 1$ (where it is 300 K, to within $10^{-19}$ K); the
+  other sides are insulated, as $T$ does not depend on $y$.
+
+  The mesh size is $s = 4$ mm on the wall and grows evenly to $S = 100$ mm at 500 mm from
+  it: $h(x) = \min(S,\ s + (S - s)\, x / 0.5)$.
+
+  On a triangle, linear interpolation differs from a function by at most
+  $\tfrac12 R^2 \max |T''|$, with $R$ the radius of the circle through its corners;
+  $R = h / \sqrt 3$ for equal sides. With $T'' = 2.5 \cdot 10^5\, e^{-50 x}$, the $L^2$ norm of
+  that difference is at most
+
+  $$\left( \int_0^1 \left( \tfrac16 h(x)^2\, T''(x) \right)^2 dx \right)^{1/2}
+  = 0.207 \text{ K m}.$$
+
+  The finite element solution is the closest to $T$ in energy and, for a smooth solution on
+  a convex domain, as close as the interpolant up to a constant; the interpolant's own error
+  is well below this pointwise bound. A mesh of 100 mm everywhere does not resolve the
+  layer, so the rule fails when the refinement is not applied.
+source: 'Manufactured solution: P. J. Roache, "Verification and validation in computational
+  science and engineering", Hermosa, 1998. Interpolation error: S. Waldron, "The error in
+  linear interpolation at the vertices of a simplex", SIAM Journal on Numerical Analysis 35
+  (1998) 1191-1200.'
+case: wall_layer.case.yaml
+exact:
+  temperature: "300 + 100*exp(-50*x)"
+rules:
+- rule: max_error
+  field: temperature
+  norm: l2
+  tolerance: 0.21
+  reason: the bound on the interpolation error for the sizes asked for, 0.207, rounded up

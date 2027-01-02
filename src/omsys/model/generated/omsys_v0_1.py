@@ -342,21 +342,21 @@ class Box(BaseModel):
     max: Point3d
 
 
-class GeneratedMesh(BaseModel):
+class MeshRefinement(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    generator: Literal["gmsh"]
+    near: Name
     """
-    Mesh generator. Only gmsh in v0.1.
+    The region, a boundary or part of the domain, with the smaller elements.
     """
     size: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
     """
-    Target element size.
+    Target element size on the region; no more than the mesh's own `size`.
     """
-    order: Literal[1, 2] = 1
+    distance: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
     """
-    Element order.
+    How far from the region the size takes to grow, evenly, to the mesh's own `size`.
     """
 
 
@@ -615,10 +615,25 @@ class Geometry(RootModel[GeometryFile | Rectangle | Box]):
     """
 
 
-class Mesh(RootModel[GeneratedMesh | MeshFile]):
-    root: Annotated[GeneratedMesh | MeshFile, Field(title="Mesh")]
+class GeneratedMesh(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    generator: Literal["gmsh"]
     """
-    A mesh generated from `geometry`, or an existing mesh file.
+    Mesh generator. Only gmsh in v0.1.
+    """
+    size: Annotated[Quantity, Field(json_schema_extra={"x-omsys-dimension": "length"})]
+    """
+    Target element size.
+    """
+    order: Literal[1, 2] = 1
+    """
+    Element order.
+    """
+    refine: Annotated[list[MeshRefinement] | None, Field(min_length=1)] = None
+    """
+    Smaller elements near named regions (ADR 0101). Where several apply, the smallest size counts.
     """
 
 
@@ -680,6 +695,13 @@ class Solver(BaseModel):
     backend_options: Annotated[BackendOptions | None, Field(title="BackendOptions")] = None
     """
     Settings for one backend, by backend name, passed to it unchanged as data (ADR 0022, ADR 0028). A case using them is not portable.
+    """
+
+
+class Mesh(RootModel[GeneratedMesh | MeshFile]):
+    root: Annotated[GeneratedMesh | MeshFile, Field(title="Mesh")]
+    """
+    A mesh generated from `geometry`, or an existing mesh file.
     """
 
 

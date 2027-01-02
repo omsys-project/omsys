@@ -19,6 +19,7 @@ from omsys.pipeline.interfaces import (
     Mesh,
     MesherManifest,
     MeshOutcome,
+    MeshRefinement,
     MeshRegion,
     SICase,
 )
@@ -33,6 +34,10 @@ Kind = Literal["domain", "boundary"]
 
 SAMPLES = 16
 """Steps along each parameter of a curve or curved surface when looking where it goes."""
+
+COARSEST = 2.0
+"""The mean edge on a refined region, over the size asked for, above which it is not refined.
+Gmsh's own edges scatter around the size; twice as long only happens when it is not applied."""
 
 
 def gmsh_environment_python() -> list[str]:
@@ -108,6 +113,7 @@ class _Builder:
         gmsh = self.gmsh
         mesh_section = self.case.case.mesh.root
         generate = hasattr(mesh_section, "generator")
+        made: list[MeshRefinement] = []
         if generate:
             self._geometry()
         else:
@@ -128,6 +134,7 @@ class _Builder:
         self._check_references(regions)
         if any(issue.severity == "error" for issue in self.issues):
             return MeshOutcome(mesh=None, issues=self.issues)
+        everywhere = regions  # before a coupled block keeps its own: finer on both its sides
         regions = self._own(regions)
         if any(issue.severity == "error" for issue in self.issues):
             return MeshOutcome(mesh=None, issues=self.issues)
@@ -142,7 +149,15 @@ class _Builder:
             gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
             if self.sized_points:
                 gmsh.model.mesh.setSize(gmsh.model.getEntities(0), size)
+            refinements = mesh_section.refine or []  # type: ignore[union-attr]
+            if refinements:
+                self._refine(refinements, everywhere, size)
+                if self.issues:
+                    return MeshOutcome(mesh=None, issues=self.issues)
             gmsh.model.mesh.generate(self.dim)
+            made = self._refinements(refinements, everywhere)
+            if self.issues:
+                return MeshOutcome(mesh=None, issues=self.issues)
             order = mesh_section.order or 1  # type: ignore[union-attr]
             if order > 1:
                 gmsh.model.mesh.setOrder(order)
@@ -163,9 +178,121 @@ class _Builder:
                 },
                 nodes=nodes,
                 cells=cells,
+                refinements=made,
             ),
             issues=self.issues,
         )
+
+    # --- finer near regions -----------------------------------------------------------
+
+    def _refine(self, refinements: Iterable[Any], regions: dict[str, _Region], size: float) -> None:
+        """Have the element size grow from that of each refinement to ``size`` (ADR 0101)."""
+        field = self.gmsh.model.mesh.field
+        if len(field.list()):
+            self.issues.append(
+                Issue(
+                    "mesh.file_has_fields",
+                    "/mesh/refine",
+                    "the .geo file sets element sizes with fields of its own, which `refine` "
+                    "would replace",
+                    fix="give the sizes in one place: remove the fields from the file, or "
+                    "`refine` from the case",
+                )
+            )
+            return
+        fields = []
+        for refinement in refinements:
+            fine, distance = float(plain(refinement.size)), float(plain(refinement.distance))
+            region = regions[plain(refinement.near)]
+            dim = self._dim(region.kind)
+            if region.kind == "domain":  # everywhere in it; the distance is to its boundary
+                constant = field.add("Constant")
+                names = "SurfacesList" if dim == 2 else "VolumesList"
+                field.setNumbers(constant, names, region.entities)
+                field.setNumber(constant, "VIn", fine)
+                field.setNumber(constant, "VOut", size)
+                fields.append(constant)
+                around = self.gmsh.model.getBoundary(
+                    [(dim, e) for e in region.entities], combined=False, oriented=False
+                )
+                entities = sorted({abs(tag) for _, tag in around})
+                dim -= 1
+            else:
+                entities = region.entities
+            # Gmsh measures the distance to points it spreads over each entity. They lie at
+            # most `spacing` apart, so the distance is at most that much too long: starting
+            # the growth that much later keeps every size at or below the one asked for.
+            extent = max(self._span(dim, e) for e in entities)
+            samples = max(20, math.ceil(2 * extent / fine))
+            spacing = extent / samples
+            away = field.add("Distance")
+            field.setNumbers(away, "CurvesList" if dim == 1 else "SurfacesList", entities)
+            field.setNumber(away, "Sampling", samples)
+            growing = field.add("Threshold")
+            field.setNumber(growing, "InField", away)
+            field.setNumber(growing, "SizeMin", fine)
+            field.setNumber(growing, "SizeMax", size)
+            field.setNumber(growing, "DistMin", spacing)
+            field.setNumber(growing, "DistMax", spacing + distance)
+            fields.append(growing)
+        smallest = field.add("Min")
+        field.setNumbers(smallest, "FieldsList", fields)
+        field.setAsBackgroundMesh(smallest)
+        if self.sized_points:
+            # The field says the size everywhere. A .geo file's own point sizes still reach
+            # inside from the boundary, as without `refine`; the smaller of the two counts.
+            self.gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
+
+    def _span(self, dim: int, tag: int) -> float:
+        """Return the length of a curve, or the diagonal of the box around a surface."""
+        if dim > 1:
+            return _extent(self._points(dim, tag))
+        (low,), (high,) = self.gmsh.model.getParametrizationBounds(1, tag)
+        steps = [low + (high - low) * k / (8 * SAMPLES) for k in range(8 * SAMPLES + 1)]
+        points = _triples(self.gmsh.model.getValue(1, tag, steps))
+        return math.fsum(math.dist(a, b) for a, b in itertools.pairwise(points))
+
+    def _refinements(
+        self, refinements: Iterable[Any], regions: dict[str, _Region]
+    ) -> list[MeshRefinement]:
+        """Measure the mesh made near each region, and check that it is as fine as asked."""
+        made = []
+        for i, refinement in enumerate(refinements):
+            near, size = plain(refinement.near), float(plain(refinement.size))
+            edge = self._mean_edge(regions[near])
+            if edge > COARSEST * size:
+                self.issues.append(
+                    Issue(
+                        "mesh.not_refined",
+                        f"/mesh/refine/{i}",
+                        f"the element edges on {near!r} are {edge:g} m long on average, for a "
+                        f"size of {size:g} m",
+                        expected=f"{size:g} m",
+                        found=f"{edge:g} m",
+                        fix="a .geo file that fixes the number of elements, such as with "
+                        "Transfinite, takes no size: change it in the file",
+                    )
+                )
+            distance = float(plain(refinement.distance))
+            made.append(MeshRefinement(near=near, size=size, distance=distance, edge=edge))
+        return made
+
+    def _mean_edge(self, region: _Region) -> float:
+        """Return the mean length of the edges of a region's elements."""
+        mesh = self.gmsh.model.mesh
+        dim = self._dim(region.kind)
+        edges: set[tuple[int, int]] = set()
+        at: dict[int, list[float]] = {}
+        for entity in region.entities:
+            tags, coordinates, _ = mesh.getNodes(dim, entity, includeBoundary=True)
+            at.update(zip((int(t) for t in tags), _triples(coordinates), strict=True))
+            for kind, _, nodes in zip(*mesh.getElements(dim, entity), strict=True):
+                ends = nodes if dim == 1 else mesh.getElementEdgeNodes(kind, entity, primary=True)
+                pairs = [int(n) for n in ends]
+                edges.update(
+                    (min(a, b), max(a, b)) for a, b in zip(pairs[::2], pairs[1::2], strict=True)
+                )
+        return math.fsum(math.dist(at[a], at[b]) for a, b in edges) / len(edges)
 
     def _size(self, regions: dict[str, _Region]) -> tuple[int, int]:
         """Return the numbers of nodes and cells in the file."""
@@ -490,6 +617,18 @@ class _Builder:
         return kept
 
     def _check_references(self, regions: dict[str, _Region]) -> None:
+        for i, refinement in enumerate(getattr(self.case.case.mesh.root, "refine", None) or []):
+            near = plain(refinement.near)
+            if near not in regions:
+                self.issues.append(
+                    Issue(
+                        "reference.unknown_region",
+                        f"/mesh/refine/{i}/near",
+                        f"no region {near!r} in the geometry or `regions`",
+                        found=near,
+                        alternatives=tuple(sorted(regions)),
+                    )
+                )
         for pointer, region_name, kind in self._uses():
             region = regions.get(region_name)
             if region is None:
@@ -604,6 +743,18 @@ register(
         "error",
         "A geometry or mesh file named in the case does not exist.",
         "Give the path relative to the case file.",
+    ),
+    ErrorCode(
+        "mesh.file_has_fields",
+        "error",
+        "The case refines the mesh near regions, and its .geo file sets sizes with fields.",
+        "Give the sizes in one place: the file's fields, or `mesh.refine`.",
+    ),
+    ErrorCode(
+        "mesh.not_refined",
+        "error",
+        "The mesh near a region is much coarser than `mesh.refine` asks for.",
+        "Remove what fixes the number of elements there in the .geo file, such as Transfinite.",
     ),
     ErrorCode(
         "mesh.no_domain",

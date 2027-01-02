@@ -1,7 +1,7 @@
 # 0054. The Gmsh mesher: its own environment, named regions as physical groups
 
 - Status: Accepted
-- Amended by: [0084](0084-openfoam-backend.md) (a backend's solver process reads meshes with Gmsh), [0100](0100-schema-parts-and-examples.md) (STEP files are converted to metres)
+- Amended by: [0084](0084-openfoam-backend.md) (a backend's solver process reads meshes with Gmsh), [0100](0100-schema-parts-and-examples.md) (STEP files are converted to metres), [0101](0101-finer-mesh-near-regions.md) (smaller elements near named regions)
 - Date: 2026-12-13
 - Refines: [0033](0033-gmsh-out-of-process.md), [0024](0024-geometry.md)
 - Refined by: [0065](0065-trusted-input-files-and-whole-run-limits.md), [0074](0074-no-condition-is-dropped.md)

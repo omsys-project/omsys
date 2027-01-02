@@ -1,0 +1,19 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}
+mesh:
+  generator: gmsh
+  size: 100 mm
+  refine:
+    - {near: xmin, size: 4 mm, distance: 500 mm}
+materials:
+  solid: {conductivity: 2 W/(m*K)}
+physics:
+  conduction:
+    type: heat_transfer
+    region: domain
+    material: solid
+    source: {expression: "-5e5*exp(-50*x)", unit: W/m^3}
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 400 K}
+      - {boundary: xmax, type: temperature, value: 300 K}

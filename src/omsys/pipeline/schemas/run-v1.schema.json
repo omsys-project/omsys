@@ -153,6 +153,21 @@
             "required": ["kind", "tag"],
             "properties": { "kind": { "enum": ["domain", "boundary"] }, "tag": { "type": "integer", "minimum": 1 } }
           }
+        },
+        "refinements": {
+          "description": "The smaller elements near named regions, in the order of the case's `mesh.refine` (ADR 0101), with lengths in metres. Empty for a mesh of one size.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["near", "size", "distance", "edge"],
+            "properties": {
+              "near": { "type": "string" },
+              "size": { "description": "The element size asked for on the region.", "type": "number", "exclusiveMinimum": 0 },
+              "distance": { "description": "How far from the region the size grows to the mesh's own.", "type": "number", "exclusiveMinimum": 0 },
+              "edge": { "description": "The mean length of the element edges on the region, measured in the mesh made.", "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
         }
       }
     },

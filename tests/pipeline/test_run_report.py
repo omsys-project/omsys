@@ -112,6 +112,16 @@ def test_every_status_has_a_report(tmp_path: Path) -> None:
     assert "No mesh was made." in invalid
 
 
+def test_the_report_shows_where_the_mesh_is_finer(succeeded: dict[str, Any]) -> None:
+    record = copy.deepcopy(succeeded)
+    assert "Finer near" not in render_report(valid(record)).markdown
+    sizes = {"near": "hole", "size": 0.001, "distance": 0.02, "edge": 0.0011}
+    record["mesh"]["refinements"] = [sizes]
+    assert "| `hole` | 0.001 | 0.02 | 0.0011 |" in render_report(valid(record)).markdown
+    del record["mesh"]["refinements"]  # a record written before ADR 0101
+    assert "Finer near" not in render_report(valid(record)).markdown
+
+
 def test_strings_from_the_case_and_engine_are_escaped(succeeded: dict[str, Any]) -> None:
     record = copy.deepcopy(succeeded)
     record["mesh"]["regions"] = {"a|b": {"kind": "boundary", "tag": 7}}

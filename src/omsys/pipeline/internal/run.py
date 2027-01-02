@@ -969,6 +969,7 @@ class _Record:
                 name: {"kind": region.kind, "tag": region.tag}
                 for name, region in sorted(mesh.regions.items())
             },
+            "refinements": [r.model_dump(mode="json") for r in mesh.refinements],
         }
         return mesh
 

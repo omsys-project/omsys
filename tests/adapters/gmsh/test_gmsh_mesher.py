@@ -6,6 +6,7 @@ through the isolated runner. Locally the tests are skipped when the ``gmsh``
 environment is not installed (``pixi install -e gmsh``); in CI they must run.
 """
 
+import json
 import os
 import subprocess
 from collections.abc import Callable
@@ -508,6 +509,8 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
         "mesh.empty_selection",
         "mesh.unknown_tag",
         "mesh.overlapping_regions",
+        "mesh.file_has_fields",
+        "mesh.not_refined",
     }
     assert {c.code for c in registered_codes() if c.code.startswith("mesh.")} == tested
 
@@ -516,3 +519,123 @@ def test_gmsh_never_loads_into_this_process() -> None:
     import sys
 
     assert "gmsh" not in sys.modules
+
+
+# --- finer near regions (ADR 0101) -----------------------------------------------------
+
+
+HOLE = MINIMAL.replace(
+    "mesh: {generator: gmsh, size: 0.25}",
+    "geometry: {file: plate_with_hole.geo}\nmesh: {generator: gmsh, size: 0.25}",
+).replace("region: domain", "region: plate")
+PART = MINIMAL.replace(
+    "mesh: {generator: gmsh, size: 0.25}",
+    "geometry: {file: cylinder.step}\nmesh: {generator: gmsh, size: 0.25}\n"
+    "regions:\n  solid: {dim: domain, select: {tags: [1]}}\n"
+    "  top: {dim: boundary, select: {plane: {point: [0, 0, 1 mm], normal: [0, 0, 1]}}}",
+).replace("region: domain", "region: solid")
+
+
+def shape(text: str) -> str:
+    return MINIMAL.replace("mesh:", f"geometry: {{shape: {text}}}\nmesh:")
+
+
+@pytest.mark.parametrize(
+    ("text", "near", "size", "distance"),
+    [
+        (shape("rectangle, min: [0, 0], max: [1, 1]"), "xmin", 0.02, 0.5),
+        (shape("box, min: [0, 0, 0], max: [1, 1, 1]"), "zmax", 0.05, 0.5),
+        (HOLE, "hole", 0.02, 0.5),
+        (PART.replace("size: 0.25", "size: 0.25 mm"), "top", 5e-5, 5e-4),
+    ],
+    ids=["rectangle", "box", "geo", "step"],
+)
+def test_finer_near_a_boundary(
+    text: str, near: str, size: float, distance: float, tmp_path: Path
+) -> None:
+    refine = f", refine: [{{near: {near}, size: {size}, distance: {distance}}}]"
+    at = text.index("size: 0.25") + len("size: 0.25")
+    at += len(" mm") if text[at : at + 3] == " mm" else 0
+    fine = mesh(case_from(text[:at] + refine + text[at:], base=HERE), tmp_path / "fine")
+    coarse = mesh(case_from(text, base=HERE), tmp_path / "coarse")
+    assert fine.mesh is not None, fine.issues
+    assert coarse.mesh is not None and coarse.mesh.refinements == []
+    (made,) = fine.mesh.refinements
+    assert (made.near, made.size, made.distance) == (near, size, distance)
+    assert 0.5 * size < made.edge < 1.2 * size
+    assert fine.mesh.cells > 2 * coarse.mesh.cells
+
+
+def test_the_size_grows_evenly_from_the_region(tmp_path: Path) -> None:
+    text = MINIMAL.replace(
+        "mesh: {generator: gmsh, size: 0.25}",
+        "geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}\n"
+        "mesh: {generator: gmsh, size: 0.1, refine: [{near: xmin, size: 0.01, distance: 0.9}]}",
+    )
+    outcome = mesh(case_from(text), tmp_path)
+    assert outcome.mesh is not None, outcome.issues
+    for x, edge in edges(outcome.mesh.path):
+        asked = 0.01 + 0.1 * x
+        assert edge < 1.8 * asked, x  # near the size everywhere, whatever the distance
+    middle = [edge for x, edge in edges(outcome.mesh.path) if 0.4 < x < 0.6]
+    assert 0.035 < sum(middle) / len(middle) < 0.07  # 0.06 asked halfway
+
+
+def edges(path: Path) -> list[tuple[float, float]]:
+    """Return the edges of a mesh's triangles: the x of the middle, and the length."""
+    script = (
+        "import gmsh, json, math, sys\n"
+        "gmsh.initialize(); gmsh.option.setNumber('General.Terminal', 0); gmsh.open(sys.argv[1])\n"
+        "tags, xyz, _ = gmsh.model.mesh.getNodes()\n"
+        "at = {int(t): [float(v) for v in xyz[3*i:3*i+3]] for i, t in enumerate(tags)}\n"
+        "n = [int(v) for v in gmsh.model.mesh.getElementEdgeNodes(2)]\n"
+        "ends = [(at[a], at[b]) for a, b in zip(n[::2], n[1::2])]\n"
+        "print(json.dumps([[(a[0] + b[0]) / 2, math.dist(a, b)] for a, b in ends]))\n"
+    )
+    command = [*gmsh_environment().python, "-c", script, str(path)]
+    done = subprocess.run(command, capture_output=True, text=True, check=True)
+    return [(x, length) for x, length in json.loads(done.stdout.splitlines()[-1])]
+
+
+def test_finer_in_a_part_of_the_domain(tmp_path: Path) -> None:
+    (tmp_path / "halves.geo").write_text(
+        'SetFactory("OpenCASCADE");\nRectangle(1) = {0, 0, 0, 1, 1};\n'
+        "Rectangle(2) = {1, 0, 0, 1, 1};\nCoherence;\n"
+        'Physical Surface("all") = {1, 2};\nPhysical Curve("left") = {4};\n'
+    )
+    text = MINIMAL.replace(
+        "mesh: {generator: gmsh, size: 0.25}",
+        "geometry: {file: halves.geo}\nregions: {right: {dim: domain, select: {tags: [2]}}}\n"
+        "mesh: {generator: gmsh, size: 0.2, refine: [{near: right, size: 0.05, distance: 0.3}]}",
+    ).replace("region: domain", "region: all")
+    outcome = mesh(case_from(text, base=tmp_path), tmp_path / "run")
+    assert outcome.mesh is not None, outcome.issues
+    (made,) = outcome.mesh.refinements
+    assert 0.03 < made.edge < 0.06
+
+
+def test_refinements_that_cannot_be_made(tmp_path: Path) -> None:
+    square = 'SetFactory("OpenCASCADE");\nRectangle(1) = {0, 0, 0, 1, 1};\n'
+    groups = 'Physical Surface("all") = {1};\nPhysical Curve("left") = {4};\n'
+    files = {
+        "fields": 'Field[1] = MathEval;\nField[1].F = "0.1";\nBackground Field = 1;\n',
+        "fixed": "Transfinite Curve{1:4} = 3;\nTransfinite Surface{1};\n",
+        "plain": "",
+    }
+    codes = {}
+    for name, extra in files.items():
+        (tmp_path / f"{name}.geo").write_text(square + groups + extra)
+        near = "nowhere" if name == "plain" else "left"
+        text = MINIMAL.replace(
+            "mesh: {generator: gmsh, size: 0.25}",
+            f"geometry: {{file: {name}.geo}}\nmesh: {{generator: gmsh, size: 0.5, "
+            f"refine: [{{near: {near}, size: 0.05, distance: 0.3}}]}}",
+        ).replace("region: domain", "region: all")
+        outcome = mesh(case_from(text, base=tmp_path), tmp_path / name)
+        assert outcome.mesh is None
+        codes[name] = [(i.code, i.pointer) for i in outcome.issues]
+    assert codes == {
+        "fields": [("mesh.file_has_fields", "/mesh/refine")],
+        "fixed": [("mesh.not_refined", "/mesh/refine/0")],
+        "plain": [("reference.unknown_region", "/mesh/refine/0/near")],
+    }

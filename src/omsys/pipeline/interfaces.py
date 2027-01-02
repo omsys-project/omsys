@@ -360,6 +360,16 @@ class MeshRegion(Message):
     tag: int = Field(ge=1)
 
 
+class MeshRefinement(Message):
+    """Smaller elements near a region: what was asked and what was made (ADR 0101)."""
+
+    near: str
+    size: float = Field(gt=0)
+    distance: float = Field(gt=0)
+    edge: float = Field(gt=0)
+    """Mean length of the element edges on the region."""
+
+
 class Mesh(Message):
     """A mesh file in a neutral format, with its named regions."""
 
@@ -369,6 +379,7 @@ class Mesh(Message):
     regions: dict[str, MeshRegion]
     nodes: int = Field(ge=0)
     cells: int = Field(ge=0)
+    refinements: list[MeshRefinement] = Field(default_factory=list)
 
 
 class MeshOutcome(Message):

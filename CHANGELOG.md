@@ -91,6 +91,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `omsys query`, the balance check and the L2 norm of a benchmark read results on quadrilaterals and hexahedra of order 1 and 2, and the L2 norm triangles and tetrahedra of order 2 (ADR 0098, [#155](https://github.com/omsys-project/omsys/issues/155)).
 - `omsys query line` and the MCP tool give a field at evenly spaced places on a line, with the minimum and maximum over them; `query probe` takes several points; coordinates may have units, as `10 mm` (ADR 0099, [#157](https://github.com/omsys-project/omsys/issues/157)).
 - `omsys schema --at` and the MCP tool give one part of a schema by a JSON pointer, and `omsys examples` gives complete cases for a built-in shape, a `.geo` file and a STEP file (ADR 0100, [#159](https://github.com/omsys-project/omsys/issues/159)).
+- `mesh.refine` gives smaller elements near named regions, on built-in shapes, STEP files and `.geo` files; the run record and the report show the sizes asked for and made (ADR 0101, [#158](https://github.com/omsys-project/omsys/issues/158)).
 
 ### Changed
 

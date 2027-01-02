@@ -671,9 +671,10 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
     materials = data.get("materials", {})
     entries = catalog_entries()
 
-    def region(name: str, kind: str, pointer: str) -> None:
+    def region(name: str, kind: str | None, pointer: str) -> None:
+        """Check that a region exists and is of the kind, or of either kind for None."""
         if name in regions:
-            if regions[name] != kind:
+            if kind is not None and regions[name] != kind:
                 issues.append(
                     Issue(
                         "reference.wrong_region_kind",
@@ -684,7 +685,7 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                     )
                 )
         elif complete:
-            same_kind = sorted(n for n, k in regions.items() if k == kind)
+            same_kind = sorted(n for n, k in regions.items() if kind in (None, k))
             close = tuple(difflib.get_close_matches(name, same_kind, n=3))
             issues.append(
                 Issue(
@@ -696,6 +697,9 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                     fix=f"did you mean `{close[0]}`?" if close else None,
                 )
             )
+
+    for i, refinement in enumerate(data["mesh"].get("refine", [])):
+        region(refinement["near"], None, f"/mesh/refine/{i}/near")
 
     analysis = analysis_of(data)
     dimension = _geometry_dimension(data)
@@ -1187,6 +1191,30 @@ def _shape_issues(si: dict[str, Any]) -> list[Issue]:
                 found=f"{float(size):g} m",
             )
         )
+    for i, refinement in enumerate(si["mesh"].get("refine", [])):
+        for key in ("size", "distance"):
+            if not float(refinement[key]) > 0:
+                issues.append(
+                    Issue(
+                        "schema.out_of_range",
+                        f"/mesh/refine/{i}/{key}",
+                        f"the {key} must be more than 0; it is {float(refinement[key]):g} m",
+                        expected="more than 0",
+                        found=f"{float(refinement[key]):g} m",
+                    )
+                )
+        if float(refinement["size"]) > float(size):
+            issues.append(
+                Issue(
+                    "schema.out_of_range",
+                    f"/mesh/refine/{i}/size",
+                    f"the size near {refinement['near']!r} is {float(refinement['size']):g} m, "
+                    f"more than the mesh size of {float(size):g} m",
+                    expected=f"at most {float(size):g} m",
+                    found=f"{float(refinement['size']):g} m",
+                    fix="`refine` makes elements smaller: give `mesh.size` the largest size",
+                )
+            )
     geometry = si.get("geometry")
     if isinstance(geometry, dict) and "shape" in geometry:
         low, high = geometry["min"], geometry["max"]

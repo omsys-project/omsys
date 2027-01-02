@@ -197,6 +197,34 @@
           "type": "integer",
           "enum": [1, 2],
           "default": 1
+        },
+        "refine": {
+          "description": "Smaller elements near named regions (ADR 0101). Where several apply, the smallest size counts.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/mesh_refinement" }
+        }
+      }
+    },
+    "mesh_refinement": {
+      "title": "MeshRefinement",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["near", "size", "distance"],
+      "properties": {
+        "near": {
+          "description": "The region, a boundary or part of the domain, with the smaller elements.",
+          "$ref": "#/$defs/name"
+        },
+        "size": {
+          "description": "Target element size on the region; no more than the mesh's own `size`.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
+        },
+        "distance": {
+          "description": "How far from the region the size takes to grow, evenly, to the mesh's own `size`.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "length"
         }
       }
     },

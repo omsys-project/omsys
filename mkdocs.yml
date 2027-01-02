@@ -81,6 +81,7 @@ nav:
           - reference/benchmarks/heat_transfer/moving_boundary.md
           - reference/benchmarks/heat_transfer/selected_regions.md
           - reference/benchmarks/heat_transfer/step_bar.md
+          - reference/benchmarks/heat_transfer/wall_layer.md
           - reference/benchmarks/heat_transfer/submicron_square.md
           - reference/benchmarks/heat_transfer/time_order_bdf2.md
           - reference/benchmarks/heat_transfer/time_order_crank_nicolson.md
