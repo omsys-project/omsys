@@ -26,18 +26,30 @@ def patch(tag: int) -> str:
 
 @dataclass(frozen=True)
 class PlaneMesh:
-    """A mesh of triangles in the plane z = 0, with its boundary edges by condition."""
+    """A mesh of triangles in the plane z = 0, and the cells OpenFOAM solves on (ADR 0096)."""
 
     points: np.ndarray
-    """points x 3"""
+    """The mesh nodes, points x 3."""
     triangles: np.ndarray
-    """cells x 3, counterclockwise"""
+    """triangles x 3, counterclockwise: what the results are written on."""
+    edges: dict[int, np.ndarray]
+    """By tag of a boundary, its mesh edges, edges x 2."""
+    corners: np.ndarray
+    """The corners of the cells, points x 3."""
+    cells: list[list[int]]
+    """The corners of each cell, counterclockwise."""
+    nodes: np.ndarray
+    """The mesh node in each cell."""
+    areas: np.ndarray
+    """The area of each cell."""
+    centres: np.ndarray
+    """The centroid of each cell, cells x 3."""
     boundaries: dict[int, np.ndarray]
-    """By tag, edges x 2: each with its cell on the left."""
+    """By tag, the faces, faces x 2: two corners, with the cell on the left."""
     owners: dict[int, np.ndarray]
-    """By tag, the cell of each edge."""
+    """By tag, the cell of each face."""
     internal: np.ndarray
-    """edges x 4: the two points, with the first cell on the left, and both cells."""
+    """faces x 4: the two corners, with the first cell on the left, and both cells."""
 
 
 def vectors(rows: Iterable[Sequence[float]]) -> str:
@@ -53,11 +65,11 @@ def write(path: Path, kind: str, body: str) -> None:
 
 
 def write_mesh(directory: Path, mesh: PlaneMesh) -> None:
-    """Write ``constant/polyMesh``: the triangles as a layer of prisms, one cell thick."""
-    n = len(mesh.points)
+    """Write ``constant/polyMesh``: the cells as a layer of prisms, one cell thick."""
+    n = len(mesh.corners)
     edges = np.concatenate([mesh.internal[:, :2], *mesh.boundaries.values()])
-    lengths = np.linalg.norm(mesh.points[edges[:, 1]] - mesh.points[edges[:, 0]], axis=1)
-    above = mesh.points + np.array([0.0, 0.0, float(lengths.mean())])
+    lengths = np.linalg.norm(mesh.corners[edges[:, 1]] - mesh.corners[edges[:, 0]], axis=1)
+    above = mesh.corners + np.array([0.0, 0.0, float(lengths.mean())])
     order = np.lexsort((mesh.internal[:, 3], mesh.internal[:, 2]))  # OpenFOAM's upper order
     internal = mesh.internal[order]
 
@@ -72,13 +84,13 @@ def write_mesh(directory: Path, mesh: PlaneMesh) -> None:
         patches.append((patch(tag), "patch", len(boundary), len(faces)))
         faces += [upright(e) for e in boundary]
         owner += mesh.owners[tag].tolist()
-    patches.append((EMPTY, "empty", 2 * len(mesh.triangles), len(faces)))
-    faces += [f"3({a} {c} {b})" for a, b, c in mesh.triangles.tolist()]
-    faces += [f"3({a + n} {b + n} {c + n})" for a, b, c in mesh.triangles.tolist()]
-    owner += 2 * list(range(len(mesh.triangles)))
+    patches.append((EMPTY, "empty", 2 * len(mesh.cells), len(faces)))
+    faces += [f"{len(c)}({' '.join(str(i) for i in reversed(c))})" for c in mesh.cells]
+    faces += [f"{len(c)}({' '.join(str(i + n) for i in c)})" for c in mesh.cells]
+    owner += 2 * list(range(len(mesh.cells)))
 
     poly = directory / "constant" / "polyMesh"
-    points = np.concatenate([mesh.points, above])
+    points = np.concatenate([mesh.corners, above])
     write(poly / "points", "vectorField", f"{len(points)}\n(\n{vectors(points)}\n)")
     write(poly / "faces", "faceList", f"{len(faces)}\n(\n" + "\n".join(faces) + "\n)")
     for name, cells in (("owner", owner), ("neighbour", internal[:, 3].tolist())):

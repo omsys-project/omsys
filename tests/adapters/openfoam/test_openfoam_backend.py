@@ -240,8 +240,8 @@ def test_the_cavity_runs_and_records_what_it_ran(tmp_path: Path) -> None:
     assert settings["node_values"]["velocity"].startswith("interpolated")
     assert "no face on the boundary" in settings["node_values"]["pressure"]
     diagnostics = record["diagnostics"]
-    cells = record["mesh"]["cells"]
-    assert diagnostics["dofs"] == {"velocity": 2 * cells, "pressure": cells}
+    nodes = record["mesh"]["nodes"]  # one cell around each (ADR 0096)
+    assert diagnostics["dofs"] == {"velocity": 2 * nodes, "pressure": nodes}
     assert [(r["system"], r["measure"]) for r in diagnostics["convergence"]] == [
         ("velocity", "nonlinear"),
         ("pressure", "nonlinear"),
@@ -253,7 +253,7 @@ def test_the_cavity_runs_and_records_what_it_ran(tmp_path: Path) -> None:
 
 
 def test_a_mesh_without_inner_cells_says_how_its_pressure_was_fitted(tmp_path: Path) -> None:
-    coarse = CAVITY.replace("size: 0.05", "size: 1")
+    coarse = CAVITY.replace("size: 0.05", "size: 0.5")
     run = solve(case_from(coarse), tmp_path, "openfoam")
     assert run.issues == [] and run.diagnostics is not None
     warned = [m.text for m in run.diagnostics.messages if m.severity == "warning"]

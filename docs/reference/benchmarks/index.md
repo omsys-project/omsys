@@ -39,6 +39,8 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A thin thermal layer at a wall, on a mesh that is finer there](heat_transfer/wall_layer.md) | temperature L2 error ≤ 0.21 K·m^(d/2) |
 | [Lid-driven cavity at Re = 100: the centreline velocities of Ghia, Ghia and Shin](incompressible_flow/ghia_cavity.md) | u_vertical_centreline ≤ 0.01 m/s; v_horizontal_centreline ≤ 0.01 m/s |
 | [Kovasznay flow, an exact solution of the Navier-Stokes equations](incompressible_flow/kovasznay.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
+| [Kovasznay flow on right triangles that lean one way and the other in turn](incompressible_flow/kovasznay_alternating.md) | velocity L2 rate 2 ± 0.1 |
+| [Kovasznay flow on right triangles that all lean the same way](incompressible_flow/kovasznay_leaning.md) | velocity L2 rate 2 ± 0.1 |
 | [Tension and bending of a block of quadratic hexahedra](linear_elasticity/bent_block.md) | displacement nodal error ≤ 1e-13 m; displacement L2 error ≤ 1e-13 m·m^(d/2) |
 | [Displacement expressions that fold to constants hold the plate](linear_elasticity/constant_expressions.md) | displacement nodal error ≤ 2.5e-14 m |
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |

@@ -174,8 +174,8 @@ The case runs once, as written.
 
 | Rule | Field | Norm | Expected | Tolerance | Reason |
 |---|---|---|---|---|---|
-| Published profile | `interface_temperature` of `flow` | largest difference at its points | the published values | ≤ 0.05 K at t = 1 s | omsys's own bound, 0.5 % of the 10 K between the plate's underside and the inlet: preCICE states no band, and its reference results with five solid solvers, from the same archive folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.023 K here |
-| Published profile | `interface_temperature` of `heated_plate` | largest difference at its points | the published values | ≤ 0.05 K at t = 1 s | omsys's own bound, 0.5 % of the 10 K between the plate's underside and the inlet: preCICE states no band, and its reference results with five solid solvers, from the same archive folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.028 K here |
+| Published profile | `interface_temperature` of `flow` | largest difference at its points | the published values | ≤ 0.05 K at t = 1 s | omsys's own bound, 0.5 % of the 10 K between the plate's underside and the inlet: preCICE states no band, and its reference results with five solid solvers, from the same archive folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.021 K here |
+| Published profile | `interface_temperature` of `heated_plate` | largest difference at its points | the published values | ≤ 0.05 K at t = 1 s | omsys's own bound, 0.5 % of the 10 K between the plate's underside and the inlet: preCICE states no band, and its reference results with five solid solvers, from the same archive folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.022 K here |
 
 Changing a tolerance needs review ([ADR 0032](../../../adr/0032-benchmark-tolerances.md)).
 

@@ -67,13 +67,16 @@ A long time step on a fine mesh in a viscous fluid takes many iterations. The ti
 
 omsys has no balance for this physics yet, so after every run `check.not_checked` warns of it, and `omsys query RUN checks` gives `passed: false` with convergence `passed` and the balance `not_checked`. No check failed: a failed one would fail the run.
 
-## Results at the nodes
+## Cells and results at the nodes
 
-OpenFOAM computes one value per cell. The backend interpolates them to the mesh nodes, with a linear function fitted to the cells around each node, and the run record says so in `backend.settings.node_values`.
+OpenFOAM does not solve on the triangles of the mesh. The backend builds one cell around each mesh node, and OpenFOAM computes one value per cell. On meshes that repeat a pattern, such as a grid cut into right triangles, the velocity on the triangles themselves does not converge to the solution ([ADR 0096](../../adr/0096-openfoam-cells-around-the-nodes.md)). `mesh.cells` in the run record counts the triangles, and `dofs` the cells solved on.
+
+The backend carries each cell's value to its node with a linear function fitted to the cells next to it, and the run record says so in `backend.settings.node_values`.
 
 - On the boundary, the velocity is the one the case prescribes. At a corner where two conditions meet, it is that of the first in the case.
-- The pressure is fitted to cells that have no face on the boundary, and extrapolated to it, and its mean over the domain is 0. It is less accurate than the velocity, most of all along a boundary the flow crosses: on [Kovasznay flow](../benchmarks/incompressible_flow/kovasznay.md) the velocity converges at order 2 and the pressure at about 1.5.
+- Along a boundary, the pressure is fitted to cells that have no face on the boundary, and extrapolated. Its mean over the domain is 0. It is less accurate than the velocity, most of all along a boundary the flow crosses: on [Kovasznay flow](../benchmarks/incompressible_flow/kovasznay.md) the velocity converges at order 2 and the pressure at about 1.5.
 - In a `thermal_flow`, nodes on a boundary have the velocity, pressure or temperature prescribed there, and the pressure is extrapolated only to `velocity` and `slip` boundaries. Where a boundary has a `pressure` condition, the pressure is not shifted to a mean of 0.
+- Any triangle mesh will do, regular or not. The order falls towards 1 where obtuse triangles lie along a boundary and all lean one way.
 - Along a `slip` boundary where the speed varies, the velocity is accurate to the first order only ([ADR 0093](../../adr/0093-thermal-flow.md)).
 
 ## Errors

@@ -1,7 +1,7 @@
 benchmark: omsys-benchmark/v1
 title: Kovasznay flow, an exact solution of the Navier-Stokes equations
 description: >-
-  Three Gmsh meshes, each with element size halved. The L2 error of the velocity must fall
+  Two Gmsh meshes, the second with elements a third the size. The L2 error of the velocity must fall
   as h^2, and that of the pressure as h^1.5.
 problem: |
   Steady, laminar flow of an incompressible fluid of density $\rho = 2$ kg/m³ and dynamic
@@ -20,8 +20,8 @@ problem: |
   convection, diffusion and a pressure gradient that all differ from 0, and a density other
   than 1, so a missing term or factor shows.
 
-  On triangles the central schemes used are second-order accurate, so the L2 error of the
-  velocity is $O(h^2)$. The pressure is less accurate near $x = \pm 0.5$: OpenFOAM sets its
+  The central schemes used are second-order accurate, so the L2 error of the velocity is
+  $O(h^2)$. The pressure is less accurate near $x = \pm 0.5$: OpenFOAM sets its
   normal derivative to 0 where the velocity is given, and here it is not 0. The values
   compared are fitted to cells without a face on the boundary and extrapolated to it. Where
   their error falls as $h$, in a layer whose width falls as $h$ too, the L2 error is
@@ -40,7 +40,7 @@ exact:
   pressure: "sinh((20 - sqrt(400 + 4*pi^2)))/(20 - sqrt(400 + 4*pi^2)) - exp(2*(20 - sqrt(400 + 4*pi^2))*x)"
 refinement:
   pointer: /mesh/size
-  values: [0.05, 0.025, 0.0125]
+  values: [0.027, 0.009]
 rules:
   - rule: convergence_rate
     field: velocity

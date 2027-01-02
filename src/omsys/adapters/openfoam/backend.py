@@ -243,12 +243,16 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
     )
 
 
+CELLS = "one around each mesh node, built from the triangles (ADR 0096)"
+
+
 def settings_of(problem: FlowProblem | ThermalFlowProblem) -> dict[str, Any]:
     """Return the settings the solver applies, for the run record."""
     if isinstance(problem, ThermalFlowProblem):
         return {
             "application": "buoyantBoussinesqPimpleFoam",
             "container_image": IMAGE,
+            "cells": CELLS,
             "schemes": "second-order central for the convection and the diffusion",
             "gravity": "none: the temperature does not act on the flow",
             "time": problem.time.model_dump(mode="json"),
@@ -257,27 +261,30 @@ def settings_of(problem: FlowProblem | ThermalFlowProblem) -> dict[str, Any]:
                 **problem.nonlinear.model_dump(mode="json"),
             },
             "node_values": {
-                "velocity": "interpolated: a linear least-squares fit to the cells around each "
-                "node; the velocity prescribed on a boundary that has one",
+                "velocity": "interpolated: the value of the cell around each node, carried to "
+                "it by a linear least-squares fit; the velocity prescribed on a boundary that "
+                "has one",
                 "pressure": "interpolated: a linear least-squares fit to the cells around each "
                 "node that have no face on a `velocity` or `slip` boundary, so extrapolated to "
                 "those; the pressure prescribed on a boundary that has one, and shifted to mean "
                 "0 where none has",
-                "temperature": "interpolated: a linear least-squares fit to the cells around "
-                "each node; the temperature prescribed on a boundary that has one",
+                "temperature": "interpolated: the value of the cell around each node, carried "
+                "to it by a linear least-squares fit; the temperature prescribed on a boundary "
+                "that has one",
             },
         }
     return {
         "application": "simpleFoam",
         "container_image": IMAGE,
+        "cells": CELLS,
         "schemes": "second-order central for the convection and the diffusion",
         "nonlinear_solver": {
             "method": "SIMPLEC",
             **problem.nonlinear.model_dump(mode="json"),
         },
         "node_values": {
-            "velocity": "interpolated: a linear least-squares fit to the cells around each "
-            "node; on the boundary, the velocity prescribed there",
+            "velocity": "interpolated: the value of the cell around each node, carried to it "
+            "by a linear least-squares fit; on the boundary, the velocity prescribed there",
             "pressure": "interpolated: a linear least-squares fit to the cells around each "
             "node that have no face on the boundary, so extrapolated to it; shifted to mean 0",
         },

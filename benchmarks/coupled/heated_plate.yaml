@@ -81,7 +81,7 @@ rules:
     reason: >-
       omsys's own bound, 0.5 % of the 10 K between the plate's underside and the inlet: preCICE
       states no band, and its reference results with five solid solvers, from the same archive
-      folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.023 K here
+      folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.021 K here
   - rule: profile
     block: heated_plate
     profile: interface_temperature
@@ -90,4 +90,4 @@ rules:
     reason: >-
       omsys's own bound, 0.5 % of the 10 K between the plate's underside and the inlet: preCICE
       states no band, and its reference results with five solid solvers, from the same archive
-      folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.028 K here
+      folder, differ by 0.037 to 0.052 K at these points. omsys is within 0.022 K here
