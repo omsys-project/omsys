@@ -112,3 +112,4 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `heat_transfer` cases whose `conductivity`, `density` or `specific_heat` is zero or negative are refused with `material.out_of_range` (ADR 0066).
 - In the SI form of a case, expressions keep only their formula; their conversion to SI is recorded beside the case instead of as `si_scale`/`si_offset` keys (ADR 0051).
 - Benchmark files need a `problem` statement. In `omsys verify` results, a level's `value` is null when the benchmark runs once, and each rule's keys depend on its kind.
+- Fixed: an engine, OpenFOAM in its container included, went on after omsys was ended by SIGTERM or killed, or after an MCP client closed its connection during a `run`. The engine now ends with omsys, and SIGTERM stops a command as Ctrl-C does, with exit status 130 (ADR 0097, [#156](https://github.com/omsys-project/omsys/issues/156)).
