@@ -127,8 +127,8 @@ The case runs once, as written.
 
 | Rule | Field | Norm | Expected | Tolerance | Reason |
 |---|---|---|---|---|---|
-| Published profile | `u_vertical_centreline` | largest difference at its points | the published values | ≤ 0.01 m/s | omsys's own bound, 1 % of the lid's speed: the paper states no band, and Marchi et al. (2009, Table 6) differ from it by 0.0033 m/s at the centre. OpenFOAM is within 0.0069 at this mesh and 0.0047 at a quarter of the size. A mesh of size 0.05 passes too, by 0.0005; one of size 0.1 is off by 0.028, first-order upwind convection by 0.026 and a viscosity 10 % too high by 0.012 |
-| Published profile | `v_horizontal_centreline` | largest difference at its points | the published values | ≤ 0.01 m/s | omsys's own bound, 1 % of the lid's speed: the paper states no band, and its smallest value is 0.0085 m/s from that of Marchi et al. (2009, Table 6). OpenFOAM is within 0.0063 at this mesh and settles at 0.0087 on finer ones, where it nears Marchi et al. instead; a mesh of size 0.1 is off by 0.043 and first-order upwind convection by 0.017 |
+| Published profile | `u_vertical_centreline` | largest difference at its points | the published values | ≤ 0.01 m/s | omsys's own bound, 1 % of the lid's speed: the paper states no band, and Marchi et al. (2009, Table 6) differ from it by 0.0033 m/s at the centre. OpenFOAM is within 0.0056 at this mesh and 0.0049 at a quarter of the size. A mesh of size 0.05 passes too; one of size 0.1 is off by 0.017, first-order upwind convection by 0.037 and a viscosity 10 % too high by 0.011 |
+| Published profile | `v_horizontal_centreline` | largest difference at its points | the published values | ≤ 0.01 m/s | omsys's own bound, 1 % of the lid's speed: the paper states no band, and its smallest value is 0.0085 m/s from that of Marchi et al. (2009, Table 6). OpenFOAM is within 0.0077 at this mesh and settles at 0.0091 on finer ones, where it nears Marchi et al. instead; first-order upwind convection is off by 0.018 |
 
 Changing a tolerance needs review ([ADR 0032](../../../adr/0032-benchmark-tolerances.md)).
 

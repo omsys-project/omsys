@@ -28,6 +28,7 @@ from omsys.pipeline.internal.query import SAMPLES
 
 from . import commands
 from .commands import Outcome
+from .stopping import terminated_as_interrupted
 
 OUTPUT_FORMAT = "omsys-output/v1"
 EXIT_OK = 0
@@ -593,7 +594,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "mcp":
         return _serve_mcp()
     try:
-        outcome = _call(args)
+        with terminated_as_interrupted():
+            outcome = _call(args)
     except KeyboardInterrupt:
         issue = Issue("run.interrupted", "", f"omsys {args.command} was interrupted")
         if args.json:

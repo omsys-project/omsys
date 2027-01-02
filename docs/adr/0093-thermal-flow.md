@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2027-01-01
 - Refines: [0047](0047-physics-section-and-heat-transfer.md), [0074](0074-no-condition-is-dropped.md), [0083](0083-incompressible-flow.md), [0084](0084-openfoam-backend.md)
+- Amended by: [0096](0096-openfoam-cells-around-the-nodes.md) (the cells, and what is said here of regular meshes)
 
 ## Context
 
