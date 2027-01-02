@@ -56,6 +56,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results`, `post_solve` |
 | `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the energy or force balance of each physics block with every term ([ADR 0077](../adr/0077-checks-after-the-solve.md)); null when the run did not get that far |
 | `assumptions` | whether the assumptions of each physics that can be seen in the results hold, with the value, the limit and its source ([ADR 0105](../adr/0105-checking-the-models-assumptions.md)) |
+| `credibility` | what is known of the result: each check with its status and reason, those that were not done too ([below](#what-is-known-of-a-result)) |
 | `coupling` | for a coupled case: the settings applied and who chose each, the time steps, and how often they were repeated; null otherwise |
 | `blocks` | for a coupled case: each physics block's run directory, status, backend and mesh size; `mesh`, `backend`, `diagnostics` and `post_solve` are then null here and in the block's own `run.json`; null otherwise |
 | `issues` | everything found, with [error codes](errors.md) |
@@ -64,6 +65,24 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 
 The same case file and environments give the same `run.json`, apart from `volatile`.
 
+## What is known of a result
+
+`credibility` lists every check omsys can make, with its status: `passed`, `warning`, `failed` or `not_evaluated` ([ADR 0107](../adr/0107-credibility-summary.md)). What was not done is listed like the rest.
+
+| Check | Says |
+|---|---|
+| `convergence`, `balance` | whether the equations were solved, and energy or force adds up |
+| `small_strain` and other assumptions | whether the results stay where the model is valid |
+| `mesh_quality` | whether a domain has badly shaped elements |
+| `mesh_study` | how far a quantity is from that of an ever finer mesh, once [`omsys study`](cli.md#mesh-studies) made the run |
+| `other_engine` | whether another engine agreed, once [`omsys compare`](verification.md#comparing-backends) made the run |
+| `benchmarks` | which [shipped benchmarks](verification.md) of the same physics must pass on this backend |
+| `validation` | always `not_evaluated` |
+
+**Verification and validation differ.** Verification asks whether the equations were solved well; the first six rows are evidence of that. Validation asks whether those equations, with this geometry, these loads and these materials, describe the real object. Only measured data can answer it, and omsys has none for a new problem. A run with every check passed can still be of the wrong problem. So there is no score, and no row says that the result is right.
+
+`omsys study` adds what it found to the run of its finest mesh, `omsys compare` to each run it made; both write the report again. Other runs of the same case do not change.
+
 ## The run report
 
 Every run, whatever its status, also has a report, `report.md` and `report.html`, generated from `run.json` alone ([ADR 0059](../adr/0059-run-report.md)). It shows:
@@ -71,6 +90,7 @@ Every run, whatever its status, also has a report, `report.md` and `report.html`
 - the problem solved, in plain words, with the total of each load;
 - the status and versions;
 - the issues;
+- [what is known of the result](#what-is-known-of-a-result), and what was not checked;
 - the formulation and mathematical character;
 - every input as written and in SI;
 - the mesh, the size and extent of its regions, the quality of its elements, and the sizes asked for and made where it is finer;

@@ -872,6 +872,7 @@ def checks(record: dict[str, Any]) -> dict[str, Any]:
         "passed": bool(made) and all(c["status"] == "passed" for c in made),
         "checks": made,
         "assumptions": record.get("assumptions"),
+        "credibility": record.get("credibility"),
     }
 
 

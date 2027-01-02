@@ -42,15 +42,17 @@ was asked, and show it to the person who asked; `run` it; then `query` the run
 directory. Give `backend` "auto" to have omsys choose the backend by recorded rules.
 Query `checks` first: take numbers only from a run whose checks passed, and say which
 were not checked. Its `assumptions` say whether the model fits the results: report one
-that may not hold. Then query `stats`, `probe`, `line` or `integral` for the numbers you
-need rather than estimating them. For a number that matters, `study` the case on coarser
-meshes too, and give the number with the error of its mesh. With `retry_alternatives`, a
-failed solve is tried again with the settings the case leaves open; every attempt is
-recorded. A `run`, `verify` or `study` that may take longer than your client waits for a
-tool: `start` it as a job, follow it with `status` (its `wait` returns as soon as the
-job ends) and `logs`, and `cancel` it if it goes wrong; the finished job's `outcome` is
-the document the command would have returned. omsys reports only numbers its solvers
-computed.
+that may not hold. Its `credibility` lists what is known of the result and what was not
+checked: pass both on with the numbers, and never call a result validated, since omsys
+compares none with measured data. Then query `stats`, `probe`, `line` or `integral` for
+the numbers you need rather than estimating them. For a number that matters, `study` the
+case on coarser meshes too, and give the number with the error of its mesh. With
+`retry_alternatives`, a failed solve is tried again with the settings the case leaves
+open; every attempt is recorded. A `run`, `verify` or `study` that may take longer than
+your client waits for a tool: `start` it as a job, follow it with `status` (its `wait`
+returns as soon as the job ends) and `logs`, and `cancel` it if it goes wrong; the
+finished job's `outcome` is the document the command would have returned. omsys reports
+only numbers its solvers computed.
 """
 
 TOOL_NAMES = (

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.pipeline.internal.credibility import add_evidence, entry
 from omsys.pipeline.internal.fields import ReaderUnavailable, modules
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.report import (
@@ -30,7 +31,7 @@ from omsys.pipeline.internal.report import (
     to_html,
     to_markdown,
 )
-from omsys.pipeline.internal.run import Component, claim
+from omsys.pipeline.internal.run import Component, claim, run_record_schema
 from omsys.pipeline.internal.verification import PUBLISHED_RULES, load_benchmark, verify_benchmark
 
 FILES = ("comparison.json", "comparison.md", "comparison.html")
@@ -138,7 +139,27 @@ def compare_benchmark(
         "rules": _rules(entries),
     }
     _write(directory, record)
+    _tell_the_runs(directory, entries)
     return ComparisonResult(record, issues)
+
+
+def _tell_the_runs(directory: Path, entries: list[dict[str, Any]]) -> None:
+    """Say in each run's credibility summary that other engines solved its case too."""
+    good = all(e["status"] == "passed" for e in entries)
+    for own in entries:
+        others = ", ".join(e["name"] for e in entries if e is not own)
+        reason = (
+            f"solved on {others} too, and each engine meets the benchmark's rules"
+            if good
+            else f"compared with {others}, and not every engine meets the benchmark's rules"
+        )
+        for level in own["verification"]["levels"]:
+            run = directory / own["directory"] / level["directory"]
+            if level["status"] != "succeeded":
+                continue
+            source = Path(os.path.relpath(directory / "comparison.json", run)).as_posix()
+            found = entry("other_engine", "passed" if good else "warning", reason, source=source)
+            add_evidence(run, "other_engine", [found], run_record_schema())
 
 
 def _entry(name: str, folder: Path, verification: dict[str, Any]) -> dict[str, Any]:

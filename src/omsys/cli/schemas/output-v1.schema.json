@@ -1367,6 +1367,50 @@
               }
             }
           ]
+        },
+        "credibility": {
+          "description": "What is known of the result, by status, each check as its name and what it is of; `omsys query DIR checks` gives the reasons. Null when nothing was solved (ADR 0107). Documents written before ADR 0107 lack it.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "failed",
+                "warning",
+                "not_evaluated",
+                "passed"
+              ],
+              "properties": {
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "warning": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "not_evaluated": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "passed": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },
@@ -2975,6 +3019,20 @@
                   }
                 }
               ]
+            },
+            "credibility": {
+              "description": "What is known of the result: each check with its status, those that were not done too. Documents written before ADR 0107 lack it.",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/evidence"
+                  }
+                }
+              ]
             }
           }
         }
@@ -4077,6 +4135,49 @@
               }
             }
           }
+        }
+      }
+    },
+    "evidence": {
+      "description": "One line of the credibility summary (ADR 0107).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "check",
+        "subject",
+        "status",
+        "reason",
+        "source"
+      ],
+      "properties": {
+        "check": {
+          "description": "convergence, balance, solve, an assumption's name, mesh_quality, mesh_study, other_engine, benchmarks or validation.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "What it is of: a physics block, a region or a quantity; null when it is of the whole run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "warning",
+            "failed",
+            "not_evaluated"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "source": {
+          "description": "For evidence added later: the file with its figures, relative to this run's directory.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     }

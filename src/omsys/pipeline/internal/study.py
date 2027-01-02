@@ -22,6 +22,7 @@ from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.pointers import tokens
 from omsys.model.validation import validate_case_text
 
+from .credibility import add_evidence, entry
 from .fields import ReaderUnavailable, modules
 from .limits import Limits
 from .query import QueryError, block_of, integral, probe, stats
@@ -37,7 +38,7 @@ from .report import (
     to_html,
     to_markdown,
 )
-from .run import Backends, Component, RunResult, claim, run_case
+from .run import Backends, Component, RunResult, claim, run_case, run_record_schema
 
 FILES = ("study.json", "study.md", "study.html")
 KINDS = ("max", "min", "mean", "integral", "probe")
@@ -379,7 +380,22 @@ def study_case(
         "quantities": rows,
     }
     _write(directory, record)
+    if rows:  # the finest level is the run of the case itself: say there what is now known
+        known = [_evidence(row) for row in rows]
+        add_evidence(runs[-1].directory, "mesh_study", known, run_record_schema())
     return StudyResult(record, issues)
+
+
+def _evidence(row: dict[str, Any]) -> dict[str, Any]:
+    """Return what a mesh study says of a quantity, for its run's credibility summary."""
+    status, reason = "warning", f"no estimate of the error: {row['reason']}"
+    if row["gci"] is not None:
+        unit = "" if row["unit"] is None else f" {row['unit']}"
+        value, band = f"{row['values'][-1]:.6g}{unit}", f"{row['gci']:.2g}{unit}"
+        status, reason = "passed", f"{value}, within {band} of that of an ever finer mesh"
+    elif row["verdict"] == "not_measured":
+        status = "not_evaluated"
+    return entry("mesh_study", status, reason, row["quantity"], "../study.json")
 
 
 def _refused(quantities: int, levels: int, ratio: float) -> Issue:
