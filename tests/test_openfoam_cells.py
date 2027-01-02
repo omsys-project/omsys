@@ -3,7 +3,15 @@
 import numpy as np
 import pytest
 
-from omsys.adapters.openfoam.cells import NodeCells, around_nodes, measure, swap_edges
+from omsys.adapters.openfoam.cells import (
+    NodeCells,
+    around_nodes,
+    counterclockwise,
+    measure,
+    shares,
+    split,
+    swap_edges,
+)
 
 Sides = dict[int, list[tuple[int, int]]]
 
@@ -46,6 +54,28 @@ def test_the_cells_fill_the_domain_once(height: float, lean: float) -> None:
     assert areas.sum() == pytest.approx(height)
     assert areas @ centres[:, 1] / areas.sum() == pytest.approx(height / 2)
     check_closed(built)
+
+
+def test_a_quadrilateral_is_split_inside_it() -> None:
+    points = np.array([(0, 0, 0), (2, 0, 0), (0.5, 0.5, 0), (0, 2, 0)], dtype=float)
+    clockwise = np.array([[0, 3, 2, 1]])  # with the corner at node 2 pointing inwards
+    rows = counterclockwise(points, clockwise)
+    assert rows.tolist() == [[0, 1, 2, 3]]
+    triangles = split(points, rows)
+    assert {frozenset(t) for t in triangles.tolist()} == {
+        frozenset({0, 1, 2}),
+        frozenset({0, 2, 3}),
+    }
+    areas = [shares(points, np.array([t])).sum() for t in triangles]
+    assert min(areas) > 0
+    assert shares(points, rows).sum() == pytest.approx(sum(areas))
+
+
+def test_the_shares_of_a_quadrilateral_integrate_a_bilinear_function() -> None:
+    points = np.array([(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)], dtype=float)
+    x, y, _ = points.T
+    weights = shares(points, np.array([[0, 1, 2, 3]]))
+    assert weights @ (x * y) == pytest.approx(1)  # the integral of x y over 2 x 1
 
 
 def test_one_face_passes_a_node_on_a_straight_side() -> None:

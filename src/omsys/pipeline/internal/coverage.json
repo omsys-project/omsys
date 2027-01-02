@@ -93,7 +93,9 @@
         "incompressible_flow/ghia_cavity",
         "incompressible_flow/kovasznay",
         "incompressible_flow/kovasznay_alternating",
+        "incompressible_flow/kovasznay_layers",
         "incompressible_flow/kovasznay_leaning",
+        "incompressible_flow/kovasznay_quadrilaterals",
         "incompressible_flow/suction_channel"
       ]
     }

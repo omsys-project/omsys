@@ -99,7 +99,9 @@ nav:
           - reference/benchmarks/incompressible_flow/ghia_cavity.md
           - reference/benchmarks/incompressible_flow/kovasznay.md
           - reference/benchmarks/incompressible_flow/kovasznay_alternating.md
+          - reference/benchmarks/incompressible_flow/kovasznay_layers.md
           - reference/benchmarks/incompressible_flow/kovasznay_leaning.md
+          - reference/benchmarks/incompressible_flow/kovasznay_quadrilaterals.md
           - reference/benchmarks/incompressible_flow/suction_channel.md
           - reference/benchmarks/linear_elasticity/bent_block.md
           - reference/benchmarks/linear_elasticity/compound_cylinder.md

@@ -244,7 +244,7 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem:
     )
 
 
-CELLS = "one around each mesh node, built from the triangles (ADR 0096)"
+CELLS = "one around each mesh node, built from the elements (ADR 0096, ADR 0115)"
 
 
 PRESSURE_AT_NODES = (
@@ -449,8 +449,8 @@ register(
     ErrorCode(
         "openfoam.unsupported_element",
         "error",
-        "The mesh has elements other than triangles of order 1.",
-        "Mesh with triangles of order 1.",
+        "The mesh has elements other than triangles and quadrilaterals of order 1.",
+        "Mesh with elements of order 1.",
     ),
     ErrorCode(
         "openfoam.boundary_inside",
