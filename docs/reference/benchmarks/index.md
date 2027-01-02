@@ -48,6 +48,9 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Two slabs in contact that cool together](heat_transfer/two_slabs.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity that varies with the position](heat_transfer/varying_conductivity.md) | temperature L2 rate 2 ± 0.1 |
 | [A thin thermal layer at a wall, on a mesh that is finer there](heat_transfer/wall_layer.md) | temperature L2 error ≤ 0.21 K·m^(d/2) |
+| [A thin strip bent far over by a force at its end](hyperelasticity/bent_strip.md) | end_x ≤ 0.002 relative; end_y ≤ 0.002 relative |
+| [A rubber pad sheared by a sideways force](hyperelasticity/sheared_pad.md) | displacement L2 rate 2 ± 0.1 |
+| [A rubber block squeezed from all sides](hyperelasticity/squeezed_block.md) | displacement nodal error ≤ 1e-09 m; stress nodal error ≤ 0.01 Pa |
 | [Flow in a channel that friction stops](incompressible_flow/decaying_half_channel.md) | velocity nodal error ≤ 0.002 m/s at t = 1 s |
 | [Lid-driven cavity at Re = 100: the centreline velocities of Ghia, Ghia and Shin](incompressible_flow/ghia_cavity.md) | u_vertical_centreline ≤ 0.01 m/s; v_horizontal_centreline ≤ 0.01 m/s |
 | [Kovasznay flow, an exact solution of the Navier-Stokes equations](incompressible_flow/kovasznay.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |

@@ -192,6 +192,7 @@ def test_a_step_that_would_be_too_short_stops_the_run(tmp_path: Path) -> None:
     assert (issue.code, issue.pointer) == ("backend.step_too_short", "/solver/time/adaptive")
 
 
+END = "x: -2 m, y: 1 m"
 RUBBER = (VALID / "rubber_plate.yaml").read_text("utf-8")
 
 
@@ -199,12 +200,20 @@ RUBBER = (VALID / "rubber_plate.yaml").read_text("utf-8")
     "extra", ["", "resources: {ranks: 2}", "solver: {linear: {method: iterative}}"]
 )
 def test_a_rubber_body_squeezed_far_is_in_balance(extra: str, tmp_path: Path) -> None:
-    """Moved at once, the boundary would turn elements inside out, so the load is raised."""
     text = RUBBER.replace("x: 0.5 m", "x: -0.6 m") + extra
     result = run_on("fenicsx", tmp_path, text)
     assert result.ok, result.issues
     (balance,) = [c for c in result.record["post_solve"] if c["check"] == "balance"]
     assert balance["status"] == "passed"
+
+
+def test_a_strip_bent_over_has_its_load_raised(tmp_path: Path) -> None:
+    """Moved at once, the end would turn elements inside out."""
+    text = RUBBER.replace("max: [1 m, 1 m]", "max: [5 m, 0.2 m]")
+    text = text.replace("size: 0.25 m", "size: 0.1 m, order: 2").replace("x: 0.5 m, y: 0 m", END)
+    text = text.replace("      - {boundary: ymin, type: symmetry}\n", "")
+    result = run_on("fenicsx", tmp_path, text.replace("value: 10 kPa", "value: 0 Pa"))
+    assert result.ok, result.issues
     texts = [m["text"] for m in result.record["diagnostics"]["messages"]]
     assert any(t.startswith("the load was raised in") for t in texts)
 

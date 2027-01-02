@@ -44,6 +44,7 @@ nav:
       - Physics catalog:
           - reference/catalog/index.md
           - heat_transfer: reference/catalog/heat_transfer.md
+          - hyperelasticity: reference/catalog/hyperelasticity.md
           - incompressible_flow: reference/catalog/incompressible_flow.md
           - thermal_flow: reference/catalog/thermal_flow.md
           - linear_elasticity: reference/catalog/linear_elasticity.md
@@ -97,6 +98,9 @@ nav:
           - reference/benchmarks/heat_transfer/time_order_bdf2.md
           - reference/benchmarks/heat_transfer/time_order_crank_nicolson.md
           - reference/benchmarks/heat_transfer/time_order_implicit_euler.md
+          - reference/benchmarks/hyperelasticity/bent_strip.md
+          - reference/benchmarks/hyperelasticity/sheared_pad.md
+          - reference/benchmarks/hyperelasticity/squeezed_block.md
           - reference/benchmarks/incompressible_flow/decaying_half_channel.md
           - reference/benchmarks/incompressible_flow/ghia_cavity.md
           - reference/benchmarks/incompressible_flow/kovasznay.md

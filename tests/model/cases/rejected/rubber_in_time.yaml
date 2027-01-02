@@ -1,4 +1,4 @@
-# issue: model.unsupported_analysis "/physics/plate"
+# issue: model.unsupported_analysis "/solver/time"
 schema: omsys/v0.1
 problem: {kind: field}
 geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}

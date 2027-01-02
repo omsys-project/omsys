@@ -91,11 +91,6 @@
         "hyperelasticity/bent_strip",
         "hyperelasticity/sheared_pad",
         "hyperelasticity/squeezed_block"
-      ],
-      "mfem": [
-        "hyperelasticity/bent_strip",
-        "hyperelasticity/sheared_pad",
-        "hyperelasticity/squeezed_block"
       ]
     }
   },

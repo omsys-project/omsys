@@ -827,6 +827,20 @@
           }
         }
       },
+      "examples": [
+        {
+          "type": "hyperelasticity",
+          "model": "neo_hookean",
+          "region": "domain",
+          "material": "rubber",
+          "plane": "strain",
+          "boundary_conditions": [
+            { "boundary": "xmin", "type": "displacement", "x": "0 m", "y": "0 m" },
+            { "boundary": "xmax", "type": "displacement", "x": "5 cm" },
+            { "boundary": "ymax", "type": "pressure", "value": "10 kPa" }
+          ]
+        }
+      ],
       "x-omsys-catalog": {
         "name": "hyperelasticity",
         "summary": "Large deformations of a rubber-like, isotropic solid at rest under its loads.",

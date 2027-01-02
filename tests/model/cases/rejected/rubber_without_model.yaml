@@ -1,4 +1,4 @@
-# issue: schema.missing_required "/physics/plate/model"
+# issue: schema.missing_key "/physics/plate"
 schema: omsys/v0.1
 problem: {kind: field}
 geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}

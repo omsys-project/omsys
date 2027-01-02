@@ -34,6 +34,7 @@ def resolve(schema: dict[str, Any], node: dict[str, Any]) -> dict[str, Any]:
 def test_catalog_entries() -> None:
     assert list(catalog_entries()) == [
         "heat_transfer",
+        "hyperelasticity",
         "incompressible_flow",
         "linear_elasticity",
         "thermal_flow",

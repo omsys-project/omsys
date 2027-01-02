@@ -302,6 +302,7 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == 0
     assert [e["name"] for e in document["result"]["entries"]] == [
         "heat_transfer",
+        "hyperelasticity",
         "incompressible_flow",
         "linear_elasticity",
         "thermal_flow",
@@ -318,6 +319,7 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert codes(document) == ["cli.unknown_physics"]
     assert document["issues"][0]["alternatives"] == [
         "heat_transfer",
+        "hyperelasticity",
         "incompressible_flow",
         "linear_elasticity",
         "thermal_flow",
