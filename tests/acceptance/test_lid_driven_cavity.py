@@ -93,7 +93,8 @@ def assert_counted(document: dict[str, Any], run: Path) -> None:
     assert_chosen(result["selection"])
     record = json.loads((run / "run.json").read_text("utf-8"))
     assert result["dofs"] == record["diagnostics"]["dofs"]
-    assert result["mesh"] == {k: record["mesh"][k] for k in ("dimension", "nodes", "cells")}
+    size = ("dimension", "nodes", "cells")
+    assert {k: result["mesh"][k] for k in size} == {k: record["mesh"][k] for k in size}
 
 
 def assert_ran(document: dict[str, Any]) -> Path:
