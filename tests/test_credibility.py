@@ -60,7 +60,9 @@ def test_poor_elements_are_a_warning() -> None:
 
 
 @pytest.mark.parametrize(
-    "change", [{"backend": {"name": "mine"}}, {"analysis": "transient"}], ids=["backend", "time"]
+    "change",
+    [{"backend": {"name": "mine"}}, {"backend": {"name": "mfem"}, "analysis": "transient"}],
+    ids=["backend", "time"],
 )
 def test_what_no_benchmark_covers_is_said(change: dict[str, Any]) -> None:
     made = summary(record(**change))
