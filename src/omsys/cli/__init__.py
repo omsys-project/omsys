@@ -83,6 +83,25 @@ def _text_schema(result: dict[str, Any]) -> None:
     print(json.dumps(result["schema"], indent=2, ensure_ascii=False))
 
 
+def _text_inspect(result: dict[str, Any]) -> None:
+    print(f"{result['file']}: {result['dimension']}D")
+    for e in result["entities"]:
+        named = f" = {', '.join(e['regions'])}" if e["regions"] else ""
+        power = result["dimension"] - (e["kind"] == "boundary")
+        size = (
+            ""
+            if e["measure"] is None
+            else f" {e['measure']:.6g} " + {1: "m", 2: "m^2", 3: "m^3"}[power] + ","
+        )
+        low, high = (", ".join(f"{c:.6g}" for c in e[end]) for end in ("low", "high"))
+        facing = ""
+        if e["normal"] is not None:
+            facing = f", normal ({', '.join(f'{c:.6g}' for c in e['normal'])})"
+        elif e["flat"] is False:
+            facing = ", curved"
+        print(f"  {e['kind']} {e['tag']}{named}:{size} from ({low}) to ({high}){facing}")
+
+
 def _text_examples(result: dict[str, Any]) -> None:
     if "examples" in result:
         for example in result["examples"]:
@@ -180,11 +199,24 @@ def _text_dry_run(result: dict[str, Any]) -> None:
         _text_counted(block, "  ")
 
 
+def _region(region: dict[str, Any]) -> str:
+    """Return a mesh region in words: its kind, its size and its extent (ADR 0102)."""
+    text = f"region {region['name']} ({region['kind']})"
+    if region["measure"] is None:
+        return text
+    power = len(region["low"]) - (region["kind"] == "boundary")
+    low, high = (", ".join(f"{c:.6g}" for c in region[end]) for end in ("low", "high"))
+    unit = {1: "m", 2: "m^2", 3: "m^3"}[power]
+    return f"{text}: {region['measure']:.6g} {unit}, from ({low}) to ({high})"
+
+
 def _text_counted(counted: dict[str, Any], indent: str = "") -> None:
     mesh = counted["mesh"]
     if mesh is not None:
         size = f"{mesh['dimension']}D, {mesh['nodes']} nodes, {mesh['cells']} cells"
         print(f"{indent}mesh: {size}")
+        for region in mesh["regions"]:
+            print(f"{indent}  {_region(region)}")
     for system, count in (counted["dofs"] or {}).items():
         print(f"{indent}{system}: {count} unknowns")
 
@@ -263,7 +295,7 @@ def _text_query(result: dict[str, Any]) -> None:
             )
             print(f"  {f['field']} ({f['rank']}, {f['unit']}) {steps}".rstrip())
         for r in result["regions"]:
-            print(f"  region {r['name']} ({r['kind']})")
+            print(f"  {_region(r)}")
         return
     if kind == "checks":
         print(f"{result['status']}: " + ("all passed" if result["passed"] else "not all passed"))
@@ -347,6 +379,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "errors": _text_errors,
     "schema": _text_schema,
     "examples": _text_examples,
+    "inspect": _text_inspect,
     "catalog": _text_catalog,
     "backends": _text_backends,
     "check": _text_check,
@@ -372,6 +405,8 @@ def _call(args: argparse.Namespace) -> Outcome:
         return commands.errors()
     if command == "schema":
         return commands.schema(args.name, args.at)
+    if command == "inspect":
+        return commands.inspect(Path(args.file))
     if command == "examples":
         output = None if args.output is None else Path(args.output)
         return commands.examples(args.name, output=output)
@@ -455,6 +490,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--json", action="store_true", help="print omsys-output/v1 JSON")
         return p
 
+    p = command("inspect", "list the domains and boundaries of a geometry, without meshing it")
+    p.add_argument("file", help="a case file, or a STEP, .geo or .msh file")
     command("errors", "list every error code omsys can report, with how to fix it")
     p = command(
         "schema",

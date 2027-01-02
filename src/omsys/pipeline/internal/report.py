@@ -423,6 +423,19 @@ def _component(component: dict[str, Any]) -> Text:
     )
 
 
+def _measure(region: dict[str, Any], dimension: int) -> str:
+    """Return a region's length, area or volume with its unit (ADR 0102)."""
+    measure = region.get("measure")
+    if measure is None:
+        return "—"
+    power = dimension - (region["kind"] == "boundary")
+    return f"{measure:.6g} " + {1: "m", 2: "m²", 3: "m³"}[power]
+
+
+def _point(coordinates: list[float] | None) -> str:
+    return "—" if coordinates is None else "(" + ", ".join(f"{c:.6g}" for c in coordinates) + ")"
+
+
 def _mesh(record: dict[str, Any]) -> list[Block]:
     mesh = record["mesh"]
     blocks: list[Block] = [Heading(2, "Mesh")]
@@ -444,13 +457,43 @@ def _mesh(record: dict[str, Any]) -> list[Block]:
     if mesh["regions"]:
         blocks.append(
             Table(
-                ("Region", "Kind", "Tag"),
+                ("Region", "Kind", "Tag", "Size", "Elements", "From (m)", "To (m)"),
                 tuple(
-                    ((Code(name),), (region["kind"],), (number(region["tag"]),))
+                    (
+                        (Code(name),),
+                        (region["kind"],),
+                        (number(region["tag"]),),
+                        (_measure(region, mesh["dimension"]),),
+                        _or_dash(region.get("elements")),
+                        (_point(region.get("low")),),
+                        (_point(region.get("high")),),
+                    )
                     for name, region in mesh["regions"].items()
                 ),
             )
         )
+    shapes = {n: r["quality"] for n, r in mesh["regions"].items() if r.get("quality")}
+    if shapes:
+        threshold = number(next(iter(shapes.values()))["threshold"])
+        blocks += [
+            Paragraph(
+                (
+                    "Shape of the elements, from 0 for a flat one to 1 for a regular one. "
+                    f"Below {threshold} an element is badly shaped.",
+                )
+            ),
+            Table(
+                ("Region", "Lowest", "5 % are below", "Median", f"Elements below {threshold}"),
+                tuple(
+                    (
+                        (Code(name),),
+                        *((f"{q[key]:.3g}",) for key in ("minimum", "percentile_5", "median")),
+                        (number(q["poor"]),),
+                    )
+                    for name, q in shapes.items()
+                ),
+            ),
+        ]
     if mesh.get("refinements"):  # records before ADR 0101 have none
         blocks.append(
             Table(

@@ -750,6 +750,10 @@ def _newton(kind: Kind, x: Any, start: Any, p: Any, tolerance: float) -> Any | N
     return found / found.sum() if kind.simplex else found
 
 
+REGION_FACTS = ("measure", "elements", "low", "high", "quality")
+"""What the mesher says of each region (ADR 0102)."""
+
+
 def contents(directory: Path, record: dict[str, Any]) -> dict[str, Any]:
     """List what can be queried: the fields with their components and times, and the regions."""
     fields = fields_of(directory, record)
@@ -772,7 +776,10 @@ def contents(directory: Path, record: dict[str, Any]) -> dict[str, Any]:
         "status": record["status"],
         "blocks": None,
         "fields": listed,
-        "regions": [{"name": n, "kind": r["kind"]} for n, r in sorted(regions.items())],
+        "regions": [  # a record written before ADR 0102 has no more than their kind
+            {"name": n, "kind": r["kind"], **{key: r.get(key) for key in REGION_FACTS}}
+            for n, r in sorted(regions.items())
+        ],
     }
 
 

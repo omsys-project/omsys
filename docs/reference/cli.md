@@ -25,6 +25,8 @@ omsys logs JOB [--file NAME] [--lines N]       print the end of one of a job's l
 omsys cancel JOB                               stop a job and the engines it started
 omsys schema [NAME] [--at POINTER]             print a published schema: case, run, output,
                                                benchmark or manifest, or one part of it
+omsys inspect FILE                             list the domains and boundaries of a geometry,
+                                               with their tags, sizes and normals
 omsys examples [NAME] [--output DIR]           list the complete cases that ship with omsys,
                                                print one, or write its files into a folder
 omsys catalog [NAME]                           list the physics catalog, or show one entry
@@ -51,9 +53,17 @@ omsys schema case --at /physics/body/boundary_conditions
 
 Lengths in a `.geo` file are in metres. A STEP file states its own unit, and omsys converts it.
 
+To name the faces of a geometry file, see what it holds first ([ADR 0103](../adr/0103-inspect-a-geometry.md)):
+
+```bash
+omsys inspect my-part/bar.step
+```
+
+It lists each domain and boundary with its tag, size, extent and, when it is flat, its normal. Given a case, it also shows which region holds each, so a selector can be checked before anything is meshed. The rest of the case may still be missing.
+
 `omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report. Once the results are written, omsys checks that every linear solve converged and that energy or force balances; the result lists each check's verdict, and a failed check fails the run, with the results kept ([ADR 0077](../adr/0077-checks-after-the-solve.md)). `omsys query DIR checks` gives the reasons and the terms of each balance.
 
-`omsys dry-run` takes a case as `omsys run` does, through validation, the backend's checks, the limits and meshing, then has the backend set up each system it would solve and count its unknowns, without solving ([ADR 0078](../adr/0078-dry-run.md)). It prints the mesh's dimension, nodes and cells and the unknowns of each system, the numbers the run records in its diagnostics, and leaves no run directory. It is refused as the run would be, by validation, the backend's checks, the limits, the mesher and the engine's checks of the mesh and the supports; it cannot catch what only assembling or solving finds, such as a value that is not finite or a solver that fails. A backend whose manifest lacks `dry_run` is refused with `run.dry_run_unsupported`.
+`omsys dry-run` takes a case as `omsys run` does, through validation, the backend's checks, the limits and meshing, then has the backend set up each system it would solve and count its unknowns, without solving ([ADR 0078](../adr/0078-dry-run.md)). It prints the mesh's dimension, nodes and cells, the size and extent of each named region, and the unknowns of each system, the numbers the run records in its diagnostics, and leaves no run directory. It is refused as the run would be, by validation, the backend's checks, the limits, the mesher and the engine's checks of the mesh and the supports; it cannot catch what only assembling or solving finds, such as a value that is not finite or a solver that fails. A backend whose manifest lacks `dry_run` is refused with `run.dry_run_unsupported`.
 
 ```bash
 omsys dry-run benchmarks/linear_elasticity/nafems_le1.case.yaml --backend mfem

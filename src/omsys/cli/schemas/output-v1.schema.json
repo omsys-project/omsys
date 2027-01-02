@@ -27,6 +27,7 @@
         "errors",
         "schema",
         "examples",
+        "inspect",
         "catalog",
         "backends",
         "check",
@@ -136,6 +137,29 @@
               },
               {
                 "$ref": "#/$defs/examples_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "inspect"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/inspect_result"
               }
             ]
           }
@@ -644,6 +668,122 @@
           }
         }
       ]
+    },
+    "inspect_result": {
+      "description": "The domains and boundaries of a geometry, before meshing (ADR 0103).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "dimension",
+        "entities"
+      ],
+      "properties": {
+        "file": {
+          "description": "The file read, as an absolute path.",
+          "type": "string"
+        },
+        "dimension": {
+          "enum": [
+            2,
+            3
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "tag",
+              "regions",
+              "low",
+              "high",
+              "measure",
+              "centre",
+              "normal",
+              "flat",
+              "beside"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "domain",
+                  "boundary"
+                ]
+              },
+              "tag": {
+                "description": "The tag a case can select it by.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "regions": {
+                "description": "The named regions that hold it.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "low": {
+                "description": "The smallest coordinates of points on it, in metres.",
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "high": {
+                "description": "The largest coordinates of points on it, in metres.",
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "measure": {
+                "description": "Its length, area or volume in m, m^2 or m^3; null when the geometry's kernel does not tell it, as for surfaces and volumes of Gmsh's built-in kernel.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "centre": {
+                "description": "Its centre of mass, in metres; null when the kernel does not tell it.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "number"
+                }
+              },
+              "normal": {
+                "description": "For a flat boundary, its unit normal. The sign has no meaning.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "number"
+                }
+              },
+              "flat": {
+                "description": "For a boundary, whether it is straight or plane. Null for a domain.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "beside": {
+                "description": "For a boundary, the tags of the domains it bounds.",
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "catalog_result": {
       "oneOf": [
@@ -1900,23 +2040,7 @@
             "regions": {
               "type": "array",
               "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "name",
-                  "kind"
-                ],
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "enum": [
-                      "domain",
-                      "boundary"
-                    ]
-                  }
-                }
+                "$ref": "#/$defs/mesh_region"
               }
             },
             "blocks": {
@@ -2686,6 +2810,106 @@
         }
       ]
     },
+    "mesh_region": {
+      "description": "A named region as the mesh has it (ADR 0102).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "measure",
+        "elements",
+        "low",
+        "high",
+        "quality"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "domain",
+            "boundary"
+          ]
+        },
+        "measure": {
+          "description": "Its length, area or volume in the mesh, in m, m^2 or m^3; null when not known.",
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "elements": {
+          "description": "Its cells, or the facets of a boundary.",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "low": {
+          "description": "The smallest coordinates of its nodes, in metres.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          }
+        },
+        "high": {
+          "description": "The largest coordinates of its nodes, in metres.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          }
+        },
+        "quality": {
+          "description": "The shape of a domain's elements: 1 for a regular element, 0 for a flat one. Null for a boundary.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "minimum",
+                "percentile_5",
+                "median",
+                "poor",
+                "threshold"
+              ],
+              "properties": {
+                "minimum": {
+                  "type": "number"
+                },
+                "percentile_5": {
+                  "description": "5 % of the elements are below it.",
+                  "type": "number"
+                },
+                "median": {
+                  "type": "number"
+                },
+                "poor": {
+                  "description": "The number of elements below `threshold`.",
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "threshold": {
+                  "type": "number"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
     "dry_run_result": {
       "description": "What `omsys dry-run` counted (ADR 0078): no run directory is left.",
       "type": "object",
@@ -2742,6 +2966,13 @@
                 "cells": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "regions": {
+                  "description": "Each named region as the mesh has it. Documents written before ADR 0102 lack it.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/mesh_region"
+                  }
                 }
               }
             }
@@ -2815,6 +3046,13 @@
                           "cells": {
                             "type": "integer",
                             "minimum": 0
+                          },
+                          "regions": {
+                            "description": "Each named region as the mesh has it. Documents written before ADR 0102 lack it.",
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/$defs/mesh_region"
+                            }
                           }
                         }
                       }

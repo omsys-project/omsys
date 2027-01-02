@@ -108,3 +108,5 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0099](0099-values-along-a-line.md) | Values along a line, at several points, and with units | Accepted |
 | [0100](0100-schema-parts-and-examples.md) | Parts of a schema, shipped examples, and the unit of geometry files | Accepted |
 | [0101](0101-finer-mesh-near-regions.md) | A finer mesh near named regions | Accepted |
+| [0102](0102-what-the-mesh-turned-out-to-be.md) | Region sizes and element quality in the run record | Accepted |
+| [0103](0103-inspect-a-geometry.md) | List what a geometry holds before writing the case | Accepted |

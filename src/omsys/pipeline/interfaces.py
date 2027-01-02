@@ -353,11 +353,35 @@ class Resources(Message):
 # --- mesh ------------------------------------------------------------------------
 
 
+class ElementQuality(Message):
+    """How well shaped the elements of a domain are (ADR 0102).
+
+    The measure is the inverse condition number of each element's map from the regular
+    element, at its worst point: 1 for a regular element, 0 for a flat one.
+    """
+
+    minimum: float = Field(ge=0, le=1)
+    percentile_5: float = Field(ge=0, le=1)
+    median: float = Field(ge=0, le=1)
+    poor: int = Field(ge=0)
+    """Elements below the mesher's threshold."""
+    threshold: float = Field(gt=0, lt=1)
+
+
 class MeshRegion(Message):
     """A named region of a mesh: a physical group (ADR 0014)."""
 
     kind: Literal["domain", "boundary"]
     tag: int = Field(ge=1)
+    measure: float | None = Field(default=None, ge=0)
+    """Its length, area or volume in the mesh, in SI (ADR 0102); None when not measured."""
+    elements: int | None = Field(default=None, ge=0)
+    """Its cells, or the facets of a boundary."""
+    low: list[float] | None = None
+    """The smallest coordinates of its nodes, one for each dimension of the mesh."""
+    high: list[float] | None = None
+    quality: ElementQuality | None = None
+    """For a domain."""
 
 
 class MeshRefinement(Message):
@@ -386,6 +410,43 @@ class MeshOutcome(Message):
     """The result of meshing: a mesh, or the issues that prevented one."""
 
     mesh: Mesh | None
+    issues: list[IssueMessage] = Field(default_factory=list)
+
+
+class GeometryEntity(Message):
+    """One surface or volume, or one boundary of them, before meshing (ADR 0103)."""
+
+    kind: Literal["domain", "boundary"]
+    tag: int = Field(ge=1)
+    """Its tag, which a case can select it by."""
+    regions: list[str]
+    """The named regions that hold it."""
+    low: list[float]
+    """The smallest coordinates of points on it, one for each dimension of the geometry."""
+    high: list[float]
+    measure: float | None = None
+    """Its length, area or volume; None when the geometry's kernel does not tell it."""
+    centre: list[float] | None = None
+    """Its centre of mass, when the kernel tells it."""
+    normal: list[float] | None = None
+    """For a flat boundary, its unit normal, up to its sign."""
+    flat: bool | None = None
+    """For a boundary, whether it is straight or plane; None when not known."""
+    beside: list[int] = Field(default_factory=list)
+    """For a boundary, the tags of the domains it bounds."""
+
+
+class Geometry(Message):
+    """What a case can name in a geometry: its domains and their boundaries."""
+
+    dimension: Literal[2, 3]
+    entities: list[GeometryEntity]
+
+
+class GeometryOutcome(Message):
+    """The result of reading a geometry, with the issues found in it or in the regions."""
+
+    geometry: Geometry | None
     issues: list[IssueMessage] = Field(default_factory=list)
 
 
@@ -568,6 +629,13 @@ class Mesher(Protocol):
 
     def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
         """Write a mesh into ``directory``, or report why it cannot."""
+        ...
+
+    def inspect(self, case: SICase) -> GeometryOutcome:
+        """List the parts of the case's geometry, without meshing it (ADR 0103).
+
+        Only the geometry, the regions and a mesh file are read from the case.
+        """
         ...
 
 

@@ -969,7 +969,7 @@ class _Record:
             "nodes": mesh.nodes,
             "cells": mesh.cells,
             "regions": {
-                name: {"kind": region.kind, "tag": region.tag}
+                name: region.model_dump(mode="json")
                 for name, region in sorted(mesh.regions.items())
             },
             "refinements": [r.model_dump(mode="json") for r in mesh.refinements],
@@ -1147,6 +1147,17 @@ class _Record:
         }
 
     def mesh_summary(self) -> dict[str, Any] | None:
+        """Return the size of the mesh and of its regions, once there is one."""
+        size = self.mesh_size()
+        if self.mesh is None or size is None:
+            return None
+        regions = [
+            {"name": name, **{k: v for k, v in region.items() if k != "tag"}}
+            for name, region in self.mesh["regions"].items()
+        ]
+        return {**size, "regions": regions}
+
+    def mesh_size(self) -> dict[str, Any] | None:
         """Return the size of the mesh, once there is one."""
         if self.mesh is None:
             return None
@@ -1161,7 +1172,7 @@ class _Record:
                 "directory": f"blocks/{name}",
                 "status": block.status,
                 "backend": None if block.backend is None else block.backend["name"],
-                "mesh": block.mesh_summary(),
+                "mesh": block.mesh_size(),
             }
             for name, block in self.blocks.items()
         }

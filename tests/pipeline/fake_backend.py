@@ -25,6 +25,9 @@ from omsys.pipeline.interfaces import (
     Diagnostics,
     EngineMessage,
     FieldInfo,
+    Geometry,
+    GeometryEntity,
+    GeometryOutcome,
     Manifest,
     Mesh,
     MesherManifest,
@@ -249,6 +252,10 @@ class FakeMesher:
         return MeshOutcome(
             mesh=Mesh(path=path, format="msh4", dimension=2, regions=regions, nodes=4, cells=2)
         )
+
+    def inspect(self, case: SICase) -> GeometryOutcome:
+        square = GeometryEntity(kind="domain", tag=1, regions=["domain"], low=[0, 0], high=[1, 1])
+        return GeometryOutcome(geometry=Geometry(dimension=2, entities=[square]))
 
 
 SQUARE_MSH = """\

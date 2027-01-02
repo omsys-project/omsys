@@ -32,6 +32,7 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 | `logs` | `job`, `file`, `lines` | Returns the end of one of a job's logs |
 | `cancel` | `job` | Stops a job and its engines; the run directory stays |
 | `schema` | `name`: `case`, `run`, `output`, `benchmark` or `manifest`; `at` | Returns a published schema, or the part at the JSON pointer `at`, such as `/geometry` |
+| `inspect` | `file` | Lists the [domains and boundaries of a geometry](cli.md#examples): tags, sizes, extents, normals, and the regions that hold them |
 | `examples` | `name`, `output` | Lists the [complete cases that ship with omsys](cli.md#examples), returns one, or writes its files into the folder `output` |
 | `catalog` | `name` | Lists the physics catalog, or returns one entry |
 | `backends` | | Lists the backends and the mesher, with their manifests |

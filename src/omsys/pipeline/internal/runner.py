@@ -28,6 +28,7 @@ from omsys.pipeline.interfaces import (
     CheckReport,
     ContractStep,
     Diagnostics,
+    GeometryOutcome,
     Manifest,
     Mesh,
     MesherManifest,
@@ -65,10 +66,12 @@ STEP_ARGUMENTS: dict[ContractStep, dict[str, type[Message] | type[Path]]] = {
 MESHER_STEP_RESULTS: dict[str, type[Message]] = {
     "capabilities": MesherManifest,
     "mesh": MeshOutcome,
+    "inspect": GeometryOutcome,
 }
 MESHER_STEP_ARGUMENTS: dict[str, dict[str, type[Message] | type[Path]]] = {
     "capabilities": {},
     "mesh": {"case": SICase, "directory": Path},
+    "inspect": {"case": SICase},
 }
 
 _RESULTS: dict[Role, Mapping[str, type[Message]]] = {
@@ -458,4 +461,12 @@ class RemoteMesher:
             role="mesher",
         )
         assert isinstance(result, MeshOutcome)
+        return result
+
+    def inspect(self, case: SICase) -> GeometryOutcome:
+        """Run ``inspect`` in the mesher's environment."""
+        result = self.runner.run_step(
+            self.mesher, "inspect", {"case": case}, timeout=self.timeout, role="mesher"
+        )
+        assert isinstance(result, GeometryOutcome)
         return result

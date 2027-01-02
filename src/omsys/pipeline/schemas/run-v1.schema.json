@@ -151,7 +151,15 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["kind", "tag"],
-            "properties": { "kind": { "enum": ["domain", "boundary"] }, "tag": { "type": "integer", "minimum": 1 } }
+            "properties": {
+              "kind": { "enum": ["domain", "boundary"] },
+              "tag": { "type": "integer", "minimum": 1 },
+              "measure": { "description": "Its length, area or volume in the mesh, in m, m^2 or m^3 (ADR 0102); null when the mesher does not measure it, as for the three below.", "type": ["number", "null"], "minimum": 0 },
+              "elements": { "description": "Its cells, or the facets of a boundary.", "type": ["integer", "null"], "minimum": 0 },
+              "low": { "description": "The smallest coordinates of its nodes, in metres.", "type": ["array", "null"], "items": { "type": "number" } },
+              "high": { "description": "The largest coordinates of its nodes, in metres.", "type": ["array", "null"], "items": { "type": "number" } },
+              "quality": { "description": "The shape of a domain's elements; null for a boundary.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/element_quality" }] }
+            }
           }
         },
         "refinements": {
@@ -169,6 +177,19 @@
             }
           }
         }
+      }
+    },
+    "element_quality": {
+      "description": "The inverse condition number of each element's map from the regular element, at its worst point: 1 for a regular element, 0 for a flat one (ADR 0102).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minimum", "percentile_5", "median", "poor", "threshold"],
+      "properties": {
+        "minimum": { "type": "number", "minimum": 0, "maximum": 1 },
+        "percentile_5": { "description": "5 % of the elements are below it.", "type": "number", "minimum": 0, "maximum": 1 },
+        "median": { "type": "number", "minimum": 0, "maximum": 1 },
+        "poor": { "description": "The number of elements below `threshold`.", "type": "integer", "minimum": 0 },
+        "threshold": { "type": "number" }
       }
     },
     "component": {
