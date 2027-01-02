@@ -117,6 +117,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Geometry templates `plate_with_hole`, `l_bracket` and `pipe_sector`, whose sides have names (ADR 0123).
 - `strategy: monolithic` solves two coupled `heat_transfer` blocks as one system on FEniCSx, also steady (ADR 0124).
 - A flow and a solid that it deforms: an `incompressible_flow` block on OpenFOAM gives its `force` to a `linear_elasticity` block on FEniCSx, whose `displacement` moves the flow's boundary and mesh (ADR 0125).
+- Evaluation plan (proposed; a pilot of 12 sessions has run): why omsys may help an AI agent, which part of that is not shown yet, and an experiment of 18 problems comparing an agent with omsys, with the engines alone and with no tools (`docs/evaluation`).
 
 ### Changed
 

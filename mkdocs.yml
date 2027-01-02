@@ -38,6 +38,9 @@ nav:
   - Architecture: architecture.md
   - Roadmap: roadmap.md
   - Planning: planning/milestones.md
+  - Evaluation:
+      - evaluation/index.md
+      - Problems: evaluation/problems.md
   - Reference:
       - Command line: reference/cli.md
       - MCP server: reference/mcp.md

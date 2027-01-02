@@ -27,3 +27,6 @@ site/
 .DS_Store
 .idea/
 .vscode/
+
+# Reference answers of the evaluation (docs/evaluation), kept out of the repository until it has run
+/evaluation/references/
