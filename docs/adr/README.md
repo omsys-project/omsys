@@ -111,3 +111,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0102](0102-what-the-mesh-turned-out-to-be.md) | Region sizes and element quality in the run record | Accepted |
 | [0103](0103-inspect-a-geometry.md) | List what a geometry holds before writing the case | Accepted |
 | [0104](0104-the-problem-in-words.md) | Say the problem in plain words, with the total of each load | Accepted |
+| [0105](0105-checking-the-models-assumptions.md) | Check the model's assumptions in the results | Accepted |

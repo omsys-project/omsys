@@ -10,6 +10,8 @@ materials:
     conductivity: 45 W/(m*K)
 ```
 
+A material may also say how far its model holds: `yield_strength` for `linear_elasticity`, and `lowest_temperature` and `highest_temperature`, the range its properties are given for, for heat. They do not change the solve. omsys compares the results with them and warns when they are passed ([ADR 0105](../adr/0105-checking-the-models-assumptions.md)).
+
 ## From a file
 
 ```yaml

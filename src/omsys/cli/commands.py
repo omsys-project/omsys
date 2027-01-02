@@ -662,6 +662,7 @@ def run(
                 "status": run["status"],
                 "backend": run["backend"],
                 "checks": _checks(done.blocks[block]["post_solve"]),
+                "assumptions": _assumptions(done.blocks[block].get("assumptions")),
                 "selection": _selection(done.blocks[block]["selection"]),
             }
             for block, run in done.record["blocks"].items()
@@ -673,6 +674,7 @@ def run(
         "record": "run.json",
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
         "checks": _checks(done.record.get("post_solve")),
+        "assumptions": _assumptions(done.record.get("assumptions")),
         "backend": None
         if blocks is not None
         else _ran(done.record)
@@ -852,6 +854,13 @@ def _checks(made: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
     if made is None:
         return None
     return [{"check": c["check"], "physics": c["physics"], "status": c["status"]} for c in made]
+
+
+def _assumptions(made: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """Return whether each assumption of the model holds, without the figures (ADR 0105)."""
+    if made is None:
+        return None
+    return [{key: a[key] for key in ("assumption", "physics", "status")} for a in made]
 
 
 def report(directory: Path) -> Outcome:

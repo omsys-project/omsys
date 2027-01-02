@@ -41,7 +41,8 @@ its size and its `problem` in words, with the total of each load: compare that w
 was asked, and show it to the person who asked; `run` it; then `query` the run
 directory. Give `backend` "auto" to have omsys choose the backend by recorded rules.
 Query `checks` first: take numbers only from a run whose checks passed, and say which
-were not checked. Then query `stats`, `probe`, `line` or `integral` for the numbers you
+were not checked. Its `assumptions` say whether the model fits the results: report one
+that may not hold. Then query `stats`, `probe`, `line` or `integral` for the numbers you
 need rather than estimating them. With `retry_alternatives`, a failed solve is tried
 again with the settings the case leaves open; every attempt is recorded. A `run` or
 `verify` that may take longer than your client waits for a tool: `start` it as a job,

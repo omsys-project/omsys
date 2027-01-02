@@ -745,6 +745,36 @@ def _checks(record: dict[str, Any]) -> list[Block]:
             tuple(((text,), ("yes" if name in made else "no",)) for name, text in CHECKS.items()),
         ),
         *_post_solve(record),
+        *_assumptions(record),
+    ]
+
+
+def _assumptions(record: dict[str, Any]) -> list[Block]:
+    """Say which assumptions of the model the results bear out (ADR 0105)."""
+    made = record.get("assumptions")
+    if not made:
+        return []
+    return [
+        Heading(3, "The model's assumptions"),
+        Paragraph(
+            (
+                "Whether the results stay where the model is valid. This judges the model and "
+                "not the solve; an assumption that is not here cannot be checked in the results.",
+            )
+        ),
+        Table(
+            ("Assumption", "Physics", "Status", "Reason", "Source of the limit"),
+            tuple(
+                (
+                    (a["assumption"].replace("_", " "),),
+                    (Code(a["physics"]),),
+                    (a["status"].replace("_", " "),),
+                    (a["reason"],),
+                    _marked(a["source"]),
+                )
+                for a in made
+            ),
+        ),
     ]
 
 

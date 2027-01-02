@@ -9,6 +9,11 @@ returns this list.
 
 | Code | Severity | Meaning | Fix |
 |---|---|---|---|
+| `assumption.above_lowest_temperature` | warning | The temperature goes below the lowest the material's properties are given for. | Use properties for the temperatures of the result. |
+| `assumption.below_highest_temperature` | warning | The temperature goes above the highest the material's properties are given for. | Use properties for the temperatures of the result. |
+| `assumption.below_yield` | warning | The von Mises stress is above the material's yield strength, where it is not elastic. | Read the stresses above the yield strength as a sign of yielding, not as values. A stress that grows as the mesh gets finer is that of a sharp corner. |
+| `assumption.small_displacement` | warning | The body moves far enough for its change of shape to matter, which the model leaves out. | Check the loads, their units and the stiffness. If they are right, the problem needs a model with large displacements, which omsys does not have yet. |
+| `assumption.small_strain` | warning | The strain is larger than the small strains the model takes. | Check the loads, their units and the stiffness. A strain that grows as the mesh gets finer is that of a sharp corner or a point support, not of the body. |
 | `backend.boundary_not_in_mesh` | error | A boundary condition's region has no facets in the mesh the engine read. | Check the region's selector and the mesh; the condition would have no effect. |
 | `backend.cannot_run` | error | The backend cannot run the case, for the reasons the other issues give; `alternatives` lists the installed backends that can. | Choose a backend from `alternatives`, or change the case. |
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |

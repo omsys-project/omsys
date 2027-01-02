@@ -175,10 +175,12 @@ def _text_run(result: dict[str, Any]) -> None:
         print(f"attempt {a['attempt']}: {a['backend']}{method}: {a['status']}")
     print(f"{result['status']}: {result['directory']}")
     _text_checks(result["checks"])
+    _text_assumptions(result["assumptions"])
     for name, block in (result["blocks"] or {}).items():
         _text_selection(block["selection"])
         print(f"{name} on {block['backend'] or 'no backend'}: {block['status']}")
         _text_checks(block["checks"], "  ")
+        _text_assumptions(block["assumptions"], "  ")
     if result["report"] is not None:
         print(f"report: {Path(result['directory']) / result['report']['markdown']}")
 
@@ -187,6 +189,12 @@ def _text_checks(checks: list[dict[str, Any]] | None, indent: str = "") -> None:
     for c in checks or []:
         of = "" if c["physics"] is None else f" of {c['physics']}"
         print(f"{indent}{c['check']}{of}: {c['status'].replace('_', ' ')}")
+
+
+def _text_assumptions(made: list[dict[str, Any]] | None, indent: str = "") -> None:
+    for a in made or []:
+        name, status = (a[key].replace("_", " ") for key in ("assumption", "status"))
+        print(f"{indent}assumption of {a['physics']}, {name}: {status}")
 
 
 def _text_dry_run(result: dict[str, Any]) -> None:
@@ -310,6 +318,9 @@ def _text_query(result: dict[str, Any]) -> None:
         for c in result["checks"]:
             of = "" if c["physics"] is None else f" of {c['physics']}"
             print(f"  {c['check']}{of}: {c['status'].replace('_', ' ')}: {c['reason']}")
+        for a in result["assumptions"] or []:
+            name, status = (a[key].replace("_", " ") for key in ("assumption", "status"))
+            print(f"  assumption of {a['physics']}, {name}: {status}: {a['reason']}")
         return
     if kind == "convergence":
         verdict = {True: "converged", False: "did not converge", None: "not reported"}

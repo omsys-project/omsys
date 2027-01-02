@@ -1310,8 +1310,36 @@
                   },
                   "selection": {
                     "$ref": "#/$defs/selection_summary"
+                  },
+                  "assumptions": {
+                    "description": "As above, of the block.",
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/assumption_verdict"
+                        }
+                      }
+                    ]
                   }
                 }
+              }
+            }
+          ]
+        },
+        "assumptions": {
+          "description": "The assumptions of the model that can be checked in the results, such as small strains. Apart from `checks`, which judge the solve. Documents written before ADR 0105 lack it.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/assumption_verdict"
               }
             }
           ]
@@ -2836,6 +2864,20 @@
                   }
                 }
               }
+            },
+            "assumptions": {
+              "description": "The assumptions of the model that can be checked in the results, such as small strains. Apart from `checks`, which judge the solve. Documents written before ADR 0105 lack it.",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/assumption"
+                  }
+                }
+              ]
             }
           }
         }
@@ -3634,6 +3676,90 @@
           "type": [
             "string",
             "null"
+          ]
+        }
+      }
+    },
+    "assumption": {
+      "description": "Whether one assumption of a physics holds in the results (ADR 0105).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assumption",
+        "physics",
+        "status",
+        "measure",
+        "value",
+        "limit",
+        "unit",
+        "source",
+        "reason"
+      ],
+      "properties": {
+        "assumption": {
+          "description": "Its name in the catalog entry's `assumption_checks`; also the last part of the warning's code.",
+          "type": "string"
+        },
+        "physics": {
+          "type": "string"
+        },
+        "status": {
+          "description": "`not_evaluated` when the material gives no limit or the result is missing, as the reason says.",
+          "enum": [
+            "holds",
+            "may_not_hold",
+            "not_evaluated"
+          ]
+        },
+        "measure": {
+          "description": "What is measured in the results.",
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "limit": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "description": "Of the value and the limit; empty for a ratio.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the limit comes from.",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "assumption_verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assumption",
+        "physics",
+        "status"
+      ],
+      "properties": {
+        "assumption": {
+          "type": "string"
+        },
+        "physics": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "holds",
+            "may_not_hold",
+            "not_evaluated"
           ]
         }
       }
