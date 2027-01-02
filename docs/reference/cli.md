@@ -183,4 +183,4 @@ Under `--json`, standard output holds only that document.
 | 0 | No issue is an error |
 | 1 | An issue is an error, including a run that did not succeed and a benchmark that failed |
 | 2 | The command line is not valid |
-| 130 | Interrupted |
+| 130 | Interrupted, by Ctrl-C or SIGTERM: the engine was stopped and `run.json` says so ([ADR 0097](../adr/0097-engines-end-with-omsys.md)) |

@@ -24,6 +24,7 @@ block's run is a whole run directory of its own, and ``RUN`` holds what joins th
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime as dt
 import hashlib
@@ -72,6 +73,7 @@ from omsys.pipeline.internal.runner import (
     RemoteMesher,
     StepFailed,
     SubprocessRunner,
+    check_interrupted,
 )
 from omsys.pipeline.internal.selection import Answer, choose, over_limits
 from omsys.pipeline.internal.solver_choices import RETRY_ON, alternatives
@@ -591,7 +593,7 @@ class _Record:
         def solve(name: str) -> None:
             block = self.blocks[name]
             finished = False
-            with block.contained():
+            with contextlib.suppress(KeyboardInterrupt), block.contained():
                 block.solve(*accepted[name], meshes[name])
                 finished = True
             if not finished:
@@ -608,6 +610,7 @@ class _Record:
             for thread in threads:
                 thread.join()
             raise
+        check_interrupted()
 
     def gather(self) -> None:
         """Take the coupled run's status, issues and results from its blocks."""

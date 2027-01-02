@@ -4,19 +4,27 @@ Started by the runner as ``python -m omsys.pipeline.internal.worker REQUEST RESP
 It reads the request, imports the backend from its ``module:attribute`` reference,
 runs the step and writes the result, or the exception the step raised, as the
 response. It exits with status 0 when a response was written, whatever it says.
+
+Its standard input is a pipe the runner holds open and never writes to. When it closes,
+omsys has ended, and the worker stops its engine and itself (ADR 0097).
 """
 
 from __future__ import annotations
 
 import importlib
+import os
 import signal
+import stat
 import sys
+import threading
+import time
 import traceback
 from pathlib import Path
 from types import FrameType
 
 from omsys.pipeline.interfaces import Message
 from omsys.pipeline.internal.runner import (
+    STOP_GRACE,
     StepError,
     StepRequest,
     StepResponse,
@@ -54,9 +62,22 @@ def _terminated(number: int, frame: FrameType | None) -> None:
     raise SystemExit(128 + number)
 
 
+def _end_with_omsys() -> None:
+    """Stop this worker once the process that started it is gone."""
+    while os.read(0, 1):
+        pass
+    main = threading.main_thread().ident
+    assert main is not None
+    signal.pthread_kill(main, signal.SIGTERM)  # the thread that waits for the engine
+    time.sleep(STOP_GRACE)
+    os.killpg(os.getpgrp(), signal.SIGKILL)  # the step ignored it
+
+
 def main(argv: list[str]) -> int:
     """Read the request file, run the step, write the response file."""
     signal.signal(signal.SIGTERM, _terminated)
+    if stat.S_ISFIFO(os.fstat(0).st_mode):
+        threading.Thread(target=_end_with_omsys, daemon=True).start()
     request_path, response_path = (Path(arg) for arg in argv)
     request = StepRequest.from_json(request_path.read_bytes())
     response = handle(request)

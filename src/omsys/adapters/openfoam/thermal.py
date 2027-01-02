@@ -90,7 +90,7 @@ class ThermalSolver(PlaneSolver):
     def __init__(self, directory: Path, problem: ThermalFlowProblem) -> None:
         """Read the problem's mesh."""
         super().__init__(directory, problem)
-        cells = len(self.mesh.triangles)
+        cells = len(self.mesh.cells)
         self.dofs = {
             "velocity": len(AXES) * cells,
             "pressure": cells,
@@ -110,10 +110,10 @@ class ThermalSolver(PlaneSolver):
     def prepare(self) -> None:
         """Work out the values OpenFOAM is given, and refuse what it cannot be."""
         problem, mesh = self.problem, self.mesh
-        centres = mesh.points[mesh.triangles].mean(axis=1)
+        centres = mesh.centres
         self.start_velocity = self.initial_velocity(centres)
         given = self.initial_temperature(centres)
-        self.temperature_level = float(self.areas @ given) / float(self.areas.sum())
+        self.temperature_level = float(mesh.areas @ given) / float(mesh.areas.sum())
         if float(np.ptp(given)) == 0:
             self.temperature_level = float(given[0])
         if problem.coupling is not None:
@@ -184,7 +184,7 @@ class ThermalSolver(PlaneSolver):
         if largest == 0 or float(np.ptp(given, axis=0).max()) > UNIFORM * largest:
             return
         for condition in slips:  # a slip boundary the flow crosses turns it
-            edges = self.mesh.points[self.mesh.boundaries[condition.tag]]
+            edges = self.mesh.points[self.mesh.edges[condition.tag]]
             along = edges[:, 1] - edges[:, 0]
             across = given[0, 0] * along[:, 1] - given[0, 1] * along[:, 0]
             if float(np.abs(across).max()) > UNIFORM * largest * float(np.abs(along).max()):
@@ -317,12 +317,12 @@ class ThermalSolver(PlaneSolver):
         iteration and the slowest rough one by ``s``; ``s = sqrt(r)`` makes them equal.
         """
         mesh, problem = self.mesh, self.problem
-        centres = mesh.points[mesh.triangles].mean(axis=1)
+        centres = mesh.centres
         a, b, one, other = mesh.internal.T
-        lengths = np.linalg.norm(mesh.points[b] - mesh.points[a], axis=1)
+        lengths = np.linalg.norm(mesh.corners[b] - mesh.corners[a], axis=1)
         apart = np.linalg.norm(centres[other] - centres[one], axis=1)
         exchange = 2 * problem.dynamic_viscosity * float(np.sum(lengths / apart))
-        inertia = problem.density * float(self.areas.sum()) / self.step
+        inertia = problem.density * float(mesh.areas.sum()) / self.step
         r = inertia / (inertia + exchange)
         share = math.sqrt(r)
         return (1 - share) / (1 - r), share
@@ -400,7 +400,7 @@ class ThermalSolver(PlaneSolver):
         folders = times_written(case)
         if len(folders) != self.steps:
             raise FileNotFoundError(f"{len(folders)} times written in {case}, not {self.steps}")
-        cells = len(mesh.triangles)
+        cells = len(mesh.cells)
         everywhere = np.arange(cells)
         beside = [mesh.owners[c.tag] for c in problem.conditions if c.type != "pressure"]
         inner = np.setdiff1d(everywhere, np.concatenate([np.zeros(0, dtype=int), *beside]))
@@ -421,7 +421,7 @@ class ThermalSolver(PlaneSolver):
             pressures.append(self.at_nodes(pressure, inner) + self.pressure_level)
             temperatures.append(self.at_nodes(heat, everywhere))
         for condition in reversed(problem.conditions):  # the first in the case wins
-            nodes = np.unique(mesh.boundaries[condition.tag])
+            nodes = np.unique(mesh.edges[condition.tag])
             if condition.type == "velocity":
                 given = velocity_at(condition, mesh.points[nodes])
                 for speed in speeds[1:]:
@@ -432,14 +432,14 @@ class ThermalSolver(PlaneSolver):
                     pressure[nodes] = level
         for hot in reversed(problem.heat):
             if hot.type == "temperature":
-                nodes = np.unique(mesh.boundaries[hot.tag])
+                nodes = np.unique(mesh.edges[hot.tag])
                 given = self.heat_at(hot, mesh.points[nodes])
                 for temperature in temperatures[1:]:
                     temperature[nodes] = given
         if not self.pressures:
             pressures = [self.centred(p) for p in pressures]
         listed = mesh.triangles.tolist()
-        types = [VTK_LAGRANGE_TRIANGLE] * cells
+        types = [VTK_LAGRANGE_TRIANGLE] * len(listed)
         times = [problem.time.start + n * self.step for n in range(self.steps + 1)]
         for field, values, at in (
             ("velocity", speeds, times),

@@ -67,7 +67,7 @@ A client stops waiting for a tool after a time of its own, often a minute or a f
 2. Call `status` with a `wait` shorter than the client's own limit, such as `"45 s"`, until the state is no longer `running`. `logs` shows what the engine is writing; `cancel` stops it.
 3. Read the job's `outcome` as the document of the command. `ok` at the top of a `status` document says only that the question was answered.
 
-A job outlives the server and the session that started it: another session finds it with `status` and no `job`.
+A `run` or `verify` still going when the client closes the connection, or when the server is told to end, is stopped with its engine, and its `run.json` says it was interrupted ([ADR 0097](../adr/0097-engines-end-with-omsys.md)). A job outlives the server and the session that started it: another session finds it with `status` and no `job`.
 
 ## Paths and limits
 

@@ -94,6 +94,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- Fixed: the OpenFOAM backend gave a wrong velocity, reported as converged, on meshes that repeat a pattern, such as a grid cut into right triangles. It now solves on one cell around each mesh node, built from the triangles. Results of flow cases change a little, and `dofs` counts about half as many unknowns (ADR 0096, #154).
 - **STEP files are read in the unit they state.** Their lengths were taken as metres whatever the unit, so a part drawn in millimetres was solved a thousand times too large. A case with a STEP file that is not in metres gives different results now (ADR 0100).
 - The FEniCSx backend runs on dolfinx 0.11 instead of 0.10 (ADR 0088). A `OMSYS_FENICSX_PYTHON` of your own needs 0.11 too.
 - `omsys compare` without `--backend` runs every installed backend, OpenFOAM included. No benchmark suits both solids and flow, so that form now fails wherever OpenFOAM is registered: name the backends (ADR 0084).
@@ -116,4 +117,5 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `heat_transfer` cases whose `conductivity`, `density` or `specific_heat` is zero or negative are refused with `material.out_of_range` (ADR 0066).
 - In the SI form of a case, expressions keep only their formula; their conversion to SI is recorded beside the case instead of as `si_scale`/`si_offset` keys (ADR 0051).
 - Benchmark files need a `problem` statement. In `omsys verify` results, a level's `value` is null when the benchmark runs once, and each rule's keys depend on its kind.
+- Fixed: an engine, OpenFOAM in its container included, went on after omsys was ended by SIGTERM or killed, or after an MCP client closed its connection during a `run`. The engine now ends with omsys, and SIGTERM stops a command as Ctrl-C does, with exit status 130 (ADR 0097, [#156](https://github.com/omsys-project/omsys/issues/156)).
 - Fixed: on quadrilaterals, hexahedra and curved cells, FEniCSx integrated a reaction with another rule than the solve, so the balance of a correct solution could fail (ADR 0098).
