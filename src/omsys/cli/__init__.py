@@ -24,6 +24,7 @@ import omsys.pipeline.internal.limits
 import omsys.pipeline.internal.run  # noqa: F401  (register their error codes)
 from omsys import __version__
 from omsys.model.errors import Issue
+from omsys.pipeline.internal.credibility import OF_THE_CASE
 from omsys.pipeline.internal.query import SAMPLES
 from omsys.pipeline.internal.study import LEVELS, RATIO
 
@@ -182,6 +183,9 @@ def _text_run(result: dict[str, Any]) -> None:
         print(f"{name} on {block['backend'] or 'no backend'}: {block['status']}")
         _text_checks(block["checks"], "  ")
         _text_assumptions(block["assumptions"], "  ")
+    undone = (result["credibility"] or {}).get("not_evaluated")
+    if undone:
+        print(f"not checked: {', '.join(undone).replace('_', ' ')}")
     if result["report"] is not None:
         print(f"report: {Path(result['directory']) / result['report']['markdown']}")
 
@@ -343,6 +347,11 @@ def _text_query(result: dict[str, Any]) -> None:
         for c in result["checks"]:
             of = "" if c["physics"] is None else f" of {c['physics']}"
             print(f"  {c['check']}{of}: {c['status'].replace('_', ' ')}: {c['reason']}")
+        for e in result["credibility"] or []:
+            if e["check"] in OF_THE_CASE or e["check"] == "mesh_quality":
+                of = "" if e["subject"] is None else f" of {e['subject']}"
+                name, status = (e[k].replace("_", " ") for k in ("check", "status"))
+                print(f"  {name}{of}: {status}: {e['reason']}")
         for a in result["assumptions"] or []:
             name, status = (a[key].replace("_", " ") for key in ("assumption", "status"))
             print(f"  assumption of {a['physics']}, {name}: {status}: {a['reason']}")

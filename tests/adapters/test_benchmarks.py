@@ -8,15 +8,18 @@ environment is not installed; in CI they must run.
 """
 
 import json
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
 from engines import ENGINES, GMSH, ROOT, require
 
 from omsys.adapters.gmsh import GMSH_MESHER
+from omsys.model.validation import analysis_of, validate_case_text
 from omsys.pipeline.internal.benchmark_pages import benchmark_files
+from omsys.pipeline.internal.credibility import coupled_key
 from omsys.pipeline.internal.run import Component, PerBlock
-from omsys.pipeline.internal.verification import verify_benchmark
+from omsys.pipeline.internal.verification import load_benchmark, verify_benchmark
 
 BENCHMARKS = ROOT / "benchmarks"
 NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark_files(BENCHMARKS)]
@@ -57,6 +60,33 @@ REFUSED = {
         "linear_elasticity/tension_two_ranks": ONE_PROCESS,
     },
 }
+
+
+def coverage() -> dict[str, dict[str, dict[str, list[str]]]]:
+    """Return the benchmarks that must pass, by physics, analysis and backend.
+
+    Coupled ones are under ``coupled``, with both blocks' physics and backends as the key.
+    """
+    made: dict[str, dict[str, dict[str, list[str]]]] = {}
+    for name in NAMES:
+        data, _ = load_benchmark(BENCHMARKS / f"{name}.yaml")
+        assert data is not None, name
+        path = BENCHMARKS / f"{name}.case.yaml"
+        case = validate_case_text(path.read_text("utf-8"), directory=path.parent).data
+        assert case is not None, name
+        physics = {block: entry["type"] for block, entry in case["physics"].items()}
+        engines = [dict.fromkeys(physics, e) for e in sorted(ENGINES) if name not in REFUSED[e]]
+        for by_block in [*engines, *([MIXED[name]] if name in MIXED else [])]:
+            pairs = [(physics[block], engine) for block, engine in by_block.items()]
+            kind, key = ("coupled", coupled_key(pairs)) if len(pairs) > 1 else pairs[0]
+            analyses = made.setdefault(kind, {}).setdefault(analysis_of(case), {})
+            analyses.setdefault(key, []).append(name)
+    return made
+
+
+def test_the_shipped_coverage_is_what_these_tests_run() -> None:
+    shipped = files("omsys.pipeline.internal").joinpath("coverage.json").read_text("utf-8")
+    assert json.loads(shipped) == coverage(), "run `pixi run reference-docs`"
 
 
 def test_the_refusals_name_shipped_benchmarks_and_engines() -> None:

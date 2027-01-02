@@ -749,6 +749,38 @@ def _checks(record: dict[str, Any]) -> list[Block]:
     ]
 
 
+def _credibility(record: dict[str, Any]) -> list[Block]:
+    """Say what is known of the result, and what nobody checked (ADR 0107)."""
+    made = record.get("credibility")
+    if not made:
+        return []
+    return [
+        Heading(2, "What is known of this result"),
+        Paragraph(
+            (
+                "What was checked, and what was not. The checks are of the solve: whether the "
+                "equations were solved well for the problem as it was put. Whether the model and "
+                "its data fit the real object is another question, and only measured data can "
+                "answer it.",
+            )
+        ),
+        Table(
+            ("Check", "Of", "Status", "Why"),
+            tuple(
+                (
+                    (line["check"].replace("_", " "),),
+                    ("—",) if line["subject"] is None else (Code(line["subject"]),),
+                    (line["status"].replace("_", " "),),
+                    _marked(line["reason"])
+                    if line["source"] is None
+                    else (*_marked(line["reason"] + "; see "), Code(line["source"])),
+                )
+                for line in made
+            ),
+        ),
+    ]
+
+
 def _assumptions(record: dict[str, Any]) -> list[Block]:
     """Say which assumptions of the model the results bear out (ADR 0105)."""
     made = record.get("assumptions")
@@ -769,7 +801,7 @@ def _assumptions(record: dict[str, Any]) -> list[Block]:
                     (a["assumption"].replace("_", " "),),
                     (Code(a["physics"]),),
                     (a["status"].replace("_", " "),),
-                    (a["reason"],),
+                    _marked(a["reason"]),
                     _marked(a["source"]),
                 )
                 for a in made
@@ -1023,6 +1055,7 @@ def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         _problem,
         _summary,
         _issues,
+        _credibility,
         _formulation,
         _inputs,
         *((_coupling,) if coupled else (_mesh, _backend, _convergence, _checks)),

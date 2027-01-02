@@ -1,0 +1,116 @@
+{
+  "coupled": {
+    "transient": {
+      "heat_transfer on fenicsx with thermal_flow on openfoam": [
+        "coupled/channel_on_slab",
+        "coupled/cooling_layers_bdf2",
+        "coupled/cooling_layers_implicit_euler",
+        "coupled/heated_plate",
+        "coupled/one_way_heat_flux",
+        "coupled/one_way_temperature"
+      ],
+      "heat_transfer on fenicsx with heat_transfer on fenicsx": [
+        "coupled/curved_slabs",
+        "coupled/one_way_slabs",
+        "coupled/strong_slabs",
+        "coupled/two_blocks",
+        "coupled/two_way_slabs"
+      ]
+    }
+  },
+  "heat_transfer": {
+    "steady": {
+      "fenicsx": [
+        "heat_transfer/fixed_temperature",
+        "heat_transfer/fixed_temperature_iterative",
+        "heat_transfer/linear_convection",
+        "heat_transfer/linear_convection_cube",
+        "heat_transfer/linear_heat_flux",
+        "heat_transfer/linear_iterative",
+        "heat_transfer/linear_iterative_default",
+        "heat_transfer/linear_two_ranks",
+        "heat_transfer/manufactured_hexahedra",
+        "heat_transfer/manufactured_quadrilaterals",
+        "heat_transfer/manufactured_square",
+        "heat_transfer/manufactured_two_ranks",
+        "heat_transfer/mesh_study",
+        "heat_transfer/selected_regions",
+        "heat_transfer/step_bar",
+        "heat_transfer/submicron_square",
+        "heat_transfer/wall_layer"
+      ],
+      "mfem": [
+        "heat_transfer/fixed_temperature",
+        "heat_transfer/fixed_temperature_iterative",
+        "heat_transfer/linear_convection",
+        "heat_transfer/linear_convection_cube",
+        "heat_transfer/linear_heat_flux",
+        "heat_transfer/linear_iterative",
+        "heat_transfer/linear_iterative_default",
+        "heat_transfer/manufactured_square",
+        "heat_transfer/mesh_study",
+        "heat_transfer/selected_regions",
+        "heat_transfer/step_bar",
+        "heat_transfer/submicron_square",
+        "heat_transfer/wall_layer"
+      ]
+    },
+    "transient": {
+      "fenicsx": [
+        "heat_transfer/moving_boundary",
+        "heat_transfer/time_order_bdf2",
+        "heat_transfer/time_order_crank_nicolson",
+        "heat_transfer/time_order_implicit_euler"
+      ]
+    }
+  },
+  "incompressible_flow": {
+    "steady": {
+      "openfoam": [
+        "incompressible_flow/ghia_cavity",
+        "incompressible_flow/kovasznay",
+        "incompressible_flow/kovasznay_alternating",
+        "incompressible_flow/kovasznay_leaning"
+      ]
+    }
+  },
+  "linear_elasticity": {
+    "steady": {
+      "fenicsx": [
+        "linear_elasticity/bent_block",
+        "linear_elasticity/constant_expressions",
+        "linear_elasticity/cube_tension",
+        "linear_elasticity/cylinder_mesh_study",
+        "linear_elasticity/nafems_le1",
+        "linear_elasticity/plane_strain_tension",
+        "linear_elasticity/plane_stress_tension",
+        "linear_elasticity/prescribed_displacement",
+        "linear_elasticity/pressure_tension",
+        "linear_elasticity/standing_plate",
+        "linear_elasticity/tension_two_ranks"
+      ],
+      "mfem": [
+        "linear_elasticity/constant_expressions",
+        "linear_elasticity/cube_tension",
+        "linear_elasticity/cylinder_mesh_study",
+        "linear_elasticity/nafems_le1",
+        "linear_elasticity/plane_strain_tension",
+        "linear_elasticity/plane_stress_tension",
+        "linear_elasticity/prescribed_displacement",
+        "linear_elasticity/pressure_tension",
+        "linear_elasticity/standing_plate"
+      ]
+    }
+  },
+  "thermal_flow": {
+    "transient": {
+      "openfoam": [
+        "thermal_flow/decaying_channel_bdf2",
+        "thermal_flow/decaying_channel_implicit_euler",
+        "thermal_flow/decaying_vortex",
+        "thermal_flow/heated_channel",
+        "thermal_flow/kovasznay_heat"
+      ]
+    }
+  }
+}

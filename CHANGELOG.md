@@ -97,6 +97,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - The report opens with the problem in plain words: the regions and their sizes, the materials, the conditions, and each load with the total force or heat it adds up to on the mesh. The dry run, `run.json` and `omsys query … contents` give the same (ADR 0104, [#119](https://github.com/omsys-project/omsys/issues/119)).
 - After every solve omsys checks the assumptions of the model in the results: small displacements and strains, stress below yield, and temperatures the material's properties are given for. One that may not hold is a warning. Materials take the optional `yield_strength`, `lowest_temperature` and `highest_temperature` (ADR 0105, [#116](https://github.com/omsys-project/omsys/issues/116)).
 - `omsys study`, the MCP tool `study` and `omsys start study` estimate the error of a case's mesh: they solve it on coarser meshes too and give, for each quantity asked for, the observed order, the extrapolated value and the grid convergence index, or say why there is none. Benchmarks can check such a study with the rule `mesh_study` (ADR 0106).
+- Every run says what is known of its result: which checks passed, failed or gave a warning, and which were not done, in `run.json`, the report, the result of `omsys run` and `omsys query … checks`. `omsys study` and `omsys compare` add what they found to the runs they make. There is no score, and comparison with measured data is always listed as not done (ADR 0107).
 
 ### Changed
 

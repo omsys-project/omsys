@@ -95,7 +95,7 @@ format = "ruff format . && ruff check --fix ."
 typecheck = "mypy && mypy --strict tests/pipeline"
 test = "pytest"
 imports = "lint-imports"
-reference-docs = "python tools/render_reference_docs.py"
+reference-docs = "python tools/record_coverage.py && python tools/render_reference_docs.py"
 agent-transcripts = { cmd = "python tools/record_agent_transcripts.py", description = "Record the worked MCP transcripts in docs/agents from real runs" }
 codegen = "datamodel-codegen"
 # Regenerate, then fail if the committed classes differ (ADR 0005: never edited by hand).

@@ -485,6 +485,23 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
             {"assumption": name, "physics": "body", "status": "not_evaluated"}
             for name in ("below_highest_temperature", "above_lowest_temperature")
         ],
+        # No benchmark covers a fake, and nothing else was done either.
+        "credibility": {
+            "failed": [],
+            "warning": [],
+            "not_evaluated": [
+                "convergence",
+                "balance of body",
+                "below_highest_temperature of body",
+                "above_lowest_temperature of body",
+                "mesh_quality",
+                "mesh_study",
+                "other_engine",
+                "benchmarks",
+                "validation",
+            ],
+            "passed": [],
+        },
         "backend": "fake",
         "selection": None,  # the backend was not chosen by omsys: it is the only one
         "attempts": None,  # no --retry-alternatives

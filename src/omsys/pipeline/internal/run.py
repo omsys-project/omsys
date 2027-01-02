@@ -60,6 +60,7 @@ from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
 from omsys.pipeline.internal import coupling, statement
 from omsys.pipeline.internal.assumptions import assumptions
 from omsys.pipeline.internal.checks import post_solve
+from omsys.pipeline.internal.credibility import summary
 from omsys.pipeline.internal.environments import (
     EnvironmentNotDescribed,
     EnvironmentRecord,
@@ -1129,7 +1130,7 @@ class _Record:
                 )
                 seconds.append(step.seconds)
         finished = dt.datetime.now(dt.UTC)
-        return {
+        record = {
             "record": RECORD_VERSION,
             "omsys": __version__,
             "status": self.status,
@@ -1162,6 +1163,9 @@ class _Record:
                 "results": self.result_digests,
             },
         }
+        blocks = {name: block.record() for name, block in self.blocks.items()}
+        record["credibility"] = summary(record, blocks)
+        return record
 
     def mesh_summary(self) -> dict[str, Any] | None:
         """Return the size of the mesh and of its regions, once there is one."""

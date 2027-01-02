@@ -30,6 +30,7 @@ from omsys.model.validation import ValidationResult, validate_case, validate_cas
 from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
 from omsys.pipeline.internal import coupling
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
+from omsys.pipeline.internal.credibility import brief
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
 from omsys.pipeline.internal.query import Point, QueryError, block_of
 from omsys.pipeline.internal.query import query as answer
@@ -676,6 +677,7 @@ def run(
         "report": {"markdown": REPORT_FILES[0], "html": REPORT_FILES[1]} if reports else None,
         "checks": _checks(done.record.get("post_solve")),
         "assumptions": _assumptions(done.record.get("assumptions")),
+        "credibility": brief(done.record.get("credibility")),
         "backend": None
         if blocks is not None
         else _ran(done.record)
