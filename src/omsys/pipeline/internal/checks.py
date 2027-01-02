@@ -68,10 +68,18 @@ at most TOLERANCE of the terms. Beyond that the check cannot tell a wrong result
 the residual: a balance off by more than a direct solve's allowance but within that
 bound as well is not checked, and one off by more than both fails (ADR 0080)."""
 
-PRIMARY = {"heat_transfer": "temperature", "linear_elasticity": "displacement"}
+PRIMARY = {
+    "heat_transfer": "temperature",
+    "linear_elasticity": "displacement",
+    "hyperelasticity": "displacement",
+}
 """The field each balance is computed from."""
 
-STIFFNESS = {"heat_transfer": "conductivity", "linear_elasticity": "youngs_modulus"}
+STIFFNESS = {
+    "heat_transfer": "conductivity",
+    "linear_elasticity": "youngs_modulus",
+    "hyperelasticity": "youngs_modulus",
+}
 """The material property that turns the field into what the balance adds up."""
 
 
@@ -560,6 +568,32 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
     def given(at: str) -> bool:
         return b.expression(*(f"{at}/{axis}" for axis in axes))
 
+    def pressure(at: str, condition: dict[str, Any], t: float) -> Term:
+        """Return the force of a pressure, on the deformed body where the physics follows it."""
+        region = condition["boundary"]
+        body = b
+        if block["type"] == "hyperelasticity":
+            moved = b.last.points + b.last.values[:, :3]
+            b.region(region)  # found on the undeformed body
+            body = replace(b, last=replace(b.last, points=moved), cache={}, facets=None)
+
+        def push(index: int) -> Callable[[Points], Any]:
+            def values(w: Points) -> Any:
+                # the same points before the deformation, where the case gives the pressure
+                p = b.value(f"{at}/value", condition["value"], b.points(region, True, index).x, t)
+                assert w.normals is not None
+                return -p[:, :, None] * w.normals[:, :, :width]
+
+            return values
+
+        fine = body.points(region, True)
+        found, spread = fine.integrate(push(QUADRATURE)(fine)), 0.0
+        if b.expression(f"{at}/value"):
+            coarse = body.points(region, True, COARSE_RULE)
+            rough = coarse.integrate(push(COARSE_RULE)(coarse))
+            spread = MARGIN * _norm([x - y for x, y in zip(found, rough, strict=True)])
+        return Term("pressure", found, at, spread)
+
     def loads(t: float) -> list[Term]:
         terms = []
         if block.get("body_force") is not None:
@@ -579,16 +613,7 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
                 load = traction if given(f"{at}/value") else None
                 terms.append(b.term("traction", at, condition["boundary"], traction, load=load))
             elif kind == "pressure":
-
-                def push(w: Points, at: str = at, c: dict[str, Any] = condition) -> Any:
-                    p = b.value(f"{at}/value", c["value"], w.x, t)
-                    assert w.normals is not None
-                    return -p[:, :, None] * w.normals[:, :, :width]
-
-                load = push if b.expression(f"{at}/value") else None
-                terms.append(
-                    b.term("pressure", at, condition["boundary"], push, normals=True, load=load)
-                )
+                terms.append(pressure(at, condition, t))
         return terms
 
     def supports() -> list[Term]:
@@ -641,6 +666,7 @@ HELD = ("displacement", "symmetry")
 BALANCES: dict[str, Callable[[Balance, str, dict[str, Any], FieldOf], list[Term]]] = {
     "heat_transfer": heat,
     "linear_elasticity": elasticity,
+    "hyperelasticity": elasticity,
 }
 
 

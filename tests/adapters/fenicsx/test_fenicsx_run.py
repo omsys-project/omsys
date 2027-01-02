@@ -180,6 +180,7 @@ SWEEP = {
     "unit_square.yaml": ("succeeded", []),
     "elastic_symmetry.yaml": ("succeeded", []),
     "adaptive_plate.yaml": ("succeeded", []),
+    "rubber_plate.yaml": ("succeeded", []),
     "vibrating_plate.yaml": ("succeeded", []),
     "combined_shapes.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),

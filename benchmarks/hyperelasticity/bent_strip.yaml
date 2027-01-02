@@ -1,0 +1,55 @@
+benchmark: omsys-benchmark/v1
+title: A thin strip bent far over by a force at its end
+description: >-
+  Large displacements and rotations with small strains. The end must land where the theory of thin
+  beams in large deflection puts it, 75 mm from where it began on a length of 100 mm.
+problem: |
+  A strip of length $L = 100$ mm and thickness $h = 2$ mm, with $E = 10$ MPa and $\nu = 0$, is clamped at
+  one end. A force $P$ per unit width pulls the other end along $y$, and keeps its direction as the strip
+  turns. With $I = h^3/12$, the load is $P L^2 / (E I) = 4$.
+
+  The slope $\theta(s)$ of a thin inextensible strip follows
+
+  $$E I\,\theta'' = -P \cos\theta, \qquad \theta(0) = 0, \quad \theta'(L) = 0,$$
+
+  and its end moves by $\int_0^L (\cos\theta - 1)\,ds = -32.894$ mm and $\int_0^L \sin\theta\,ds = 66.996$ mm. The
+  theory of small deflections gives 0 and 133 mm.
+
+  The two values were found by integrating this equation with the classical Runge-Kutta method in 2000
+  steps, and bisecting on the curvature at the clamp until the end had none. They were not read from a
+  table. The strip has a thickness and shears a little, which the theory of thin beams leaves out.
+source: 'K. E. Bisshopp and D. C. Drucker, "Large deflection of cantilever beams", Quarterly of Applied
+  Mathematics 3(3), 272-275, 1945.'
+case: bent_strip.case.yaml
+published:
+  source:
+    authors: [K. E. Bisshopp, D. C. Drucker]
+    title: Large deflection of cantilever beams
+    publication: Quarterly of Applied Mathematics 3(3), 272-275
+    year: 1945
+  values:
+    - name: end_x
+      field: displacement
+      component: 0
+      point: [0.1, 0, 0]
+      value: -0.032894
+      location: the paper's equation, integrated numerically for a load of 4; not one of its printed values
+    - name: end_y
+      field: displacement
+      component: 1
+      point: [0.1, 0, 0]
+      value: 0.066996
+      location: the paper's equation, integrated numerically for a load of 4; not one of its printed values
+rules:
+  - rule: point_value
+    value: end_x
+    tolerance: 0.002
+    reason: >-
+      omsys's own bound: the thickness and the shear, which the theory leaves out, are of the order of
+      (h/L)^2 = 0.0004
+  - rule: point_value
+    value: end_y
+    tolerance: 0.002
+    reason: >-
+      omsys's own bound: the thickness and the shear, which the theory leaves out, are of the order of
+      (h/L)^2 = 0.0004

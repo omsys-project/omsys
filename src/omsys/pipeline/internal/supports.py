@@ -15,6 +15,7 @@ from typing import Any
 
 from omsys.model.errors import Issue
 from omsys.model.pointers import escape
+from omsys.model.validation import SOLIDS
 from omsys.pipeline.interfaces import Mesh
 from omsys.pipeline.internal.msh import MeshUnreadable, read_boundaries
 
@@ -168,7 +169,7 @@ def support_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
 
     A mesh this cannot read is left to the backend, which has to read it too.
     """
-    elastic = {n: b for n, b in data["physics"].items() if b["type"] == "linear_elasticity"}
+    elastic = {n: b for n, b in data["physics"].items() if b["type"] in SOLIDS}
     if not elastic or mesh.format != "msh4":
         return []
     try:

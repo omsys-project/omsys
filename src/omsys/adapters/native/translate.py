@@ -10,11 +10,13 @@ import math
 from collections.abc import Sequence
 from typing import Any, Literal
 
+from omsys.model.catalog import character_of
 from omsys.model.errors import Issue
 from omsys.model.generated import plain
 from omsys.model.generated.omsys_v0_1 import (
     DisplacementCondition,
     HeatTransfer,
+    Hyperelasticity,
     LinearElasticity,
     Material,
     PropertyTable,
@@ -55,8 +57,8 @@ def physics_issues(case: SICase) -> list[Issue]:
     """
     issues: list[Issue] = []
     solver = case.case.solver
-    changing = [p for name in case.case.physics for p in case.changing_properties(plain(name))]
-    if solver is not None and solver.nonlinear is not None and not changing:
+    nonlinear = any(_nonlinear(case, plain(name)) for name in case.case.physics)
+    if solver is not None and solver.nonlinear is not None and not nonlinear:
         issues.append(
             Issue(
                 "backend.setting_not_used",
@@ -67,7 +69,7 @@ def physics_issues(case: SICase) -> list[Issue]:
         )
     for name, block in case.case.physics.items():
         physics = block.root
-        if isinstance(physics, LinearElasticity):
+        if isinstance(physics, LinearElasticity | Hyperelasticity):
             if case.analysis == "steady":  # in time, inertia holds the body (ADR 0119)
                 issues += _elasticity_issues(plain(name), physics, known_dimension(case))
             continue
@@ -94,7 +96,9 @@ def known_dimension(case: SICase) -> int | None:
     return shape_dimension(geometry.model_dump(exclude_none=True)) if geometry else None
 
 
-def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | None) -> list[Issue]:
+def _elasticity_issues(
+    name: str, physics: LinearElasticity | Hyperelasticity, dimension: int | None
+) -> list[Issue]:
     """Report an axis along which no displacement is prescribed: the body would slide.
 
     ``z`` is checked here only when the geometry is known to be three-dimensional;
@@ -166,7 +170,7 @@ def problem_fields(
     name = plain(name)
     physics = block.root
     base = f"/physics/{name}"
-    if not isinstance(physics, HeatTransfer | LinearElasticity):
+    if not isinstance(physics, HeatTransfer | LinearElasticity | Hyperelasticity):
         raise TypeError(f"no native problem for {physics.type!r}")
     fields: dict[str, Any] = {
         "mesh": "mesh.msh",
@@ -183,6 +187,16 @@ def problem_fields(
         ],
         "linear": linear_settings(case, default_preconditioner),
     }
+    if isinstance(physics, Hyperelasticity):
+        return fields | {
+            "elasticity": Elasticity(
+                model="neo_hookean",
+                plane=plain(physics.plane),
+                body_force=vector_components(case, f"{base}/body_force", physics.body_force),
+                conditions=_elastic_conditions(case, base, physics, mesh),
+            ),
+            "nonlinear": newton_settings(case, base),
+        }
     if isinstance(physics, LinearElasticity):
         return fields | {
             "elasticity": _elasticity(case, base, physics, mesh),
@@ -191,10 +205,12 @@ def problem_fields(
     return fields | _heat(case, base, physics, mesh)
 
 
-def _names(physics: HeatTransfer | LinearElasticity) -> tuple[str, ...]:
+def _names(physics: HeatTransfer | LinearElasticity | Hyperelasticity) -> tuple[str, ...]:
     """Return the material properties the physics uses, as the case states it."""
     if isinstance(physics, HeatTransfer):
         return ("conductivity", "density", "specific_heat")
+    if isinstance(physics, Hyperelasticity):
+        return ("youngs_modulus", "poisson_ratio")
     expands = ("thermal_expansion",) if physics.temperature is not None else ()
     return ("youngs_modulus", "poisson_ratio", "density", *expands)
 
@@ -251,9 +267,16 @@ def property_value(case: SICase, name: str, material: dict[str, Any], prop: str)
     return value(case, f"/materials/{escape(name)}/{escape(prop)}", given)
 
 
+def _nonlinear(case: SICase, block: str) -> bool:
+    """Return whether a physics block needs Newton's iteration, as its character says."""
+    physics = next(b.root for n, b in case.case.physics.items() if plain(n) == block)
+    character = character_of(physics.type, case.analysis, case.changing_properties(block))
+    return character is not None and character["linearity"] == "nonlinear"
+
+
 def newton_settings(case: SICase, base: str) -> NewtonSettings | None:
     """Return when Newton's iteration stops; None for a linear problem."""
-    if not case.changing_properties(tokens(base)[-1]):
+    if not _nonlinear(case, tokens(base)[-1]):
         return None
     given = case.case.solver.nonlinear if case.case.solver else None
     asked = given.model_dump(exclude_none=True) if given is not None else {}
@@ -307,8 +330,10 @@ def written_times(output: Any, start: float, end: float) -> list[float]:
     return [start, *(at for at in asked if start + near < at < end - near), end]
 
 
-def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) -> Elasticity:
-    """Translate a ``linear_elasticity`` block (ADR 0066)."""
+def _elastic_conditions(
+    case: SICase, base: str, physics: LinearElasticity | Hyperelasticity, mesh: Mesh
+) -> list[ElasticCondition]:
+    """Translate the boundary conditions of an elastic body."""
     conditions = []
     for i, entry in enumerate(physics.boundary_conditions or []):
         condition = plain(entry)
@@ -328,6 +353,11 @@ def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) 
         else:
             pressure = value(case, f"{pointer}/value", condition.value)
             conditions.append(ElasticCondition(type="pressure", pressure=pressure, **common))
+    return conditions
+
+
+def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) -> Elasticity:
+    """Translate a ``linear_elasticity`` block (ADR 0066)."""
     return Elasticity(
         plane=plain(physics.plane),
         body_force=vector_components(case, f"{base}/body_force", physics.body_force),
@@ -338,7 +368,7 @@ def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) 
             case, f"{base}/initial_velocity", physics.initial_velocity
         ),
         **_thermal(case, base, physics),
-        conditions=conditions,
+        conditions=_elastic_conditions(case, base, physics, mesh),
     )
 
 

@@ -1,0 +1,18 @@
+# A rubber plate pulled to half as long again, with a pressure that follows its side.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.25 m}
+materials: {rubber: {youngs_modulus: 1 MPa, poisson_ratio: 0.3}}
+physics:
+  plate:
+    type: hyperelasticity
+    model: neo_hookean
+    region: domain
+    material: rubber
+    plane: strain
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m, y: 0 m}
+      - {boundary: xmax, type: displacement, x: 0.5 m, y: 0 m}
+      - {boundary: ymin, type: symmetry}
+      - {boundary: ymax, type: pressure, value: 10 kPa}

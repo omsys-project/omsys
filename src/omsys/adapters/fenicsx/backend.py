@@ -98,6 +98,12 @@ class FenicsxBackend:
                     properties=["constant", "position"],
                     time_stepping=["output"],
                 ),
+                "hyperelasticity": PhysicsSupport(
+                    boundary_conditions=["displacement", "symmetry", "traction", "pressure"],
+                    analyses=["steady"],
+                    several_domains=True,
+                    properties=["constant", "position"],
+                ),
             },
             mesh_formats=["msh4"],
             solver_choices=True,

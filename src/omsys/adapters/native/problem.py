@@ -75,8 +75,9 @@ class ElasticCondition(Message):
 
 
 class Elasticity(Message):
-    """Linear elasticity, for the ``linear_elasticity`` catalog entry (ADR 0066)."""
+    """An elastic body: ``linear_elasticity`` (ADR 0066) or ``hyperelasticity`` (ADR 0121)."""
 
+    model: Literal["linear", "neo_hookean"] = "linear"
     plane: Literal["stress", "strain"] | None
     """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
     body_force: dict[Axis, Value] = Field(default_factory=dict)

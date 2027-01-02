@@ -1,0 +1,19 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: box, min: [0 m, 0 m, 0 m], max: [1 m, 1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.5 m}
+materials:
+  rubber: {youngs_modulus: 1 MPa, poisson_ratio: 0.25}
+physics:
+  block:
+    type: hyperelasticity
+    model: neo_hookean
+    region: domain
+    material: rubber
+    boundary_conditions:
+      - {boundary: xmin, type: symmetry}
+      - {boundary: ymin, type: symmetry}
+      - {boundary: zmin, type: symmetry}
+      - {boundary: xmax, type: pressure, value: {expression: "0.4*(1 - 0.8^2)/0.8^3 - 0.4*3*log(0.8)/0.8^3", unit: MPa}}
+      - {boundary: ymax, type: pressure, value: {expression: "0.4*(1 - 0.8^2)/0.8^3 - 0.4*3*log(0.8)/0.8^3", unit: MPa}}
+      - {boundary: zmax, type: pressure, value: {expression: "0.4*(1 - 0.8^2)/0.8^3 - 0.4*3*log(0.8)/0.8^3", unit: MPa}}

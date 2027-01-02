@@ -14,7 +14,7 @@ from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.domains import domains_of
-from omsys.model.validation import blocks_taken_from
+from omsys.model.validation import SOLIDS, blocks_taken_from
 
 from ..interfaces import SICase
 from .checks import Balance, NotChecked, Points
@@ -87,7 +87,7 @@ def _loads(name: str, block: Case) -> Iterator[Case]:
             ("source", f"{at}/source", region, block["source"], "heat")
             for region in domains_of(block)
         ]
-    if kind == "linear_elasticity" and block.get("body_force") is not None:
+    if kind in SOLIDS and block.get("body_force") is not None:
         given += [
             ("body_force", f"{at}/body_force", region, block["body_force"], "force")
             for region in domains_of(block)
@@ -96,7 +96,7 @@ def _loads(name: str, block: Case) -> Iterator[Case]:
         pointer, where = f"{at}/boundary_conditions/{i}", condition["boundary"]
         if condition["type"] == "heat_flux":
             given.append(("heat_flux", pointer, where, condition["value"], "heat"))
-        elif kind == "linear_elasticity" and condition["type"] in ("traction", "pressure"):
+        elif kind in SOLIDS and condition["type"] in ("traction", "pressure"):
             given.append((condition["type"], pointer, where, condition["value"], "force"))
     for load, pointer, region, value, quantity in given:
         yield {
@@ -340,7 +340,7 @@ class _Words:
                 )
             elif kind == "slip":
                 text = "nothing flows through, and nothing holds the fluid back along it"
-            elif kind == "pressure" and block["type"] != "linear_elasticity":
+            elif kind == "pressure" and block["type"] not in SOLIDS:
                 text = f"open, at a pressure of {self.vector(f'{at}/value', c['value'])}"
             else:
                 continue  # a load
@@ -370,6 +370,7 @@ class _Words:
         default = {
             "heat_transfer": "insulated",
             "linear_elasticity": "free",
+            "hyperelasticity": "free",
             "thermal_flow": "without heat conducted through it",
         }.get(block["type"])
         if default is None:

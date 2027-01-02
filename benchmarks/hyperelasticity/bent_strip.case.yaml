@@ -1,0 +1,17 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 mm, -1 mm], max: [100 mm, 1 mm]}
+mesh: {generator: gmsh, size: 1 mm, order: 2}
+materials:
+  rubber: {youngs_modulus: 10 MPa, poisson_ratio: 0}
+physics:
+  strip:
+    type: hyperelasticity
+    model: neo_hookean
+    region: domain
+    material: rubber
+    plane: strain
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m, y: 0 m}
+      # 4 EI / (L^2 h) with I = h^3 / 12
+      - {boundary: xmax, type: traction, value: {y: {expression: "10e6*0.002^2/(3*0.1^2)", unit: Pa}}}

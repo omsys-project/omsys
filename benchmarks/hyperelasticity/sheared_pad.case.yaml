@@ -1,0 +1,18 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: sheared_pad.geo}
+mesh: {generator: gmsh, size: 0.1 m}
+materials:
+  rubber: {youngs_modulus: 1 MPa, poisson_ratio: 0.25}
+physics:
+  pad:
+    type: hyperelasticity
+    model: neo_hookean
+    region: domain
+    material: rubber
+    plane: strain
+    body_force: {x: 0.4 MN/m^3}
+    boundary_conditions:
+      - {boundary: ymin, type: displacement, x: 0 m, y: 0 m}
+      - {boundary: xmin, type: traction, value: {y: {expression: "-0.4*(1 - y)", unit: MPa}}}
+      - {boundary: xmax, type: traction, value: {y: {expression: "0.4*(1 - y)", unit: MPa}}}

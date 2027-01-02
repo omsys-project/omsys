@@ -1286,6 +1286,9 @@ def conflicting_condition_issues(
     return issues
 
 
+SOLIDS = ("linear_elasticity", "hyperelasticity")
+"""The physics whose unknown is the displacement of a body."""
+
 FLOWS = ("incompressible_flow", "thermal_flow")
 """Physics whose every boundary needs a condition on the flow (ADR 0083, ADR 0093)."""
 FLOW_CONDITIONS = ("velocity", "slip", "pressure")

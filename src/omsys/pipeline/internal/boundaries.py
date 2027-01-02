@@ -21,6 +21,7 @@ from omsys.pipeline.internal.msh import MeshUnreadable, read_gmsh
 INNER = {
     "heat_transfer": {"heat_flux", "convection"},
     "linear_elasticity": {"traction", "pressure"},
+    "hyperelasticity": {"traction", "pressure"},
 }
 """The conditions that act on the outside of a body, by physics."""
 

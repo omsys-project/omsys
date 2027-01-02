@@ -214,6 +214,13 @@ class DomainMaterials(
     """
 
 
+class LargePlaneModel(RootModel[Literal["strain"]]):
+    root: Annotated[Literal["strain"], Field(title="LargePlaneModel")]
+    """
+    On a two-dimensional mesh, required: `strain`, for a long body that keeps its thickness. Not allowed on a three-dimensional mesh.
+    """
+
+
 class PlaneModel(RootModel[Literal["stress", "strain"]]):
     root: Annotated[Literal["stress", "strain"], Field(title="PlaneModel")]
     """
@@ -946,6 +953,42 @@ class HeatTransfer(BaseModel):
     """
 
 
+class Hyperelasticity(BaseModel):
+    """Large deformations of a rubber-like, isotropic solid at rest (catalog entry `hyperelasticity`)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["hyperelasticity"]
+    region: Name | None = None
+    """
+    The domain region the physics applies to.
+    """
+    material: Name | None = None
+    """
+    Name of a material in `materials`.
+    """
+    materials: DomainMaterials | None = None
+    model: Literal["neo_hookean"]
+    """
+    How the stress follows from the deformation. `neo_hookean`: the compressible neo-Hookean model.
+    """
+    plane: Annotated[LargePlaneModel | None, Field(title="LargePlaneModel")] = None
+    """
+    On a two-dimensional mesh, required: `strain`, for a long body that keeps its thickness. Not allowed on a three-dimensional mesh.
+    """
+    body_force: Annotated[
+        VectorField | None, Field(json_schema_extra={"x-omsys-dimension": "force_density"})
+    ] = None
+    """
+    Body force f per unit of undeformed volume. Default 0.
+    """
+    boundary_conditions: list[LinearElasticityBc] | None = None
+    """
+    Conditions on boundary regions. Boundaries without a condition are free of traction.
+    """
+
+
 class LinearElasticity(BaseModel):
     """Small deformations of a linear elastic, isotropic solid at rest (catalog entry `linear_elasticity`)."""
 
@@ -1099,9 +1142,11 @@ class Geometry(RootModel[GeometryFile | Rectangle | Disk | Box | Cylinder | Comb
     """
 
 
-class PhysicsBlock(RootModel[HeatTransfer | LinearElasticity | IncompressibleFlow | ThermalFlow]):
+class PhysicsBlock(
+    RootModel[HeatTransfer | LinearElasticity | Hyperelasticity | IncompressibleFlow | ThermalFlow]
+):
     root: Annotated[
-        HeatTransfer | LinearElasticity | IncompressibleFlow | ThermalFlow,
+        HeatTransfer | LinearElasticity | Hyperelasticity | IncompressibleFlow | ThermalFlow,
         Field(title="PhysicsBlock"),
     ]
     """

@@ -190,3 +190,27 @@ def test_a_step_that_would_be_too_short_stops_the_run(tmp_path: Path) -> None:
     text = PLATE.replace("tolerance: 2 K", "tolerance: 1e-6 K, min_step: 0.5 s")
     (issue,) = run_on("fenicsx", tmp_path, text).issues
     assert (issue.code, issue.pointer) == ("backend.step_too_short", "/solver/time/adaptive")
+
+
+RUBBER = (VALID / "rubber_plate.yaml").read_text("utf-8")
+
+
+@pytest.mark.parametrize(
+    "extra", ["", "resources: {ranks: 2}", "solver: {linear: {method: iterative}}"]
+)
+def test_a_rubber_body_squeezed_far_is_in_balance(extra: str, tmp_path: Path) -> None:
+    """Moved at once, the boundary would turn elements inside out, so the load is raised."""
+    text = RUBBER.replace("x: 0.5 m", "x: -0.6 m") + extra
+    result = run_on("fenicsx", tmp_path, text)
+    assert result.ok, result.issues
+    (balance,) = [c for c in result.record["post_solve"] if c["check"] == "balance"]
+    assert balance["status"] == "passed"
+    texts = [m["text"] for m in result.record["diagnostics"]["messages"]]
+    assert any(t.startswith("the load was raised in") for t in texts)
+
+
+def test_a_load_without_equilibrium_says_how_far_it_got(tmp_path: Path) -> None:
+    text = RUBBER.replace("value: 10 kPa", "value: -5 MPa")
+    (issue,) = run_on("fenicsx", tmp_path, text).issues
+    assert (issue.code, issue.pointer) == ("backend.solver_failed", "/physics/plate")
+    assert "of the load" in issue.message and issue.fix

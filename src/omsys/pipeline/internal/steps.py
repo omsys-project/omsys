@@ -18,6 +18,7 @@ from omsys.model.errors import Issue
 from omsys.model.generated import plain
 from omsys.model.pointers import escape
 from omsys.model.validation import (
+    SOLIDS,
     THERMAL_CONDITIONS,
     conflicting_condition_issues,
     mesh_dimension_issues,
@@ -160,7 +161,7 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                     found=str(len(domains)),
                 )
             )
-        elif physics.type == "linear_elasticity" and len(set(domains.values())) > 1:
+        elif physics.type in SOLIDS and len(set(domains.values())) > 1:
             issues.append(
                 Issue(
                     "backend.stress_smoothed",

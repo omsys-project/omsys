@@ -18,6 +18,7 @@ failed run never waits for its wall time.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 import sys
@@ -28,6 +29,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import basix
 import numpy as np
 import ufl
 from dolfinx import fem, io, la
@@ -274,7 +276,7 @@ class Solver:
         Each is taken on its own domain. With the solution ``T``, those that depend on it are
         checked, and that every table covers it; without it, the others.
         """
-        physics = "heat_transfer" if self.problem.elasticity is None else "linear_elasticity"
+        physics = "heat_transfer" if self.problem.elasticity is None else self.solid()
         space = self.V if self.problem.elasticity is None else self.V.sub(0).collapse()[0]
         for domain, name in [(d, n) for d in self.problem.domains for n in names]:
             given, pointer = domain.properties[name], f"{domain.material}/{name}"
@@ -483,8 +485,12 @@ class Solver:
                 time=t,
                 values=[float(self.comm.allreduce(supplied, op=MPI.SUM))],
             )
-        held = problem.held if isinstance(problem, HeldProblem) else []
-        if not bcs and not isinstance(problem, HeldProblem):
+        held: list[Direction] | None = None
+        if isinstance(problem, HeldProblem):
+            held, bcs = problem.held, []
+        elif isinstance(problem, Newton) and problem.raised is not None:
+            held, bcs = problem.raised.held, []
+        elif not bcs:
             return
         u = problem.u
         residual = la.vector(
@@ -509,14 +515,14 @@ class Solver:
             taken[mine] = True
             values = totals.setdefault(pointer, [0.0] * width)
             values[axis or 0] += float(np.sum(residual.array[mine]))
-        if isinstance(problem, HeldProblem):
+        if held is not None:
             assert self.problem.elasticity is not None
             totals = {
                 c.pointer: [0.0] * width
                 for c in self.problem.elasticity.conditions
                 if c.type in ("displacement", "symmetry")
             }
-        for d in held:
+        for d in held or []:
             part = float(d.along @ residual.array[d.node * width : (d.node + 1) * width])
             values = totals[d.pointer]
             for k, c in enumerate(d.along.tolist()):
@@ -977,6 +983,9 @@ class Solver:
         if self.problem.time is not None:
             self.solve_motion(self.problem.time)
             return
+        if elasticity.model == "neo_hookean":
+            self.solve_large_deformation()
+            return
 
         start = time.perf_counter()
         u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
@@ -988,6 +997,10 @@ class Solver:
         self.check(problem, ELASTICITY_FIELDS[0], None)
         self.timings["solve"] = time.perf_counter() - start
 
+        self.write_rest(uh, warmer)
+
+    def write_rest(self, uh: fem.Function, warmer: Any) -> None:
+        """Compute the stresses of a body at rest, and write its fields."""
         start = time.perf_counter()
         stresses = self.stresses(uh, warmer)
         for project in stresses.values():
@@ -1000,6 +1013,131 @@ class Solver:
             output = self.directory / f"{name}.vtkhdf"
             vtkhdf.write_mesh(str(output), self.mesh)
             self.write(output, field, 0.0)
+
+    def solid(self) -> str:
+        """Return the catalog entry of the elastic body."""
+        assert self.problem.elasticity is not None
+        linear = self.problem.elasticity.model == "linear"
+        return "linear_elasticity" if linear else "hyperelasticity"
+
+    def solve_large_deformation(self) -> None:
+        """Solve a hyperelastic body at rest, raising the load from zero (ADR 0121).
+
+        Newton's iteration is tried with the whole load. Where it does not converge, the load
+        and the prescribed displacements are raised in parts, each from the last solution.
+        """
+        settings = self.problem.nonlinear
+        assert settings is not None
+        start = time.perf_counter()
+        share = fem.Constant(self.mesh, np.float64(1.0))
+        uh, v = fem.Function(self.V), ufl.TestFunction(self.V)
+        bcs, planes = [bc for bc, _ in self.displacement_conditions(self.zero)], self.planes()
+        fixed = [self.fixed[id(bc)] for bc in bcs]
+        held = directions(self.V, fixed, planes)
+        raised = Raised(held, share, self.volume_ratio(uh))
+        newton = Newton(self, self.large_forces(uh, v, share), uh, bcs, settings, raised)
+        done, part, parts, smallest = 0.0, 1.0, 0, 2.0**-12
+        while done < 1:
+            share.value = min(done + part, 1.0)
+            before = uh.x.array.copy()
+            newton.solve()
+            if newton.converged:
+                self.check(newton, ELASTICITY_FIELDS[0], None, last=share.value == 1)
+                done, parts, part = float(share.value), parts + 1, 2 * part
+                raised.done = done
+                continue
+            uh.x.array[:] = before
+            part = (float(share.value) - done) / 2
+            if part < smallest:
+                raise CaseIssue(
+                    Issue(
+                        "backend.solver_failed",
+                        self.problem.physics,
+                        f"no equilibrium was found beyond {done:.3g} of the load: the body may "
+                        "give way or buckle there, or its elements turn inside out",
+                        fix="lower the load or refine the mesh; near a load where the body "
+                        "buckles, prescribe a displacement instead of a force",
+                    )
+                )
+        self.timings["solve"] = time.perf_counter() - start
+        text = "the load was applied at once" if parts == 1 else f"the load was raised in {parts}"
+        self.messages.append(
+            EngineMessage(severity="info", text=text if parts == 1 else f"{text} parts")
+        )
+        self.write_rest(uh, None)
+
+    def gradient(self, u: Any) -> Any:
+        """Return the deformation gradient F = I + grad u."""
+        return ufl.Identity(self.problem.dimension) + ufl.grad(u)
+
+    def volume_ratio(self, u: fem.Function) -> Callable[[], float]:
+        """Return a function that finds the smallest det F at the points of integration."""
+        cell = self.mesh.basix_cell()
+        points, _ = basix.make_quadrature(cell, 2 * self.degree)
+        ratio = fem.Expression(ufl.det(self.gradient(u)), points, comm=self.mesh.comm)
+        cells = np.arange(
+            self.mesh.topology.index_map(self.mesh.topology.dim).size_local, dtype=np.int32
+        )
+
+        def smallest() -> float:
+            found = ratio.eval(self.mesh, cells)
+            least = float(np.min(found, initial=np.inf))
+            least = -math.inf if math.isnan(least) else least
+            return float(self.comm.allreduce(least, op=MPI.MIN))
+
+        return smallest
+
+    def large_forces(self, u: fem.Function, v: Any, share: Any) -> Any:
+        """Return the residual of a hyperelastic body under a ``share`` of its loads."""
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        F = self.gradient(u)
+        volume, turned = ufl.det(F), ufl.inv(F).T
+        form = sum(
+            ufl.inner(of.mu * (F - turned) + of.lam * ufl.ln(volume) * turned, ufl.grad(v)) * dx
+            for of, dx in self.materials
+        )
+        if elasticity.body_force:
+            pointer = f"{self.problem.physics}/body_force"
+            force = self.vector(elasticity.body_force, pointer, self.zero)
+            form -= share * ufl.inner(force, v) * self.dx
+        normal = ufl.FacetNormal(self.mesh)
+        for condition in elasticity.conditions:
+            ds, pointer = self.ds(condition.tag), f"{condition.pointer}/value"
+            if condition.type == "traction":
+                traction = self.vector(condition.components, pointer, self.zero)
+                form -= share * ufl.inner(traction, v) * ds
+            elif condition.type == "pressure":
+                pressure = self.value(condition.pressure, self.zero, pointer)
+                form += share * pressure * volume * ufl.inner(turned * normal, v) * ds
+        return form
+
+    def cauchy(self, u: Any, of: ElasticConstants, warm: Any) -> Any:
+        """Return the stress of a displacement as a 3-by-3 tensor."""
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        if elasticity.model == "neo_hookean":
+            F = self.gradient(u)
+            volume = ufl.det(F)
+            identity = ufl.Identity(self.problem.dimension)
+            outward = of.lam * ufl.ln(volume) / volume
+            sigma = of.mu / volume * (F * F.T - identity) + outward * identity
+            szz = outward  # in plane strain the thickness stays
+        else:
+            sigma = self.in_plane(u, of) - of.thermal * warm * ufl.Identity(self.problem.dimension)
+            # The out-of-plane stress: 0 in plane stress, lambda tr(eps) in plane strain.
+            szz = 0.0
+            if elasticity.plane == "strain":
+                szz = of.lam * ufl.tr(self.strain(u)) - of.thermal_zz * warm
+        if self.problem.dimension == 3:
+            return sigma
+        return ufl.as_tensor(
+            [
+                [sigma[0, 0], sigma[0, 1], 0.0],
+                [sigma[1, 0], sigma[1, 1], 0.0],
+                [0.0, 0.0, szz],
+            ]
+        )
 
     def solve_motion(self, settings: TimeSettings) -> None:
         """Solve linear elasticity in time with fixed steps (ADR 0119).
@@ -1204,19 +1342,7 @@ class Solver:
         warm = 0.0 if warmer is None else warmer
         stresses, von_mises = [], []
         for of, dx in self.materials:
-            sigma = self.in_plane(u, of) - of.thermal * warm * ufl.Identity(self.problem.dimension)
-            if self.problem.dimension == 2:
-                # The out-of-plane stress: 0 in plane stress, lambda tr(eps) in plane strain.
-                szz = 0.0
-                if elasticity.plane == "strain":
-                    szz = of.lam * ufl.tr(self.strain(u)) - of.thermal_zz * warm
-                sigma = ufl.as_tensor(
-                    [
-                        [sigma[0, 0], sigma[0, 1], 0.0],
-                        [sigma[1, 0], sigma[1, 1], 0.0],
-                        [0.0, 0.0, szz],
-                    ]
-                )
+            sigma = self.cauchy(u, of, warm)
             deviator = sigma - ufl.tr(sigma) / 3 * ufl.Identity(3)
             stresses.append((sigma, dx))
             von_mises.append((ufl.sqrt(1.5 * ufl.inner(deviator, deviator)), dx))
@@ -1378,6 +1504,20 @@ class Projection:
         solver.require_finite(self.into.x.array, solver.problem.physics, "the projected stress")
 
 
+@dataclasses.dataclass
+class Raised:
+    """A load applied in parts to a body that deforms much (ADR 0121)."""
+
+    held: list[Direction]
+    """The directions held, with the whole prescribed displacements."""
+    share: fem.Constant
+    """The share of the load to apply now."""
+    volume_ratio: Callable[[], float]
+    """Finds the smallest det F, which an element turned inside out makes negative."""
+    done: float = 0.0
+    """The share that the body is in equilibrium with."""
+
+
 class Newton:
     """Newton's iteration for a residual stated in the solution itself (ADR 0110)."""
 
@@ -1388,20 +1528,30 @@ class Newton:
         u: fem.Function,
         bcs: list[fem.DirichletBC],
         settings: NewtonSettings,
+        raised: Raised | None = None,
     ) -> None:
-        """Solve ``form`` = 0 for ``u``, which holds the first guess and then the solution."""
+        """Solve ``form`` = 0 for ``u``, which holds the first guess and then the solution.
+
+        ``raised`` is for a load applied in parts; it then says what is held, not ``bcs``.
+        """
         self.form, self.u, self.bcs, self.settings = form, u, bcs, settings
+        self.raised = raised
         self.iterations, self.residual, self.converged = 0, math.inf, False
         space = u.function_space
         self.unknowns = int(space.dofmap.index_map.size_global * space.dofmap.index_map_bs)
         self.change = fem.Function(space)
-        still = fem.Function(space)
         jacobian = ufl.derivative(form, u, ufl.TrialFunction(space))
+        still = []
+        for bc in bcs if raised is None else []:
+            _, _, axis = solver.fixed[id(bc)]
+            into = space if axis is None else space.sub(axis)
+            still.append(fem.dirichletbc(np.float64(0.0), bc.dof_indices()[0], into))
         self.linear = solver.linear_problem(
-            jacobian + form,
-            self.change,
-            [fem.dirichletbc(still, bc.dof_indices()[0]) for bc in bcs],
+            jacobian + form, self.change, still, held=raised is not None
         )
+        vector = solver.problem.elasticity is not None
+        if vector and petsc_options_for(solver.problem, solver.comm.size).get("pc_type") == "gamg":
+            self.linear.A.setNearNullSpace(solver.rigid_body_modes())
 
     def solve(self) -> None:
         """Iterate from ``u`` until the residual is small against the linearised system's b.
@@ -1409,14 +1559,22 @@ class Newton:
         With J the Jacobian, r the residual and du the change, J (u + du) = J u - r; the
         measure is ‖r‖ / ‖J u - r‖, which for a linear problem is that of ADR 0076.
         """
-        u, settings = self.u, self.settings
-        for bc in self.bcs:
-            bc.set(u.x.array)
-        u.x.scatter_forward()
+        u, settings, raised = self.u, self.settings, self.raised
+        if raised is None:
+            for bc in self.bcs:
+                bc.set(u.x.array)
+            u.x.scatter_forward()
         self.converged = False
         for n in range(1, settings.max_iterations + 1):
             self.iterations = n
-            self.linear.solve()  # b is -r, and 0 where the temperature is fixed
+            moving = 0.0
+            if raised is not None:  # the first change moves what is held, and the body with it
+                moving = float(raised.share.value) - raised.done if n == 1 else 0.0
+                assert isinstance(self.linear, HeldProblem)
+                self.linear.hold(
+                    [dataclasses.replace(d, value=moving * d.value) for d in raised.held]
+                )
+            self.linear.solve()  # b is -r, and 0 where the unknown is fixed
             rest, whole = self.linear.b.duplicate(), self.linear.b.duplicate()
             self.linear.A.mult(u.x.petsc_vec, whole)
             whole.axpy(1.0, self.linear.b)
@@ -1427,13 +1585,32 @@ class Newton:
             self.residual = absolute / scale if scale > 0 else absolute
             if not math.isfinite(self.residual):
                 return
-            u.x.array[:] += self.change.x.array
-            if (
+            whole_step = self.step(moving != 0)
+            if whole_step is None:
+                return
+            small = (
                 self.residual <= settings.relative_tolerance
                 or absolute <= settings.absolute_tolerance
-            ):
+            )
+            if small and whole_step and not moving:  # else the residual is not of this state
                 self.converged = True
                 return
+
+    def step(self, moving: bool) -> bool | None:
+        """Add the change, or a part of it; return whether it was whole, or None if it cannot be.
+
+        A change that would turn an element inside out is halved. One that is ``moving`` what
+        is held is taken whole or not at all.
+        """
+        u, before = self.u, self.u.x.array.copy()
+        part = 1.0
+        while part >= (1.0 if moving else 2.0**-6):
+            u.x.array[:] = before + part * self.change.x.array
+            if self.raised is None or self.raised.volume_ratio() > 0:
+                return part == 1.0
+            part /= 2
+        u.x.array[:] = before
+        return None
 
 
 def depends_on_temperature(given: Property) -> bool:

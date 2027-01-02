@@ -543,6 +543,7 @@
       "oneOf": [
         { "$ref": "#/$defs/heat_transfer" },
         { "$ref": "#/$defs/linear_elasticity" },
+        { "$ref": "#/$defs/hyperelasticity" },
         { "$ref": "#/$defs/incompressible_flow" },
         { "$ref": "#/$defs/thermal_flow" }
       ]
@@ -760,6 +761,207 @@
           "description": "Ambient temperature T∞.",
           "$ref": "#/$defs/scalar_field",
           "x-omsys-dimension": "temperature"
+        }
+      }
+    },
+    "hyperelasticity": {
+      "title": "Hyperelasticity",
+      "description": "Large deformations of a rubber-like, isotropic solid at rest (catalog entry `hyperelasticity`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "model"
+      ],
+      "if": {
+        "not": {
+          "required": [
+            "materials"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "region",
+          "material"
+        ]
+      },
+      "properties": {
+        "type": {
+          "const": "hyperelasticity"
+        },
+        "region": {
+          "description": "The domain region the physics applies to.",
+          "$ref": "#/$defs/name"
+        },
+        "material": {
+          "description": "Name of a material in `materials`.",
+          "$ref": "#/$defs/name"
+        },
+        "materials": {
+          "$ref": "#/$defs/domain_materials"
+        },
+        "model": {
+          "description": "How the stress follows from the deformation. `neo_hookean`: the compressible neo-Hookean model.",
+          "enum": [
+            "neo_hookean"
+          ]
+        },
+        "plane": {
+          "title": "LargePlaneModel",
+          "description": "On a two-dimensional mesh, required: `strain`, for a long body that keeps its thickness. Not allowed on a three-dimensional mesh.",
+          "enum": [
+            "strain"
+          ]
+        },
+        "body_force": {
+          "description": "Body force f per unit of undeformed volume. Default 0.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "force_density"
+        },
+        "boundary_conditions": {
+          "description": "Conditions on boundary regions. Boundaries without a condition are free of traction.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/linear_elasticity_bc"
+          }
+        }
+      },
+      "x-omsys-catalog": {
+        "name": "hyperelasticity",
+        "summary": "Large deformations of a rubber-like, isotropic solid at rest under its loads.",
+        "equation": "−∇₀·P = f,  P = μ (F − F⁻ᵀ) + λ ln(J) F⁻ᵀ,  F = I + ∇₀u,  J = det F",
+        "assumptions": [
+          "Large displacements, rotations and strains: the equilibrium is that of the deformed body, stated on its undeformed shape.",
+          "The compressible neo-Hookean model, with the energy μ/2 (F:F − 3 − 2 ln J) + λ/2 (ln J)²: λ = Eν / ((1 + ν)(1 − 2ν)) and μ = E / (2(1 + ν)), so that at small strains it is Hooke's law.",
+          "Nothing is lost or stored by time: no viscosity, no damage, no permanent strain.",
+          "Static: loads are applied slowly, and inertia is neglected. Of several equilibria, as after buckling, the run finds the one it reaches by raising the load from zero.",
+          "On a two-dimensional mesh, plane strain."
+        ],
+        "options": [
+          {
+            "name": "model",
+            "values": [
+              "neo_hookean"
+            ],
+            "description": "The model of the material; required."
+          },
+          {
+            "name": "plane",
+            "values": [
+              "strain"
+            ],
+            "description": "Plane strain; required on two-dimensional meshes, not allowed on three-dimensional ones."
+          }
+        ],
+        "parameters": [
+          {
+            "name": "body_force",
+            "symbol": "f",
+            "dimension": "force_density",
+            "required_for": [],
+            "description": "Body force per unit of undeformed volume, by component; default 0."
+          }
+        ],
+        "material_properties": [
+          {
+            "name": "youngs_modulus",
+            "symbol": "E",
+            "dimension": "stress",
+            "varies_with": [
+              "position"
+            ],
+            "required_for": [
+              "steady"
+            ],
+            "range": {
+              "exclusive_minimum": 0
+            }
+          },
+          {
+            "name": "poisson_ratio",
+            "symbol": "ν",
+            "dimension": "dimensionless",
+            "varies_with": [
+              "position"
+            ],
+            "required_for": [
+              "steady"
+            ],
+            "range": {
+              "exclusive_minimum": -1,
+              "exclusive_maximum": 0.5
+            }
+          }
+        ],
+        "boundary_conditions": [
+          {
+            "type": "displacement",
+            "condition": "u_i = value_i for each component given",
+            "description": "Prescribed displacement components `x`, `y`, `z` (Dirichlet); components left out are free, so `x: 0 m` alone is a roller on a plane normal to x."
+          },
+          {
+            "type": "symmetry",
+            "condition": "u·n = 0, no shear stress",
+            "description": "A plane of symmetry in any direction: the body does not move through it, and nothing holds it back along it. The boundary lies in one plane."
+          },
+          {
+            "type": "traction",
+            "condition": "P·n₀ = value",
+            "description": "Force per unit of undeformed area, by component; it keeps its direction as the body deforms. Components left out are 0."
+          },
+          {
+            "type": "pressure",
+            "condition": "σ·n = −value n",
+            "description": "Pressure pushing on the deformed boundary, along its inward normal: it turns and grows with the boundary."
+          }
+        ],
+        "fields": [
+          {
+            "name": "displacement",
+            "symbol": "u",
+            "dimension": "length",
+            "rank": "vector",
+            "description": "Primary unknown, at the points of the undeformed body."
+          },
+          {
+            "name": "stress",
+            "symbol": "σ",
+            "dimension": "stress",
+            "rank": "tensor",
+            "description": "Cauchy stress σ = P Fᵀ / J, the force per deformed area, at the points of the undeformed body."
+          },
+          {
+            "name": "von_mises_stress",
+            "symbol": "σ_vM",
+            "dimension": "stress",
+            "rank": "scalar",
+            "description": "Von Mises equivalent stress, √(3/2 s:s) with s the deviatoric part of σ."
+          }
+        ],
+        "coupling_fields": [
+          "displacement",
+          "stress"
+        ],
+        "character": {
+          "steady": {
+            "linearity": "nonlinear",
+            "symmetric": false,
+            "definiteness": "indefinite",
+            "type": "elliptic",
+            "notes": "The linearised system is symmetric without a `pressure` condition, and positive definite where the body is stable."
+          }
+        },
+        "balance": {
+          "name": "force",
+          "statement": "The forces on the deformed body add up to zero, component by component: Σ (body force, traction, pressure, supports) = 0.",
+          "unit": "N",
+          "terms": [
+            "body_force",
+            "traction",
+            "pressure",
+            "support"
+          ]
         }
       }
     },

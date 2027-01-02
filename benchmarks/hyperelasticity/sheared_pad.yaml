@@ -1,0 +1,35 @@
+benchmark: omsys-benchmark/v1
+title: A rubber pad sheared by a sideways force
+description: >-
+  Large shear that varies over the height, with rotations up to 45 degrees. The displacement must
+  converge at second order and the balance of forces must close.
+problem: |
+  A wide pad of height $H = 1$ m is fixed at its base, free on top, and pulled sideways by a force
+  $f = 0.4$ MN/m³ throughout, as by an acceleration. With $E = 1$ MPa and $\nu = 0.25$, the shear
+  modulus is $\mu = 0.4$ MPa. In plane strain every layer slides over the one below,
+
+  $$u_x = \frac{f}{\mu}\left(H y - \frac{y^2}{2}\right), \qquad u_y = 0,$$
+
+  so the shear $\gamma = f (H - y) / \mu$ goes from 1 at the base to 0 on top. The volume does not change,
+  and the first Piola–Kirchhoff stress of the neo-Hookean model is $P_{xy} = P_{yx} = \mu\gamma$ and
+  nothing else, whose divergence balances $f$ exactly. A square is cut out of the pad, and what the rest
+  does to it is the traction $\pm\mu\gamma$ along $y$ on its two sides.
+
+  The Cauchy stress is $\sigma_{xx} = \mu\gamma^2$, $\sigma_{xy} = \mu\gamma$. The first is the tension of a sheared
+  rubber, which the theory of small deformations does not have.
+source: 'The compressible neo-Hookean model: J. Bonet and R. D. Wood, "Nonlinear continuum mechanics
+  for finite element analysis", 2nd ed., Cambridge University Press, 2008, section 6.4.3. The
+  solution follows by substitution.'
+case: sheared_pad.case.yaml
+exact:
+  displacement: ["y - y^2/2", "0", "0"]
+refinement:
+  pointer: /mesh/size
+  values: [0.1 m, 0.05 m, 0.025 m]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm
