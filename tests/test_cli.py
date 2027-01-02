@@ -184,7 +184,7 @@ FLOW = [
         "flow_conflicting_velocities.yaml",
         [("model.conflicting_conditions", "/physics/cavity/boundary_conditions/4")],
     ),
-    ("flow_transient.yaml", [("model.unsupported_analysis", "/solver/time")]),
+    ("flow_without_start.yaml", [("model.missing_parameter", "/physics/cavity")]),
 ]
 
 
@@ -304,8 +304,8 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert document["result"]["entry"]["name"] == "heat_transfer"
     assert document["result"]["documentation"].startswith("# `heat_transfer`")
     code, document = call(capsys, "catalog", "incompressible_flow")
-    assert code == 0  # an entry with no parameters and no balance follows the schema too
-    assert "## Parameters" not in document["result"]["documentation"]
+    assert code == 0  # an entry with no balance follows the schema too
+    assert "initial_velocity" in document["result"]["documentation"]
     code, document = call(capsys, "catalog", "heat")
     assert code == 1
     assert codes(document) == ["cli.unknown_physics"]
