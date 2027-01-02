@@ -1,10 +1,12 @@
-"""The cells OpenFOAM solves on: one around each node of the triangle mesh (ADR 0096).
+"""The cells OpenFOAM solves on: one around each node of the mesh (ADR 0096).
 
 On triangles that repeat a pattern, OpenFOAM's velocity does not converge to the solution.
 Cells around the nodes have no such pattern. Their corners lie inside the triangles, and on
 the boundary at the middles of the edges, and at a node where the boundary bends or its
 condition changes. Elsewhere one face passes the node, so that it lies square to its cell's
 centre: OpenFOAM takes the two to be level.
+
+A quadrilateral is split into two triangles first (ADR 0115).
 """
 
 from __future__ import annotations
@@ -28,6 +30,53 @@ FLAT_ANGLE = 1e-9
 
 STRAIGHT = 1e-6
 """The sine of the largest angle between two edges of the boundary taken as one line."""
+
+
+def split(points: np.ndarray, quadrilaterals: np.ndarray) -> np.ndarray:
+    """Return two triangles for each counterclockwise quadrilateral, on the same nodes.
+
+    Of its two diagonals, the one whose smaller triangle is the larger: in one with a corner
+    that points inwards, the other diagonal would lie outside.
+    """
+    found: list[tuple[int, ...]] = []
+    for row in quadrilaterals.reshape(-1, 4):
+        a, b, c, d = row
+        cuts = (((a, b, c), (a, c, d)), ((b, c, d), (b, d, a)))
+        found += max(cuts, key=lambda cut: min(_area(points[list(t)]) for t in cut))
+    return np.array(found, dtype=np.int64).reshape(-1, 3)
+
+
+def _area(corners: np.ndarray) -> float:
+    """Return the area of a polygon, negative where its corners run clockwise."""
+    x, y = (corners - corners[0])[:, :2].T
+    return float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
+
+
+def counterclockwise(points: np.ndarray, elements: np.ndarray) -> np.ndarray:
+    """Return elements, rows of nodes, with every one that runs clockwise turned around."""
+    found = elements.copy()
+    for row in found:
+        if _area(points[row]) < 0:
+            row[1:] = row[:0:-1].copy()
+    return found
+
+
+def shares(points: np.ndarray, elements: np.ndarray) -> np.ndarray:
+    """Return the integral over the elements of the function that is 1 at each node, by node.
+
+    Triangles carry linear functions and quadrilaterals bilinear ones, whose Jacobian
+    determinant is linear.
+    """
+    found = np.zeros(len(points))
+    n = elements.shape[1]
+    for row in elements:
+        place = points[row]
+        if n == 3:
+            found[row] += _area(place) / 3
+            continue
+        at = np.array([_area(place[[i, (i + 1) % 4, i - 1]]) * 2 for i in range(4)])
+        found[row] += (4 * at + 2 * np.roll(at, 1) + 2 * np.roll(at, -1) + np.roll(at, 2)) / 36
+    return found
 
 
 @dataclass(frozen=True)

@@ -106,6 +106,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `incompressible_flow` takes `pressure` and `slip` conditions besides `velocity`, so it can have an outlet and a line of symmetry, and it runs in time with `solver.time` and `initial_velocity`, without a temperature. OpenFOAM solves it with `simpleFoam` and `pimpleFoam` (ADR 0112).
 - Natural convection: `thermal_flow` takes `gravity` and `reference_temperature`, and a material `volumetric_expansion`, so that warm fluid rises (Boussinesq approximation). OpenFOAM solves it. `assumption.small_density_change` warns where the density changes too much for it (ADR 0113).
 - After every flow run omsys checks the balance of mass, of momentum and, with heat, of energy. It computes them from the results and the case alone. A flow run that does not solve its case now fails with `check.balance_failed`, and `omsys query RUN checks` can give `passed: true` for a flow (ADR 0114).
+- OpenFOAM solves flow on quadrilaterals and on meshes that mix them with triangles, such as thin layers along a wall (ADR 0115).
 
 ### Changed
 

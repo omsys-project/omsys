@@ -52,7 +52,6 @@ from omsys.adapters.openfoam.problem import (
 from omsys.adapters.openfoam.solver import (
     AXES,
     FOLDER,
-    VTK_LAGRANGE_TRIANGLE,
     PlaneSolver,
     _inside,
     scalar_at,
@@ -261,12 +260,10 @@ class TransientSolver(PlaneSolver):
         for folder in folders:
             for field, values in self.at_step(folder, inner).items():
                 found[field].append(values)
-        listed = mesh.triangles.tolist()
-        types = [VTK_LAGRANGE_TRIANGLE] * len(listed)
         times = [self.time.start + n * self.step for n in range(self.steps + 1)]
         for field, series in found.items():
             at = times[len(times) - len(series) :]
-            write_field(self.directory, field, mesh.points, listed, types, series, at)
+            write_field(self.directory, field, mesh.points, self.elements, self.types, series, at)
 
     def at_start(self) -> dict[str, list[np.ndarray]]:
         """Return the values at the nodes the case gives at the start, by field."""

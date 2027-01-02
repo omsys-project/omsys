@@ -26,12 +26,13 @@ def patch(tag: int) -> str:
 
 @dataclass(frozen=True)
 class PlaneMesh:
-    """A mesh of triangles in the plane z = 0, and the cells OpenFOAM solves on (ADR 0096)."""
+    """A mesh in the plane z = 0, and the cells OpenFOAM solves on (ADR 0096)."""
 
     points: np.ndarray
     """The mesh nodes, points x 3."""
     triangles: np.ndarray
-    """triangles x 3, counterclockwise: what the results are written on."""
+    """triangles x 3, counterclockwise: what the cells are built from. A quadrilateral is two of
+    them (ADR 0115)."""
     edges: dict[int, np.ndarray]
     """By tag of a boundary, its mesh edges, edges x 2."""
     corners: np.ndarray

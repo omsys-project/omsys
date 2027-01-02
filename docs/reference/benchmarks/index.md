@@ -50,7 +50,9 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Lid-driven cavity at Re = 100: the centreline velocities of Ghia, Ghia and Shin](incompressible_flow/ghia_cavity.md) | u_vertical_centreline ≤ 0.01 m/s; v_horizontal_centreline ≤ 0.01 m/s |
 | [Kovasznay flow, an exact solution of the Navier-Stokes equations](incompressible_flow/kovasznay.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
 | [Kovasznay flow on right triangles that lean one way and the other in turn](incompressible_flow/kovasznay_alternating.md) | velocity L2 rate 2 ± 0.1 |
+| [Kovasznay flow on triangles and thin layers of quadrilaterals](incompressible_flow/kovasznay_layers.md) | velocity L2 error ≤ 0.002 m/s·m^(d/2); pressure L2 error ≤ 0.006 Pa·m^(d/2) |
 | [Kovasznay flow on right triangles that all lean the same way](incompressible_flow/kovasznay_leaning.md) | velocity L2 rate 2 ± 0.1 |
+| [Kovasznay flow on quadrilaterals](incompressible_flow/kovasznay_quadrilaterals.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
 | [Steady flow through a channel with porous walls](incompressible_flow/suction_channel.md) | velocity L2 rate 2 ± 0.1 |
 | [Tension and bending of a block of quadratic hexahedra](linear_elasticity/bent_block.md) | displacement nodal error ≤ 1e-13 m; displacement L2 error ≤ 1e-13 m·m^(d/2) |
 | [A cylinder of two materials, under pressure and warmed](linear_elasticity/compound_cylinder.md) | displacement L2 rate 2 ± 0.1 |

@@ -28,7 +28,14 @@ from omsys.adapters.native.outputs import (
 )
 from omsys.adapters.native.problem import Axis, Value, boundary_not_in_mesh, not_finite
 from omsys.adapters.native.vtkhdf import write_field
-from omsys.adapters.openfoam.cells import around_nodes, measure, swap_edges
+from omsys.adapters.openfoam.cells import (
+    around_nodes,
+    counterclockwise,
+    measure,
+    shares,
+    split,
+    swap_edges,
+)
 from omsys.adapters.openfoam.container import IMAGE, OPENFOAM_VERSION, image_platform, run_openfoam
 from omsys.adapters.openfoam.foam import (
     PRESSURE_CONDITION,
@@ -58,9 +65,10 @@ FOLDER = "openfoam"
 """The OpenFOAM case, in the native case; the container sees nothing else."""
 
 AXES: tuple[Axis, ...] = ("x", "y")
-TRIANGLE = 2
-"""Gmsh's element type of a triangle of order 1; 1 is its edge."""
-VTK_LAGRANGE_TRIANGLE = 69
+ELEMENTS = {1: {1: 2}, 2: {2: 3, 3: 4}}
+"""By dimension, Gmsh's types of the straight elements taken, and how many nodes each has."""
+VTK_LAGRANGE = {3: 69, 4: 70}
+"""VTK's type of a triangle and of a quadrilateral, by the number of nodes."""
 
 FLAT = 1e-9
 """The largest extent of the mesh along z, over its largest extent, taken as flat."""
@@ -180,7 +188,7 @@ class PlaneSolver:
     # --- the mesh ---------------------------------------------------------------------------
 
     def read_mesh(self) -> PlaneMesh:
-        """Return the triangles of the domain, and the edges of every condition."""
+        """Return the mesh of the domain, and the edges of every condition."""
         if self.problem.dimension != 2:
             raise CaseIssue(three_dimensions("/mesh"))
         gmsh.initialize(interruptible=False)
@@ -188,21 +196,26 @@ class PlaneSolver:
             gmsh.option.setNumber("General.Terminal", 0)
             gmsh.open(str(self.directory / self.problem.mesh))
             tags, coordinates, _ = gmsh.model.mesh.getNodes()
-            triangles = _group(2, self.problem.domain_tag, "/mesh")
-            edges = {c.tag: _group(1, c.tag, "/mesh") for c in self.problem.conditions}
+            elements = _group(2, self.problem.domain_tag, "/mesh")
+            edges = {c.tag: _group(1, c.tag, "/mesh")[2] for c in self.problem.conditions}
         finally:
             gmsh.finalize()
-        used, triangles = np.unique(triangles, return_inverse=True)
-        triangles = triangles.reshape(-1, 3)
+        used, listed = np.unique(
+            np.concatenate([rows.ravel() for rows in elements.values()]), return_inverse=True
+        )
+        triangles = listed[: elements[3].size].reshape(-1, 3)
+        quadrilaterals = listed[elements[3].size :].reshape(-1, 4)
         order = np.argsort(tags)
         places = order[np.searchsorted(tags, used, sorter=order)]
         points = np.asarray(coordinates, dtype=float).reshape(-1, 3)[places]
         self.check_plane(points)
-        a, b, c = (points[triangles[:, i], :2] for i in range(3))
-        area = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
-        triangles[area < 0] = triangles[area < 0][:, [0, 2, 1]]
-        self.areas = np.abs(area) / 2  # of the triangles
-        return self.connect(points, triangles, used, edges)
+        triangles = counterclockwise(points, triangles)
+        quadrilaterals = counterclockwise(points, quadrilaterals)
+        self.elements = [*triangles.tolist(), *quadrilaterals.tolist()]
+        self.types = [VTK_LAGRANGE[len(row)] for row in self.elements]
+        self.shares = shares(points, triangles) + shares(points, quadrilaterals)
+        both = [triangles, split(points, quadrilaterals)]
+        return self.connect(points, np.concatenate(both), used, edges)
 
     def check_plane(self, points: np.ndarray) -> None:
         """Refuse a surface that is not flat in x and y, the only axes solved for."""
@@ -413,7 +426,7 @@ class PlaneSolver:
 
     def centred(self, pressure: np.ndarray) -> np.ndarray:
         """Return nodal values shifted so that their mean over the domain is 0 (ADR 0083)."""
-        mean = self.areas @ pressure[self.mesh.triangles, 0].mean(axis=1) / self.areas.sum()
+        mean = self.shares @ pressure[:, 0] / self.shares.sum()
         return np.asarray(pressure - float(mean))
 
     def warn_few_cells(self) -> None:
@@ -573,10 +586,8 @@ class Solver(PlaneSolver):
     def write(self, velocity: np.ndarray, pressure: np.ndarray) -> None:
         """Write both fields at the mesh nodes."""
         found = self.flow_at_nodes(velocity, pressure, self.inner_cells())
-        cells = self.mesh.triangles.tolist()
-        types = [VTK_LAGRANGE_TRIANGLE] * len(cells)
         for field, values in zip(FLOW_FIELDS, found, strict=True):
-            write_field(self.directory, field, self.mesh.points, cells, types, values)
+            write_field(self.directory, field, self.mesh.points, self.elements, self.types, values)
 
 
 def _spread(offsets: np.ndarray) -> bool:
@@ -632,27 +643,30 @@ def with_cells(
     )
 
 
-def _group(dimension: int, tag: int, pointer: str) -> np.ndarray:
-    """Return the node tags of a physical group's elements, elements x nodes."""
-    simplex = TRIANGLE if dimension == 2 else 1
-    found = []
+def _group(dimension: int, tag: int, pointer: str) -> dict[int, np.ndarray]:
+    """Return the node tags of a physical group's elements, by how many nodes an element has.
+
+    Each is an array, elements x nodes.
+    """
+    known = ELEMENTS[dimension]
+    found = {n: [np.empty((0, n), dtype=np.int64)] for n in known.values()}
     for entity in gmsh.model.getEntitiesForPhysicalGroup(dimension, tag):
         kinds, _, nodes = gmsh.model.mesh.getElements(dimension, entity)
         for kind, listed in zip(kinds, nodes, strict=True):
-            if kind != simplex:
+            if kind not in known:
                 name = gmsh.model.mesh.getElementProperties(kind)[0]
                 raise CaseIssue(
                     Issue(
                         "openfoam.unsupported_element",
                         pointer,
                         f"the mesh has elements of type {name!r}; the OpenFOAM backend solves "
-                        "on straight triangles",
+                        "on straight triangles and quadrilaterals",
                         found=name,
-                        fix="mesh with triangles of order 1",
+                        fix="mesh with elements of order 1",
                     )
                 )
-            found.append(np.asarray(listed, dtype=np.int64).reshape(-1, dimension + 1))
-    return np.concatenate(found) if found else np.empty((0, dimension + 1), dtype=np.int64)
+            found[known[kind]].append(np.asarray(listed, dtype=np.int64).reshape(-1, known[kind]))
+    return {n: np.concatenate(rows) for n, rows in found.items()}
 
 
 def three_dimensions(pointer: str) -> Issue:
