@@ -57,7 +57,7 @@ Limits on processes, wall time and disk come from the user's [configuration](../
 
 - `checks`: did the solver converge, and does the energy or force balance close? Ask this first. Take numbers only from a run whose checks passed, and say which checks were not made.
 - `contents`: the fields, their components and times, and the mesh's regions.
-- `stats`, `probe` and `integral`: the minimum and maximum with where they are, the value at a point, and integrals over a region or boundary.
+- `stats`, `probe`, `line` and `integral`: the minimum and maximum with where they are, the value at points, the values along a line, and integrals over a region or boundary.
 - `convergence`: the solver's history, also for a failed run.
 
 Report the numbers as the documents give them, with their units and the run directory. Never round them into something else, and never present a number of your own as a result.

@@ -24,7 +24,7 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 | `run` | `case`, `output`, `backend`, `wall_time`, `retry_alternatives` | Runs a case into a new run directory, with `run.json` and the report, and returns the backend, how [`"auto"`](cli.md#examples) chose it, and the verdict of each check after the solve |
 | `dry_run` | `case`, `backend`, `wall_time` | [Counts a case's unknowns](cli.md#examples) without solving: the mesh's dimension, nodes and cells and the unknowns of each system, as the run would record them; leaves no run directory |
 | `report` | `directory` | Writes a run's report again from its `run.json` |
-| `query` | `run`, `kind`, `block`, `field`, `region`, `point`, `time` | [Queries a run's results](cli.md#querying-results): contents, statistics, a probe at a point, integrals, the convergence history and the checks after the solve |
+| `query` | `run`, `kind`, `block`, `field`, `region`, `point`, `points`, `start`, `end`, `samples`, `time` | [Queries a run's results](cli.md#querying-results): contents, statistics, values at points and along a line, integrals, the convergence history and the checks after the solve |
 | `verify` | `benchmark`, `output`, `backend`, `wall_time` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |
 | `compare` | `benchmark`, `output`, `backends`, `wall_time` | Runs a [verification benchmark](verification.md#comparing-backends) on two backends or more and reports what each measured side by side, with the spread between them |
 | `start` | `file`, `command`, `output`, `backend`, `wall_time`, `retry_alternatives` | Starts `run` or `verify` as a [job](cli.md#jobs) and returns at once with its name and directory |
@@ -54,7 +54,7 @@ The server's instructions, which a client receives when it connects, give an age
 2. `check` the case, and fix each issue at its JSON pointer, using its alternatives.
 3. `dry_run` the case to see its size.
 4. `run` it. `backend` `"auto"` has omsys choose the backend, and `retry_alternatives` tries again after a failed solve.
-5. `query` the run directory, starting with `checks`. Take numbers only from a run whose checks passed, and say which were not checked. Then ask for `stats`, `probe` or `integral` rather than estimating anything.
+5. `query` the run directory, starting with `checks`. Take numbers only from a run whose checks passed, and say which were not checked. Then ask for `stats`, `probe`, `line` or `integral` rather than estimating anything.
 
 The tests run this loop as a scripted session: an in-process one with fake backends on every change, and one over standard input and output with the real engines on NAFEMS LE1.
 

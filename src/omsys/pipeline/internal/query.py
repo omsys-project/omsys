@@ -12,19 +12,20 @@ the checks.
 
 from __future__ import annotations
 
-import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.units import UnitError, quantity_to_si
 
 from .elements import BY_GMSH, BY_NODES, BY_VTK, READ, Kind
 from .fields import ReaderUnavailable, UnsupportedResult, modules, read_field, rule, shape
 from .msh import GmshMesh, MeshUnreadable, read_gmsh
 
-KINDS = ("contents", "stats", "probe", "integral", "convergence", "checks")
+KINDS = ("contents", "stats", "probe", "line", "integral", "convergence", "checks")
 """What a query asks for."""
 
 COMPONENTS = {
@@ -33,6 +34,13 @@ COMPONENTS = {
     "tensor": ["xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"],
 }
 """Component names, in the order result files hold them."""
+
+Point = Sequence[float | str]
+"""Two or three coordinates: numbers in metres, or quantities such as ``10 mm``."""
+
+SAMPLES = 101
+"""Places a line is read at, unless the query says how many."""
+MOST_SAMPLES = 10_001
 
 MATCH = 1e-9
 """Nodes of the mesh and of a result file are the same when closer than this, relative
@@ -507,92 +515,211 @@ def probe(
     directory: Path,
     record: dict[str, Any],
     name: str | None,
-    point: list[float],
+    points: Sequence[Point],
     time: float | None,
 ) -> dict[str, Any]:
-    """Return the field at a point, interpolated in the cell that holds it."""
-    np, _ = _modules()
+    """Return the field at each point, interpolated in the cell that holds it."""
     field = _field(directory, record, name)
+    places = [_place(point) for point in points]
     data = read(field, time)
-    if len(point) not in (2, 3) or not all(math.isfinite(c) for c in point):
+    names = _components(field, data)
+    at = locator(data)
+    rows = []
+    for p in places:
+        found = at(p)
+        if found is None:
+            raise _error(
+                "query.point_outside_mesh",
+                f"the point {_written(p)} is not in the mesh; its nearest node is "
+                f"{_distance(data, p):.3g} m away",
+                found=_written(p),
+                fix="give points inside the geometry",
+            )
+        rows.append(
+            {
+                "point": [float(c) for c in p],
+                "values": [
+                    {"component": c, "value": float(v)} for c, v in zip(names, found, strict=True)
+                ],
+            }
+        )
+    described = {"query": "probe", **_describe(field, data, None)}
+    return {**described, **rows[0]} if len(rows) == 1 else {**described, "points": rows}
+
+
+def _place(point: Point) -> Any:
+    """Return a point's three coordinates in metres."""
+    np, _ = _modules()
+    try:
+        place = [quantity_to_si(c, "length") for c in point]
+    except UnitError as err:
         raise _error(
             "query.invalid_request",
-            "a point has two or three finite coordinates, in metres",
+            f"a coordinate is a number in metres or a length with its unit: {err}",
+            found=", ".join(str(c) for c in point),
+            fix="write it as 0.01 or 10 mm",
+        ) from err
+    if len(place) not in (2, 3):
+        raise _error(
+            "query.invalid_request",
+            "a point has two or three coordinates",
             found=", ".join(str(c) for c in point),
         )
-    p = np.asarray([*point, 0.0][:3], dtype=float)
-    values = interpolate(data, p)
-    if values is None:
-        distances = np.linalg.norm(data.points - p, axis=1)
-        where = ", ".join(f"{c:.10g}" for c in p)
+    return np.asarray([*place, 0.0][:3], dtype=float)
+
+
+def _written(p: Any) -> str:
+    return "(" + ", ".join(f"{c:.10g}" for c in p) + ") m"
+
+
+def _distance(data: Read, p: Any) -> float:
+    np, _ = _modules()
+    return float(np.min(np.linalg.norm(data.points - p, axis=1)))
+
+
+def line(
+    directory: Path,
+    record: dict[str, Any],
+    name: str | None,
+    start: Point,
+    end: Point,
+    samples: int,
+    time: float | None,
+) -> dict[str, Any]:
+    """Return the field at evenly spaced points from ``start`` to ``end``, and its extremes.
+
+    Where the line leaves the mesh, as across a hole, there is no value.
+    """
+    np, _ = _modules()
+    field = _field(directory, record, name)
+    if not 2 <= samples <= MOST_SAMPLES:
         raise _error(
-            "query.point_outside_mesh",
-            f"the point ({where}) is not in the mesh; its nearest node is "
-            f"{float(np.min(distances)):.3g} m away",
-            fix="give a point inside the geometry, in metres",
+            "query.invalid_request",
+            f"a line is read at 2 to {MOST_SAMPLES} samples",
+            found=str(samples),
         )
+    first, last = _place(start), _place(end)
+    length = float(np.linalg.norm(last - first))
+    if length == 0:
+        raise _error(
+            "query.invalid_request",
+            "the line's two ends are the same point",
+            found=_written(first),
+            fix="use `probe` for one point",
+        )
+    data = read(field, time)
     names = _components(field, data)
+    at = locator(data)
+    part = np.linspace(0.0, 1.0, samples)
+    places = first * (1 - part)[:, None] + last * part[:, None]
+    read_at = [at(p) for p in places]
+    inside = [i for i, found in enumerate(read_at) if found is not None]
+    if not inside:
+        raise _error(
+            "query.line_outside_mesh",
+            f"none of the {samples} samples from {_written(first)} to {_written(last)} "
+            "is in the mesh",
+            fix="give a line through the geometry",
+        )
+    values = np.asarray([read_at[i] for i in inside])
+    columns = list(zip(names, values.T, strict=True))
+    if values.shape[1] == 3:
+        columns.append(("magnitude", np.linalg.norm(values, axis=1)))
+    rows = []
+    for component, column in columns:
+        low, high = int(np.argmin(column)), int(np.argmax(column))
+        written: list[float | None] = [None] * samples
+        for i, v in zip(inside, column.tolist(), strict=True):
+            written[i] = v
+        rows.append(
+            {
+                "component": component,
+                "min": float(column[low]),
+                "min_at": [float(c) for c in places[inside[low]]],
+                "max": float(column[high]),
+                "max_at": [float(c) for c in places[inside[high]]],
+                "values": written,
+            }
+        )
     return {
-        "query": "probe",
+        "query": "line",
         **_describe(field, data, None),
-        "point": [float(c) for c in p],
-        "values": [{"component": c, "value": float(v)} for c, v in zip(names, values, strict=True)],
+        "start": [float(c) for c in first],
+        "end": [float(c) for c in last],
+        "samples": samples,
+        "outside": samples - len(inside),
+        "distances": [float(d) for d in part * length],
+        "profiles": rows,
     }
 
 
 def interpolate(data: Read, p: Any) -> Any | None:
     """Return the components at ``p``, interpolated in its cell; None outside the mesh."""
-    found = _locate(data, p)
-    if found is None:
-        return None
-    cells, index, at = found
-    n, _ = shape(cells.dimension, cells.nodes.shape[1], at[None, :])
-    return n[0] @ data.values[cells.nodes[index]]
+    return locator(data)(p)
 
 
-def _locate(data: Read, p: Any) -> tuple[Cells, int, Any] | None:
-    """Find a cell holding ``p`` and its reference coordinates there, as ``shape`` takes them."""
+def locator(data: Read) -> Callable[[Any], Any | None]:
+    """Return ``interpolate`` for many points of ``data``: what they share is computed once."""
     tolerance = MATCH * _size(data.points)
+    searched = []
     for cells in data.cells:
         x = data.points[cells.nodes]  # cells x nodes x 3
-        candidates, starts = (_near_simplices if cells.kind.simplex else _near_boxes)(
-            cells.kind, x, p, tolerance
-        )
-        for index in candidates.tolist():
-            solved = _newton(cells.kind, x[index], starts[index], p, tolerance)
-            if solved is not None:
-                return cells, index, solved
-    return None
+        near = (_near_simplices if cells.kind.simplex else _near_boxes)(cells.kind, x, tolerance)
+        searched.append((cells, x, near))
+
+    def at(p: Any) -> Any | None:
+        for cells, x, near in searched:
+            for index, start in zip(*near(p), strict=True):
+                found = _newton(cells.kind, x[index], start, p, tolerance)
+                if found is not None:
+                    n, _ = shape(cells.dimension, cells.nodes.shape[1], found[None, :])
+                    return n[0] @ data.values[cells.nodes[index]]
+        return None
+
+    return at
 
 
-def _near_simplices(kind: Kind, x: Any, p: Any, tolerance: float) -> tuple[Any, Any]:
-    """Return the cells that may hold ``p``, the likeliest first, and where in each."""
+Near = Callable[[Any], tuple[Any, Any]]
+"""Returns the cells that may hold a point, the likeliest first, and where in each."""
+
+
+def _near_simplices(kind: Kind, x: Any, tolerance: float) -> Near:
+    """Choose cells by the barycentric coordinates in the simplex of their corners."""
     np, _ = _modules()
     d = kind.dimension
     base = x[:, 0, :]
     axes = x[:, 1 : d + 1, :] - base[:, None, :]  # cells x d x 3
     gram = np.einsum("cdk,cek->cde", axes, axes)
-    rhs = np.einsum("cdk,ck->cd", axes, p[None, :] - base)
-    good = np.abs(np.linalg.det(gram)) > 0
-    guess = np.zeros((x.shape[0], d))
-    guess[good] = np.linalg.solve(gram[good], rhs[good][..., None])[..., 0]
-    lam = np.concatenate([1 - guess.sum(axis=1, keepdims=True), guess], axis=1)
-    candidates = np.flatnonzero(good & (lam.min(axis=1) > -0.25))
-    return candidates[np.argsort(-lam[candidates].min(axis=1))], guess
+    good = np.flatnonzero(np.abs(np.linalg.det(gram)) > 0)
+    inverse = np.linalg.solve(gram[good], axes[good])  # cells x d x 3
+
+    def near(p: Any) -> tuple[Any, Any]:
+        guess = np.einsum("cdk,ck->cd", inverse, p[None, :] - base[good])
+        least = np.minimum(1 - guess.sum(axis=1), guess.min(axis=1))
+        chosen = np.flatnonzero(least > -0.25)
+        chosen = chosen[np.argsort(-least[chosen])]
+        return good[chosen], guess[chosen]
+
+    return near
 
 
-def _near_boxes(kind: Kind, x: Any, p: Any, tolerance: float) -> tuple[Any, Any]:
-    """Return the cells that may hold ``p``, the nearest first, and the middle of each.
+def _near_boxes(kind: Kind, x: Any, tolerance: float) -> Near:
+    """Choose cells by the box around their nodes, widened by a quarter for bulging sides.
 
-    The map of a quadrilateral or hexahedron is not linear, so the cells are chosen by
-    the box around their nodes, widened by a quarter for sides that bulge.
+    The map of a quadrilateral or hexahedron is not linear, so the search in each starts
+    from its middle.
     """
     np, _ = _modules()
-    low, high = x.min(axis=1), x.max(axis=1)
+    low, high, centres = x.min(axis=1), x.max(axis=1), x.mean(axis=1)
     margin = 0.25 * (high - low).max(axis=1, keepdims=True) + tolerance
-    candidates = np.flatnonzero(np.all((p >= low - margin) & (p <= high + margin), axis=1))
-    far = np.linalg.norm(x[candidates].mean(axis=1) - p, axis=1)
-    return candidates[np.argsort(far)], np.full((x.shape[0], kind.dimension), 0.5)
+    low, high = low - margin, high + margin
+
+    def near(p: Any) -> tuple[Any, Any]:
+        chosen = np.flatnonzero(np.all((p >= low) & (p <= high), axis=1))
+        chosen = chosen[np.argsort(np.linalg.norm(centres[chosen] - p, axis=1))]
+        return chosen, np.full((chosen.size, kind.dimension), 0.5)
+
+    return near
 
 
 def _newton(kind: Kind, x: Any, start: Any, p: Any, tolerance: float) -> Any | None:
@@ -745,7 +872,10 @@ def query(
     *,
     field: str | None = None,
     region: str | None = None,
-    point: list[float] | None = None,
+    points: Sequence[Point] | None = None,
+    start: Point | None = None,
+    end: Point | None = None,
+    samples: int | None = None,
     time: float | None = None,
 ) -> dict[str, Any]:
     """Answer one query on the run in ``directory`` whose record is ``record``."""
@@ -756,10 +886,13 @@ def query(
     unused = [
         name
         for name, value, takes in (
-            ("field", field, ("stats", "probe", "integral")),
+            ("field", field, ("stats", "probe", "line", "integral")),
             ("region", region, ("stats", "integral")),
-            ("point", point, ("probe",)),
-            ("time", time, ("stats", "probe", "integral")),
+            ("point", points, ("probe",)),
+            ("start", start, ("line",)),
+            ("end", end, ("line",)),
+            ("samples", samples, ("line",)),
+            ("time", time, ("stats", "probe", "line", "integral")),
         )
         if value is not None and kind not in takes
     ]
@@ -776,11 +909,16 @@ def query(
     if kind == "contents":
         return coupled_contents(record) if record.get("blocks") else contents(directory, record)
     if kind == "probe":
-        if point is None:
+        if not points:
+            raise _error("query.invalid_request", "a probe needs a point", fix="give a point")
+        return probe(directory, record, field, points, time)
+    if kind == "line":
+        if start is None or end is None:
             raise _error(
-                "query.invalid_request", "a probe needs a point", fix="give a point, in metres"
+                "query.invalid_request", "a line needs two ends", fix="give its `start` and `end`"
             )
-        return probe(directory, record, field, point, time)
+        count = SAMPLES if samples is None else samples
+        return line(directory, record, field, start, end, count, time)
     if kind == "stats":
         return stats(directory, record, field, region, time)
     return integral(directory, record, field, region, time)
@@ -791,8 +929,8 @@ register(
         "query.invalid_request",
         "error",
         "The query is not one omsys answers, or lacks or has an argument it does not take.",
-        "Ask for contents, stats, probe, integral, convergence or checks, with the arguments "
-        "each takes.",
+        "Ask for contents, stats, probe, line, integral, convergence or checks, with the "
+        "arguments each takes.",
     ),
     ErrorCode(
         "query.no_results",
@@ -834,7 +972,13 @@ register(
         "query.point_outside_mesh",
         "error",
         "The point is not inside the mesh.",
-        "Give a point inside the geometry, in metres.",
+        "Give a point inside the geometry; a number without a unit is in metres.",
+    ),
+    ErrorCode(
+        "query.line_outside_mesh",
+        "error",
+        "No sample of the line is inside the mesh.",
+        "Give a line through the geometry; a number without a unit is in metres.",
     ),
     ErrorCode(
         "query.unsupported_result",

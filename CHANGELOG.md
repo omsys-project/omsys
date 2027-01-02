@@ -89,6 +89,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - OpenFOAM takes part in a coupled run: a `thermal_flow` block takes the heat flux of the block beside it and gives its temperature. `pixi run openfoam-precice` builds preCICE and its OpenFOAM adapter for the container, which still has no network. Five coupled benchmarks with exact solutions check OpenFOAM with FEniCSx (ADR 0094).
 - Acceptance case of milestone M5: preCICE's flow over a heated plate, with OpenFOAM for the fluid and FEniCSx for the plate, gives the interface temperature preCICE publishes within 0.05 K, started and followed as a job over MCP and from the command line, in CI (`benchmarks/coupled/heated_plate.yaml`, `tests/acceptance/test_heated_plate.py`; ADR 0095).
 - `omsys query`, the balance check and the L2 norm of a benchmark read results on quadrilaterals and hexahedra of order 1 and 2, and the L2 norm triangles and tetrahedra of order 2 (ADR 0098, [#155](https://github.com/omsys-project/omsys/issues/155)).
+- `omsys query line` and the MCP tool give a field at evenly spaced places on a line, with the minimum and maximum over them; `query probe` takes several points; coordinates may have units, as `10 mm` (ADR 0099, [#157](https://github.com/omsys-project/omsys/issues/157)).
 
 ### Changed
 

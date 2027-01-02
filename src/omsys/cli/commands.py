@@ -12,7 +12,7 @@ import json
 import math
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
@@ -28,7 +28,7 @@ from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
 from omsys.pipeline.internal import coupling
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
-from omsys.pipeline.internal.query import QueryError, block_of
+from omsys.pipeline.internal.query import Point, QueryError, block_of
 from omsys.pipeline.internal.query import query as answer
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable, read_record
 from omsys.pipeline.internal.run import (
@@ -726,14 +726,18 @@ def query(
     block: str | None = None,
     field: str | None = None,
     region: str | None = None,
-    point: list[float] | None = None,
+    points: Sequence[Point] | None = None,
+    start: Point | None = None,
+    end: Point | None = None,
+    samples: int | None = None,
     time: float | None = None,
 ) -> Outcome:
-    """Answer a query on a run's results (ADR 0075).
+    """Answer a query on a run's results (ADR 0075, ADR 0099).
 
-    ``kind`` is ``contents``, ``stats``, ``probe``, ``integral`` or ``convergence``.
+    ``kind`` is one of ``KINDS`` of the query module.
     ``block`` names a physics block of a coupled run (ADR 0091).
-    ``point`` is in metres and ``time`` in seconds; without ``time``, the last step.
+    A coordinate is a number in metres or a length with its unit. ``time`` is in seconds;
+    without it, the last step.
     """
     try:
         record = read_record(directory, run_record_schema())
@@ -742,7 +746,16 @@ def query(
             directory = directory / inside
             record = read_record(directory, run_record_schema())
         result = answer(
-            directory.absolute(), record, kind, field=field, region=region, point=point, time=time
+            directory.absolute(),
+            record,
+            kind,
+            field=field,
+            region=region,
+            points=points,
+            start=start,
+            end=end,
+            samples=samples,
+            time=time,
         )
     except (RecordUnreadable, QueryError) as err:
         return Outcome(None, [err.issue])
