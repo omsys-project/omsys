@@ -5,8 +5,8 @@ description: >-
   temperature.
 problem: |
   Warm fluid at 310 K rises between two walls and leaves through the open top, where the
-  pressure is 0. With $\rho = 2$ kg/m³, $\mu = 0.4$ Pa s, $\beta = 0.01$ 1/K, $T_{ref} = 300$ K
-  and $g_y = -10$ m/s², the flow is developed, $u_y = 2\,x\,(1 - x)$, and
+  pressure is 0. With $\rho = 2$ kg/m³, $\mu = 0.4$ Pa s, $\beta = 0.005$ 1/K, $T_{ref} = 300$ K
+  and $g_y = -20$ m/s², the flow is developed, $u_y = 2\,x\,(1 - x)$, and
 
   $$\frac{\partial p}{\partial y} = \mu \frac{d^2 u_y}{dx^2} - \rho \beta\,(T - T_{ref})\,g_y = -1.6 + 2 = 0.4 \text{ Pa/m}, \qquad p = -0.4\,(1 - y).$$
 

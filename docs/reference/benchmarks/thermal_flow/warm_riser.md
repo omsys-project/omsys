@@ -13,8 +13,8 @@ omsys verify benchmarks/thermal_flow/warm_riser.yaml --backend <backend>
 ## Problem
 
 Warm fluid at 310 K rises between two walls and leaves through the open top, where the
-pressure is 0. With $\rho = 2$ kg/m³, $\mu = 0.4$ Pa s, $\beta = 0.01$ 1/K, $T_{ref} = 300$ K
-and $g_y = -10$ m/s², the flow is developed, $u_y = 2\,x\,(1 - x)$, and
+pressure is 0. With $\rho = 2$ kg/m³, $\mu = 0.4$ Pa s, $\beta = 0.005$ 1/K, $T_{ref} = 300$ K
+and $g_y = -20$ m/s², the flow is developed, $u_y = 2\,x\,(1 - x)$, and
 
 $$\frac{\partial p}{\partial y} = \mu \frac{d^2 u_y}{dx^2} - \rho \beta\,(T - T_{ref})\,g_y = -1.6 + 2 = 0.4 \text{ Pa/m}, \qquad p = -0.4\,(1 - y).$$
 
@@ -47,13 +47,13 @@ materials:
     dynamic_viscosity: 0.4 Pa*s
     conductivity: 1.2 W/(m*K)
     specific_heat: 3 J/(kg*K)
-    volumetric_expansion: 0.01 1/K
+    volumetric_expansion: 0.005 1/K
 physics:
   flow:
     type: thermal_flow
     region: domain
     material: fluid
-    gravity: {y: -10 m/s^2}
+    gravity: {y: -20 m/s^2}
     reference_temperature: 300 K
     initial_velocity: {y: {expression: "2*x*(1 - x)", unit: m/s}}
     initial_temperature: 310 K
@@ -76,7 +76,7 @@ Every quantity in it, as written and in SI. Materials come last; a value set by 
 | `/geometry/max/0` | length | `1` | 1 m |
 | `/geometry/max/1` | length | `1` | 1 m |
 | `/mesh/size` | length | `0.04` | 0.04 m |
-| `/physics/flow/gravity/y` | acceleration | `-10 m/s^2` | -10 m/s^2 |
+| `/physics/flow/gravity/y` | acceleration | `-20 m/s^2` | -20 m/s^2 |
 | `/physics/flow/reference_temperature` | temperature | `300 K` | 300 K |
 | `/physics/flow/initial_velocity/y` | velocity | `2*x*(1 - x)` m/s | the expression m/s |
 | `/physics/flow/initial_temperature` | temperature | `310 K` | 310 K |
@@ -91,7 +91,7 @@ Every quantity in it, as written and in SI. Materials come last; a value set by 
 | `/materials/fluid/dynamic_viscosity` | dynamic_viscosity | `0.4 Pa*s` | 0.4 Pa*s |
 | `/materials/fluid/conductivity` | thermal_conductivity | `1.2 W/(m*K)` | 1.2 W/(m*K) |
 | `/materials/fluid/specific_heat` | specific_heat_capacity | `3 J/(kg*K)` | 3 J/(kg*K) |
-| `/materials/fluid/volumetric_expansion` | thermal_expansion | `0.01 1/K` | 0.01 1/K |
+| `/materials/fluid/volumetric_expansion` | thermal_expansion | `0.005 1/K` | 0.005 1/K |
 
 ## Levels
 

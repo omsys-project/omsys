@@ -1126,7 +1126,21 @@
             "type": "parabolic",
             "notes": "A saddle point in every step: the pressure enforces ∇·u = 0."
           }
-        }
+        },
+        "balances": [
+          {
+            "name": "mass",
+            "statement": "As much fluid flows in through the boundaries as out of them: Σ inflow = 0.",
+            "unit": "kg/s",
+            "terms": ["inflow"]
+          },
+          {
+            "name": "momentum",
+            "statement": "The momentum equation holds over the domain, weighted with functions that are 0 on its boundary: Σ (pressure, viscous, carried, storage) = 0.",
+            "unit": "N",
+            "terms": ["pressure", "viscous", "carried", "storage"]
+          }
+        ]
       }
     },
     "incompressible_flow_bc": {
@@ -1435,7 +1449,27 @@
             "type": "parabolic",
             "notes": "A saddle point in every step: the pressure enforces ∇·u = 0. The flow is nonlinear; the temperature is linear once the flow is known."
           }
-        }
+        },
+        "balances": [
+          {
+            "name": "mass",
+            "statement": "As much fluid flows in through the boundaries as out of them: Σ inflow = 0.",
+            "unit": "kg/s",
+            "terms": ["inflow"]
+          },
+          {
+            "name": "momentum",
+            "statement": "The momentum equation holds over the domain, weighted with functions that are 0 on its boundary: Σ (pressure, viscous, carried, buoyancy, storage) = 0.",
+            "unit": "N",
+            "terms": ["pressure", "viscous", "carried", "buoyancy", "storage"]
+          },
+          {
+            "name": "energy",
+            "statement": "The heat equation holds over the domain, weighted with functions that are 0 on its boundary: Σ (conducted, carried, storage) = 0.",
+            "unit": "W",
+            "terms": ["conducted", "carried", "storage"]
+          }
+        ]
       }
     },
     "thermal_flow_bc": {

@@ -33,6 +33,7 @@ from omsys.adapters.openfoam.container import (
 from omsys.adapters.openfoam.foam import judged, read_steps
 from omsys.adapters.openfoam.relay import PortUnavailable, relay
 from omsys.pipeline.interfaces import Resources, manifest_schema
+from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.coupling import parts
 from omsys.pipeline.internal.run import Component, PerBlock, RunResult, run_case
 
@@ -248,7 +249,8 @@ def test_the_cavity_runs_and_records_what_it_ran(tmp_path: Path) -> None:
     ]
     assert [(c["check"], c["status"]) for c in record["post_solve"]] == [
         ("convergence", "passed"),
-        ("balance", "not_checked"),
+        ("balance", "passed"),
+        ("balance", "passed"),
     ]
 
 
@@ -551,10 +553,33 @@ def test_a_flow_without_heat_runs_in_time_and_steady(tmp_path: Path) -> None:
     assert [i.code for i in run.issues] == ["openfoam.uniform_flow"]
 
 
+@pytest.mark.parametrize(
+    ("given", "other", "failed"),
+    [
+        ("dynamic_viscosity: 0.1 ", "dynamic_viscosity: 0.2 ", "momentum"),
+        ("conductivity: 1 ", "conductivity: 2 ", "energy"),
+        ("velocity, value: {x: 1 m/s}", "velocity, value: {x: 1.5 m/s}", "mass"),
+    ],
+)
+def test_the_results_of_another_case_fail_their_balance(
+    tmp_path: Path, given: str, other: str, failed: str
+) -> None:
+    result = run_on("openfoam", tmp_path, CHANNEL)
+    made = [c for c in result.record["post_solve"] if c["check"] == "balance"]
+    assert [(c["quantity"], c["status"]) for c in made] == [
+        (quantity, "passed") for quantity in ("mass", "momentum", "energy")
+    ]
+    assert given in CHANNEL
+    wrong = case_from(CHANNEL.replace(given, other))
+    checks, issues = post_solve(result.directory, wrong, result.record)
+    assert [c["quantity"] for c in checks if c["status"] == "failed"] == [failed]
+    assert [i.code for i in issues] == ["check.balance_failed"]
+
+
 def test_a_density_that_changes_too_much_is_warned_of(tmp_path: Path) -> None:
     text = (VALID / "buoyant_channel.yaml").read_text("utf-8")
     result = run_on("openfoam", tmp_path, text, "small")
-    assert result.ok and [i.code for i in result.issues] == ["check.not_checked"]
+    assert result.ok and result.issues == [], result.issues
     made = {a["assumption"]: a["status"] for a in result.record["assumptions"]}
     assert made["small_density_change"] == "holds"
     assert "Boussinesq" in result.record["backend"]["settings"]["gravity"]

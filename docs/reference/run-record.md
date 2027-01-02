@@ -56,7 +56,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `results` | result files, each field with its physics, location, dimension and unit |
 | `diagnostics` | whether the solver converged; the unknowns of each system solved (`dofs`); one record per linear solve with its system, iterations and true relative residual ‖b − A x‖ / ‖b‖ ([ADR 0076](../adr/0076-diagnostics-measured-alike.md)), or, from a segregated solver, one per equation with its nonlinear residual, as `measure` says ([ADR 0084](../adr/0084-openfoam-backend.md)); what each fixed boundary condition supplies to the body (`reactions`); and engine messages |
 | `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results`, `post_solve` |
-| `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the energy or force balance of each physics block with every term ([ADR 0077](../adr/0077-checks-after-the-solve.md)); null when the run did not get that far |
+| `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the balance of each physics block with every term: energy, force, or for a flow mass, momentum and energy ([ADR 0077](../adr/0077-checks-after-the-solve.md), [ADR 0114](../adr/0114-balance-of-flows.md)); null when the run did not get that far |
 | `assumptions` | whether the assumptions of each physics that can be seen in the results hold, with the value, the limit and its source ([ADR 0105](../adr/0105-checking-the-models-assumptions.md)) |
 | `credibility` | what is known of the result: each check with its status and reason, those that were not done too ([below](#what-is-known-of-a-result)) |
 | `coupling` | for a coupled case: the settings applied and who chose each, the time steps, and how often they were repeated; null otherwise, also when the blocks are solved one after the other |
@@ -73,7 +73,7 @@ The same case file and environments give the same `run.json`, apart from `volati
 
 | Check | Says |
 |---|---|
-| `convergence`, `balance` | whether the equations were solved, and energy or force adds up |
+| `convergence`, `balance` | whether the equations were solved, and what the physics conserves adds up |
 | `small_strain` and other assumptions | whether the results stay where the model is valid |
 | `mesh_quality` | whether a domain has badly shaped elements |
 | `mesh_study` | how far a quantity is from that of an ever finer mesh, once [`omsys study`](cli.md#mesh-studies) made the run |

@@ -217,12 +217,11 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
         cells.append(props.get("notes", ""))
         rows.append(cells)
     out += _table(["Run", "Type", "Linearity", "Symmetric", "Definiteness", "Notes"], rows)
-    balance = entry.get("balance")
-    if balance:
+    if balances := entry.get("balances") or [b for b in [entry.get("balance")] if b]:
+        out += ["", "## Balance", ""]
+    for n, balance in enumerate(balances):
         out += [
-            "",
-            "## Balance",
-            "",
+            *([""] if n else []),
             f"Checked after every run ({balance['name']} balance, in `{balance['unit']}`; "
             f"per metre of thickness in 2D): {balance['statement']}",
             "",

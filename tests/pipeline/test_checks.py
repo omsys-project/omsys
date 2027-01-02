@@ -42,6 +42,25 @@ physics:
 """
 
 
+FLOW = """\
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 1}
+materials: {water: {density: 1 kg/m^3, dynamic_viscosity: 1 Pa*s}}
+physics:
+  stream:
+    type: incompressible_flow
+    region: domain
+    material: water
+    boundary_conditions:
+      - {boundary: xmin, type: velocity, value: {x: 1 m/s}}
+      - {boundary: xmax, type: pressure, value: 0 Pa}
+      - {boundary: ymin, type: slip}
+      - {boundary: ymax, type: slip}
+"""
+
+
 def run(tmp_path: Path, backend: str, text: str = CASE) -> tuple[RunResult, dict[str, Any]]:
     case = tmp_path / "case.yaml"
     case.write_text(text, encoding="utf-8")
@@ -216,6 +235,21 @@ def test_checks_that_cannot_be_made_are_warnings(tmp_path: Path) -> None:
         ("check.not_checked", "warning"),
     ]
     assert "no reaction" in record["post_solve"][1]["reason"]
+
+
+def test_a_flow_whose_balance_cannot_be_made_says_why(tmp_path: Path) -> None:
+    """The weights of the momentum need a node inside the domain (ADR 0114)."""
+    for backend, why in (
+        ("FlowingBackend", "the mesh has no node inside the domain"),
+        ("PressurelessBackend", "the run has no pressure result"),
+    ):
+        folder = tmp_path / backend
+        folder.mkdir()
+        result, record = run(folder, backend, FLOW)
+        assert record["post_solve"] is not None, result.issues
+        assert verdicts(record)[1:] == [("balance", "stream", "not_checked")]
+        assert record["post_solve"][1]["reason"].startswith(why)
+        assert [i.code for i in result.issues].count("check.not_checked") == 2  # the solve too
 
 
 def test_a_run_that_stops_before_its_results_has_no_checks(tmp_path: Path) -> None:

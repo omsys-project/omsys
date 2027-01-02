@@ -76,3 +76,13 @@ physics:
 |---|---|---|---|---|---|
 | steady | elliptic | nonlinear | no | indefinite | A saddle point: the pressure enforces ∇·u = 0. Convection makes it nonlinear, and more so as the Reynolds number grows. |
 | transient | parabolic | nonlinear | no | indefinite | A saddle point in every step: the pressure enforces ∇·u = 0. |
+
+## Balance
+
+Checked after every run (mass balance, in `kg/s`; per metre of thickness in 2D): As much fluid flows in through the boundaries as out of them: Σ inflow = 0.
+
+Terms: `inflow`.
+
+Checked after every run (momentum balance, in `N`; per metre of thickness in 2D): The momentum equation holds over the domain, weighted with functions that are 0 on its boundary: Σ (pressure, viscous, carried, storage) = 0.
+
+Terms: `pressure`, `viscous`, `carried`, `storage`.

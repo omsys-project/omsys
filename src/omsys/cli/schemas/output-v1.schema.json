@@ -2966,7 +2966,7 @@
               ]
             },
             "passed": {
-              "description": "Whether every check was made and passed. False too when one was not_checked, as the balance of incompressible_flow always is: read each check's status.",
+              "description": "Whether every check was made and passed. False too when one was not_checked: read each check's status.",
               "type": "boolean"
             },
             "checks": {
