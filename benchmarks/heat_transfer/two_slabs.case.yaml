@@ -1,0 +1,18 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: two_slabs.geo}
+mesh: {generator: gmsh, size: 50 mm}  # the benchmark sets it for each level
+materials:
+  first: {conductivity: 2 W/(m*K), density: 10 kg/m^3, specific_heat: 1 J/(kg*K)}
+  second: {conductivity: 1 W/(m*K), density: 10 kg/m^3, specific_heat: 2 J/(kg*K)}
+physics:
+  bar:
+    type: heat_transfer
+    materials: {left: first, right: second}
+    initial_temperature:
+      expression: "300 + 100*(sin(pi/3*(x + 0.5 - abs(x - 0.5))) + sin(2*pi/3*(1.5 - x - abs(x - 0.5))) - sin(pi/3))"
+      unit: K
+    boundary_conditions:
+      - {boundary: ends, type: temperature, value: 300 K}
+solver:
+  time: {end: 0.5 s, step: 0.01 s, scheme: crank_nicolson}

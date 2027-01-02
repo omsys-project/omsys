@@ -1,0 +1,34 @@
+benchmark: omsys-benchmark/v1
+title: Steady heat conduction through a wall of two layers
+description: >-
+  Checks that one physics is solved on two domains with a conductivity each, and that a
+  domain left out on purpose gets no cells. The temperature must be exact to round-off.
+problem: |
+  A wall has 0.2 m of brick, $k_1 = 0.8$ W/(m K), and 0.1 m of insulation,
+  $k_2 = 0.04$ W/(m K). Its inside, $x = 0$, is held at 300 K. Its outside, $x = 0.3$ m,
+  loses heat to air at 272.1 K with $h = 25$ W/(m² K). The geometry also holds the air beyond
+  the wall, which the case leaves out.
+
+  The temperature and the heat flux $q$ are continuous between the layers, so
+
+  $$q = \frac{300 - 272.1}{0.2/k_1 + 0.1/k_2 + 1/h} = \frac{27.9}{0.25 + 2.5 + 0.04} = 10 \text{ W/m²}.$$
+
+  The temperature falls by 12.5 K/m in the brick, to 297.5 K, and by 250 K/m in the
+  insulation, to 272.5 K. The reference writes this with $|x - 0.2|$.
+
+  The mesh has an edge along the interface, so linear elements hold the solution exactly: the
+  only error is the rounding of the linear solve. One conductivity for both layers would be
+  wrong by several kelvin.
+source: >-
+  Thermal resistances in series: F. P. Incropera and D. P. DeWitt, "Fundamentals of heat and
+  mass transfer", 5th ed., Wiley, 2002, section 3.1.
+case: layered_wall.case.yaml
+exact:
+  temperature: "300 - 6.25*(x + 0.2 - abs(x - 0.2)) - 125*(x - 0.2 + abs(x - 0.2))"
+rules:
+  - rule: max_error
+    field: temperature
+    norm: nodal
+    tolerance: 1.0e-08
+    reason: linear elements hold the solution exactly; the tolerance covers the rounding of the
+      solve

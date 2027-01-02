@@ -10,26 +10,48 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.domains import domains_of
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.pointers import escape
 
 from ..interfaces import SICase
 from .fields import ReaderUnavailable, at_nodes, evaluate_array, modules, property_at
-from .query import FieldOf, QueryError, _times, fields_of, read
+from .query import FieldOf, QueryError, Read, _times, fields_of, read, region_of
 
 Block = dict[str, Any]
 Found = tuple[float, float | None]
 """The value measured, and the limit of it where the material gives one."""
+Material = dict[str, Any]
+"""A material as the case gives it in SI; a property that varies with the position is the
+function of the points that gives it (ADR 0110)."""
 Warmer = Callable[[Any], Any] | None
 """How far an elastic body's temperature is above the reference, at points; None without
 thermal expansion."""
 
 
 HOOKE = ("youngs_modulus", "poisson_ratio")
+
+
+@dataclass(frozen=True)
+class Part:
+    """A domain of a physics, as the measures see it (ADR 0111)."""
+
+    material: Material
+    warmer: Warmer = None
+    region: str | None = None
+    """Its name, when the physics has several."""
+    nodes: Callable[[Read], Any] = lambda data: slice(None)
+    """The nodes of a result that lie on it."""
+
+    @property
+    def named(self) -> str:
+        """Say which domain is meant, when there are several."""
+        return f" in {self.region!r}" if self.region else ""
 
 
 class NotEvaluated(Exception):
@@ -40,11 +62,6 @@ def _field(fields: dict[str, FieldOf], name: str) -> FieldOf:
     if name not in fields:
         raise NotEvaluated(f"the run has no {name} result")
     return fields[name]
-
-
-Material = dict[str, Any]
-"""The block's material as the case gives it in SI; a property that varies with the position
-is the function of the points that gives it (ADR 0110)."""
 
 
 def _material(si: SICase, name: str, given: Block) -> Material:
@@ -70,70 +87,74 @@ def _given(material: Material, name: str) -> float:
     return float(value)
 
 
-def displacement(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
+def displacement(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return how far the body moves relative to itself, over its size."""
     np, _ = modules()
-    del material, warmer
+    del part
     data = read(_field(fields, "displacement"), None)
     size = float(np.linalg.norm(np.ptp(data.points, axis=0)))
     return float(np.linalg.norm(np.ptp(data.values, axis=0))) / size, None
 
 
-def strain(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
+def strain(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return the largest principal strain in size, by Hooke's law from the stress.
 
     The expansion with the temperature is part of it (ADR 0108).
     """
     np, _ = modules()
     data = read(_field(fields, "stress"), None)
-    at = data.points
-    e, nu = (np.broadcast_to(_at(material, p, at), len(at))[:, None, None] for p in HOOKE)
-    stress = data.values.reshape(-1, 3, 3)
+    nodes = part.nodes(data)
+    at = data.points[nodes]
+    e, nu = (np.broadcast_to(_at(part.material, p, at), len(at))[:, None, None] for p in HOOKE)
+    stress = data.values[nodes].reshape(-1, 3, 3)
     trace = np.trace(stress, axis1=1, axis2=2)
     strains = ((1 + nu) * stress - nu * trace[:, None, None] * np.eye(3)) / e
-    if warmer is not None:
-        expansion = _at(material, "thermal_expansion", at) * warmer(at)
+    if part.warmer is not None:
+        expansion = _at(part.material, "thermal_expansion", at) * part.warmer(at)
         strains = strains + expansion[:, None, None] * np.eye(3)
     if not np.all(np.isfinite(strains)):
         return math.nan, None
     return float(np.max(np.abs(np.linalg.eigvalsh(strains)))), None
 
 
-def von_mises(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
+def von_mises(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return the largest von Mises stress, and the yield strength."""
-    del warmer
     np, _ = modules()
-    limit = _given(material, "yield_strength")
-    return float(np.max(read(_field(fields, "von_mises_stress"), None).values)), limit
+    limit = _given(part.material, "yield_strength")
+    data = read(_field(fields, "von_mises_stress"), None)
+    return float(np.max(data.values[part.nodes(data)])), limit
 
 
-def _temperatures(fields: dict[str, FieldOf], best: Callable[..., Any]) -> float:
+def _temperatures(fields: dict[str, FieldOf], part: Part, best: Callable[..., Any]) -> float:
     """Return the extreme temperature over every step the run wrote."""
     of = _field(fields, "temperature")
-    return float(best([float(best(read(of, t).values.ravel())) for t in _times(of.file)]))
+    steps = [read(of, t) for t in _times(of.file)]
+    return float(best([float(best(s.values[part.nodes(s)].ravel())) for s in steps]))
 
 
-def highest(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
+def highest(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return the highest temperature, and the highest the properties are valid at."""
-    del warmer
-    limit = _given(material, "highest_temperature")
-    return _temperatures(fields, modules()[0].max), limit
+    limit = _given(part.material, "highest_temperature")
+    return _temperatures(fields, part, modules()[0].max), limit
 
 
-def lowest(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
+def lowest(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return the lowest temperature, and the lowest the properties are valid at."""
-    del warmer
-    limit = _given(material, "lowest_temperature")
-    return _temperatures(fields, modules()[0].min), limit
+    limit = _given(part.material, "lowest_temperature")
+    return _temperatures(fields, part, modules()[0].min), limit
 
 
-MEASURES: dict[str, Callable[[dict[str, FieldOf], Block, Warmer], Found]] = {
+MEASURES: dict[str, Callable[[dict[str, FieldOf], Part], Found]] = {
     "small_displacement": displacement,
     "small_strain": strain,
     "below_yield": von_mises,
     "below_highest_temperature": highest,
     "above_lowest_temperature": lowest,
 }
+
+
+OF_THE_WHOLE_BODY = {"small_displacement"}
+"""The assumptions that are about the body, not about one of its materials."""
 
 
 def assumptions(
@@ -147,8 +168,10 @@ def assumptions(
         entry = catalog_entries()[block["type"]][CATALOG_KEY]
         warmer = _warmer(si, name, block)
         for check in entry.get("assumption_checks", []):
-            material = _material(si, block["material"], case["materials"][block["material"]])
-            row = _evaluate(directory, record, material, check, warmer)
+            parts = _parts(directory, record, si, block, case["materials"], warmer)
+            if check["name"] in OF_THE_WHOLE_BODY:
+                parts = [Part({})]
+            row = _worst([_evaluate(directory, record, part, check) for part in parts], check)
             made.append({"assumption": check["name"], "physics": name, **row})
             if row["status"] == "may_not_hold":
                 issues.append(
@@ -177,9 +200,51 @@ def _warmer(si: SICase, name: str, block: Block) -> Warmer:
     return at
 
 
-def _evaluate(
-    directory: Path, record: dict[str, Any], material: Block, check: Block, warmer: Warmer
-) -> Block:
+def _parts(
+    directory: Path,
+    record: dict[str, Any],
+    si: SICase,
+    block: Block,
+    materials: Block,
+    warmer: Warmer,
+) -> list[Part]:
+    """Return each domain of a physics with its material; the whole mesh when it is the one."""
+    domains = domains_of(block)
+
+    def within(region: str) -> Callable[[Read], Any]:
+        def nodes(data: Read) -> Any:
+            np, _ = modules()
+            blocks = region_of(directory, record, data, region).blocks
+            return np.unique(np.concatenate([cells.ravel() for cells in blocks]))
+
+        return nodes
+
+    return [
+        Part(
+            _material(si, name, materials[name]),
+            warmer,
+            region if len(domains) > 1 else None,
+            within(region) if len(domains) > 1 else lambda data: slice(None),
+        )
+        for region, name in domains.items()
+    ]
+
+
+def _worst(rows: list[Block], check: Block) -> Block:
+    """Return the row of the domain nearest to its limit, or the first that has no answer."""
+
+    def order(row: Block) -> tuple[int, float]:
+        if row["status"] == "not_evaluated":
+            return 1, 0.0
+        gap = row["value"] - row["limit"] if check["bound"] == "at_most" else 0.0
+        if check["bound"] != "at_most":
+            gap = row["limit"] - row["value"]
+        return (0 if row["status"] == "may_not_hold" else 2), -gap / (abs(row["limit"]) or 1.0)
+
+    return min(rows, key=order)
+
+
+def _evaluate(directory: Path, record: dict[str, Any], part: Part, check: Block) -> Block:
     row: Block = {
         "status": "not_evaluated",
         "measure": check["measure"],
@@ -190,11 +255,11 @@ def _evaluate(
         "reason": "",
     }
     try:
-        value, limit = MEASURES[check["name"]](fields_of(directory, record), material, warmer)
+        value, limit = MEASURES[check["name"]](fields_of(directory, record), part)
         if not math.isfinite(value):
             raise NotEvaluated(f"the {check['measure']} is not a finite number")
     except NotEvaluated as err:
-        return row | {"reason": str(err)}
+        return row | {"reason": f"{err}{part.named}"}
     except (QueryError, ReaderUnavailable) as err:
         return row | {"reason": err.issue.message}
     limit = check["limit"] if limit is None else limit
@@ -202,7 +267,7 @@ def _evaluate(
     holds = value <= limit if below else value >= limit
     unit = f" {check['unit']}" if check["unit"] else ""
     side = ("above", "up to") if below else ("below", "down to")
-    reason = f"the {check['measure']} is {value:.3g}{unit}, "
+    reason = f"the {check['measure']}{part.named} is {value:.3g}{unit}, "
     reason += (
         f"within the limit of {limit:.3g}{unit}"
         if holds

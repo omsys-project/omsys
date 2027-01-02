@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.domains import domains_of
 from omsys.model.errors import ErrorCode, Issue, register
 
 from ..interfaces import SICase
@@ -401,6 +402,16 @@ class Balance:
         return values + [0.0] * (width - len(values))
 
 
+def _together(parts: list[Term]) -> Term:
+    """Return the integral over several domains as one term."""
+    return Term(
+        parts[0].term,
+        _sum([p.values for p in parts]),
+        parts[0].condition,
+        math.fsum(p.quadrature for p in parts),
+    )
+
+
 def _sum(terms: list[list[float]]) -> list[float]:
     return [math.fsum(column) for column in zip(*terms, strict=True)]
 
@@ -423,7 +434,9 @@ def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> lis
                 return b.value(at, block["source"], w.x, t)
 
             load = source if b.expression(at) else None
-            terms.append(b.term("source", at, block["region"], source, load=load))
+            terms.append(
+                _together([b.term("source", at, d, source, load=load) for d in domains_of(block)])
+            )
         for index, condition in enumerate(block.get("boundary_conditions") or []):
             at = f"{pointer}/boundary_conditions/{index}"
             kind = condition["type"]
@@ -499,16 +512,19 @@ def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> lis
     at = 0.5 * (new + old) if scheme == "crank_nicolson" else new
     capacity = ("density", "specific_heat")
 
-    def storage(w: Points) -> Any:
-        found = -w.interpolate(rate)[:, :, 0]
-        here = w.interpolate(at)[:, :, 0]
-        for prop in capacity:
-            found = found * b.property(block["material"], prop, w.x, here)
-        return found
+    stored = []
+    for region, material in domains_of(block).items():
 
-    varies = any(b.si.property_form(block["material"], p) != "constant" for p in capacity)
-    load = storage if varies else None
-    return [*terms, *fixed(), b.term("storage", None, block["region"], storage, load=load)]
+        def storage(w: Points, material: str = material) -> Any:
+            found = -w.interpolate(rate)[:, :, 0]
+            here = w.interpolate(at)[:, :, 0]
+            for prop in capacity:
+                found = found * b.property(material, prop, w.x, here)
+            return found
+
+        varies = any(b.si.property_form(material, p) != "constant" for p in capacity)
+        stored.append(b.term("storage", None, region, storage, load=storage if varies else None))
+    return [*terms, *fixed(), _together(stored)]
 
 
 def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> list[Term]:
@@ -535,7 +551,9 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
         at = f"{pointer}/body_force"
         force = vector(at, block["body_force"])
         load = force if given(at) else None
-        terms.append(b.term("body_force", at, block["region"], force, load=load))
+        terms.append(
+            _together([b.term("body_force", at, d, force, load=load) for d in domains_of(block)])
+        )
     for index, condition in enumerate(block.get("boundary_conditions") or []):
         at = f"{pointer}/boundary_conditions/{index}"
         kind = condition["type"]
@@ -600,6 +618,7 @@ def balance(
         }
         b = Balance(directory, si, case, record, reactions, last)
         terms = BALANCES[kind](b, name, block, field_of)
+        roundoff, residual, left = _roundoff(b, last, block, kind, record)
     except NotChecked as err:
         return Check("balance", "not_checked", str(err), name, details)
     except (QueryError, ReaderUnavailable) as err:
@@ -623,7 +642,6 @@ def balance(
     scale = math.fsum(_norm(t.values) for t in terms)
     size = _norm(imbalance)
     relative = size / scale if scale > 0 else 0.0  # the imbalance is at most the scale
-    roundoff, residual, left = _roundoff(last, si, block, kind, record)
     allowed = TOLERANCE * scale + math.fsum(t.quadrature for t in terms) + roundoff
     judged = residual <= TOLERANCE * scale  # else the residual would hide a wrong result
     if judged:
@@ -670,7 +688,7 @@ def balance(
 
 
 def _roundoff(
-    last: Read, si: SICase, block: dict[str, Any], kind: str, record: dict[str, Any]
+    b: Balance, last: Read, block: dict[str, Any], kind: str, record: dict[str, Any]
 ) -> tuple[float, float, float]:
     """Return the round-off and the residual the imbalance may hold, and that residual.
 
@@ -681,8 +699,16 @@ def _roundoff(
     if kind not in STIFFNESS:
         return 0.0, 0.0, 0.0
     # the largest on the mesh, where it varies
-    here = last.values[:, 0] if kind == "heat_transfer" else None
-    stiffness = np.max(property_at(si, block["material"], STIFFNESS[kind], last.points, here))
+    largest_of = []
+    domains = domains_of(block)
+    for region, material in domains.items():
+        nodes: Any = slice(None)
+        if len(domains) > 1:
+            nodes = np.unique(np.concatenate([c.ravel() for c in b.region(region).blocks]))
+        here = last.values[nodes, 0] if kind == "heat_transfer" else None
+        found = property_at(b.si, material, STIFFNESS[kind], last.points[nodes], here)
+        largest_of.append(float(np.max(found)))
+    stiffness = max(largest_of)
     diagnostics = record.get("diagnostics") or {}
     dofs = (diagnostics.get("dofs") or {}).get(PRIMARY[kind])
     unknowns = dofs if isinstance(dofs, int) and dofs > 0 else last.values.size

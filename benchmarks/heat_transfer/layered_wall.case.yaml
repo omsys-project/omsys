@@ -1,0 +1,14 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: layered_wall.geo}
+mesh: {generator: gmsh, size: 20 mm, leave_out: [air]}
+materials:
+  masonry: {conductivity: 0.8 W/(m*K)}
+  foam: {conductivity: 0.04 W/(m*K)}
+physics:
+  wall:
+    type: heat_transfer
+    materials: {brick: masonry, insulation: foam}
+    boundary_conditions:
+      - {boundary: inside, type: temperature, value: 300 K}
+      - {boundary: outside, type: convection, coefficient: 25 W/(m^2*K), ambient: 272.1 K}

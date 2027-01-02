@@ -33,6 +33,24 @@ materials:
 - **Who solves it:** FEniCSx and MFEM take properties that vary with the position, and FEniCSx those that vary with the temperature. Any other backend refuses with `backend.unsupported_property`.
 - **A property of the temperature makes the problem nonlinear.** `solver.nonlinear` then sets when Newton's iteration stops.
 
+### Several materials in one physics
+
+A solid may have several domains, each with its material ([ADR 0111](../adr/0111-several-domains-in-one-physics.md)). `materials` then takes the place of `region` and `material`:
+
+```yaml
+mesh: { generator: gmsh, size: 20 mm, leave_out: [air] }
+physics:
+  wall:
+    type: heat_transfer
+    materials: { brick: masonry, insulation: foam }
+```
+
+- **The contact is perfect:** the temperature and the heat flux, or the displacement and the traction, are continuous from one domain to the next.
+- **The domains must share the boundary between them.** Parts of a CAD file that only touch are refused with `mesh.domains_not_joined`; join them in the geometry first.
+- **Every domain of the geometry is solved on or left out on purpose,** with `mesh.leave_out`.
+- **A stress is averaged at an interface,** and the run warns of it with `backend.stress_smoothed`. Read it a few elements away.
+- **Who solves it:** FEniCSx and MFEM, for heat conduction and linear elasticity.
+
 ### Optional properties
 
 `linear_elasticity` takes an optional `thermal_expansion`, such as `12e-6 1/K`, for a body whose `temperature` the case gives ([ADR 0108](../adr/0108-thermal-expansion.md)). Without a `temperature` it changes nothing.

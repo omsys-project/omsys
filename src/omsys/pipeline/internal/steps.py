@@ -36,7 +36,7 @@ from omsys.pipeline.interfaces import (
     RunOutcome,
     SICase,
 )
-from omsys.pipeline.internal.boundaries import uncovered_boundary_issues
+from omsys.pipeline.internal.boundaries import inner_boundary_issues, uncovered_boundary_issues
 from omsys.pipeline.internal.limits import Limits, check_disk, check_resources
 from omsys.pipeline.internal.supports import support_issues
 
@@ -147,7 +147,28 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                             alternatives=tuple(supported),
                         )
                     )
-        issues += _property_issues(manifest, case, physics.type, plain(physics.material))
+        domains = case.domains(plain(name))
+        if len(domains) > 1 and not support.several_domains:
+            issues.append(
+                Issue(
+                    "backend.unsupported_domains",
+                    f"{pointer}/materials",
+                    f"backend {manifest.name!r} solves {physics.type!r} on one domain only",
+                    expected="1",
+                    found=str(len(domains)),
+                )
+            )
+        elif physics.type == "linear_elasticity" and len(set(domains.values())) > 1:
+            issues.append(
+                Issue(
+                    "backend.stress_smoothed",
+                    f"{pointer}/materials",
+                    f"the stress of {plain(name)!r} jumps where its materials meet, and its values "
+                    "at the nodes there are averages of both sides",
+                )
+            )
+        for material in dict.fromkeys(domains.values()):
+            issues += _property_issues(manifest, case, physics.type, material)
         for feature in catalog_entries()[physics.type][CATALOG_KEY].get("features", []):
             used = getattr(physics, feature["input"], None) is not None
             if used and feature["name"] not in support.features:
@@ -290,6 +311,7 @@ def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
             )
             + support_issues(data, mesh)
             + uncovered_boundary_issues(data, mesh)
+            + inner_boundary_issues(data, mesh)
             + _own_condition_issues(data, case.coupling, mesh)
         )
     return [

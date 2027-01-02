@@ -26,11 +26,13 @@ returns this list.
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
 | `backend.solver_failed` | error | The engine's solver stopped without converging. | Raise the solver's iteration limit or, where the backend has one, use the direct linear solver. |
+| `backend.stress_smoothed` | warning | The stress is written with one value at each node. It jumps where two materials meet, so the values at the nodes there are averages of both sides. | Read the stress a few elements away from the interface, or use finer elements there. The displacement is not affected. |
 | `backend.timed_out` | error | The run passed its wall-time limit and was stopped. | Coarsen the mesh, lengthen the time step, or ask for a longer wall time. |
 | `backend.unsupported_analysis` | error | The backend cannot run this physics steady or transient, as the case asks. | Choose another backend. |
 | `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
 | `backend.unsupported_character` | error | The backend cannot solve a problem of this mathematical character, such as a nonlinear or a hyperbolic one. | Choose another backend. |
 | `backend.unsupported_coupling` | error | The backend cannot take part in a coupled run. | Run each physics block as a case of its own, or choose a backend that can. |
+| `backend.unsupported_domains` | error | The case solves a physics on several domains, and the backend takes one. | Choose another backend, or solve on one domain with one material. |
 | `backend.unsupported_feature` | error | The backend does not solve an optional part of this physics that the case uses, such as thermal expansion. | Choose another backend, or leave that part out of the case. |
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
@@ -63,6 +65,7 @@ returns this list.
 | `coupling.required` | error | The case has two physics blocks and does not say how they act on each other. | Add a `coupling` section, or run each block as a case of its own. |
 | `coupling.same_region` | error | The two coupled blocks are on the same region, so they share no interface. | Give each block a region of its own. |
 | `coupling.setting_not_used` | error | An advanced setting of a coupling would have no effect with its strength or its acceleration. | Remove the setting, or make the change `fix` names. |
+| `coupling.several_domains` | error | A physics block of a coupled run is solved on several domains. | Give each coupled block one domain with one material. |
 | `coupling.time_required` | error | A coupled case has no `solver.time`; a coupled run steps through time. | Add `solver.time`. A steady state is where a long enough run ends. |
 | `coupling.unknown_physics` | error | A coupling names a physics block that is not there, or not one it couples. | Use a name from `alternatives`. |
 | `coupling.unsupported_field` | error | A coupled block's physics does not have the field exchanged. | Exchange a field both blocks' catalog entries list as a coupling field. |
@@ -100,7 +103,9 @@ returns this list.
 | `material.unsupported_variation` | error | A material property depends on the position or the temperature, which the physics that uses it does not take for this property. | Give a constant, or what the physics catalog lists for the property. |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
 | `mesh.boundary_of_other_domain` | error | In a coupled case, a boundary condition or the interface is on a boundary that is not one of the block's own region. | Name a boundary of the block's region; the interface must be one of both blocks'. |
-| `mesh.domain_without_physics` | error | A named part of the geometry has no physics. The engines would keep its cells in the mesh with nothing to solve there, and report values that mean nothing. | Solve on a region that covers the whole mesh, or remove that part, or its physical group, from the geometry file. |
+| `mesh.condition_inside_the_body` | error | A flux, convection, traction or pressure is given on a boundary that has the body on both sides, where there is no outside for it to come from. | Give it on a boundary that is on the outside only. A source inside the body is the `source` or `body_force`. |
+| `mesh.domain_without_physics` | error | A named part of the geometry has no physics. The engines would keep its cells in the mesh with nothing to solve there, and report values that mean nothing. | Give it a material in the physics's `materials`, or leave it out on purpose with the mesh's `leave_out`. |
+| `mesh.domains_not_joined` | error | The domains of one physics share no boundary, so their meshes would not join and nothing would pass from one to the other. | Join the parts in the geometry, so that they share the face between them: `Coherence;` or BooleanFragments in a `.geo` file, or an imprint in the CAD program. |
 | `mesh.empty_selection` | error | A region's box or plane selects nothing in the geometry. | Check the coordinates against the geometry. |
 | `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction. | Swap or correct the coordinates. |
 | `mesh.file_has_fields` | error | The case refines the mesh near regions, and its .geo file sets sizes with fields. | Give the sizes in one place: the file's fields, or `mesh.refine`. |
@@ -118,6 +123,7 @@ returns this list.
 | `model.component_out_of_plane` | error | A vector has a z component, but the mesh is two-dimensional. | Remove the `z` component. |
 | `model.conflicting_conditions` | error | Two boundary conditions fix the same quantity on the same boundary, so one of them would have no effect. | Keep one of them, or put them on boundaries that share nothing. |
 | `model.conflicting_solver_settings` | error | Solver settings contradict each other, e.g. a preconditioner for a direct solver. | Remove one of the two settings. |
+| `model.domain_left_out` | error | A domain is listed in `leave_out`, and a physics is solved on it. | Remove it from `leave_out`, or from the physics. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
 | `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |
 | `model.invalid_time_range` | error | The end time is not after the start time. | Make `solver.time.end` greater than `solver.time.start`. |
@@ -126,6 +132,7 @@ returns this list.
 | `model.not_portable` | warning | The case uses backend options, which other backends ignore or read differently. | Keep them if the case is meant for that backend only; otherwise use the common `solver` settings. |
 | `model.plane_not_allowed` | error | `plane` is given, but the mesh is three-dimensional. | Remove `plane`. |
 | `model.plane_required` | error | A two-dimensional mesh needs `plane`: plane stress or plane strain. | Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long body. |
+| `model.region_and_materials` | error | A physics gives `materials`, which names each domain and its material, and also `region` or `material`. | Keep `materials` for several domains, or `region` and `material` for one. |
 | `model.unsupported_analysis` | error | The case asks for a transient run of a physics that has only a steady form, or the other way round. | Remove `solver.time` for a steady run, or choose a physics with a transient form. |
 | `model.unused_parameter` | error | A parameter has no effect without another one, which the physics block does not give. | Add the other parameter, or remove this one. |
 | `openfoam.boundary_inside` | error | A condition is prescribed on facets inside the domain. | Prescribe it on the boundary of the domain. |

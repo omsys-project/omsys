@@ -16,13 +16,14 @@ not in this backend's manifest.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import sys
 import time
 import traceback
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mfem.ser as mfem
 import numpy as np
@@ -41,8 +42,8 @@ from omsys.adapters.native.problem import (
     ELASTICITY_FIELDS,
     HEAT_FIELDS,
     Axis,
+    Domain,
     ElasticConstants,
-    Property,
     Table,
     Value,
     boundary_not_in_mesh,
@@ -155,7 +156,7 @@ class StressCoefficient(mfem.PyCoefficientBase):  # type: ignore[misc]
             warmer = self.solver.warmer
             sigma = self.solver.stress(
                 self.gradient.GetDataArray().copy(),
-                self.solver.constants_at(T, ip),
+                self.solver.hooke[T.Attribute].at(T, ip),
                 0.0 if warmer is None else warmer.Eval(T, ip),
             )
             self.solver.stresses[key] = sigma
@@ -163,6 +164,35 @@ class StressCoefficient(mfem.PyCoefficientBase):  # type: ignore[misc]
             return float(sigma[self.entry])
         deviator = sigma - np.trace(sigma) / 3 * np.eye(3)
         return math.sqrt(1.5 * float(np.sum(deviator * deviator)))
+
+
+class Hooke:
+    """The constants of Hooke's law on one domain, as coefficients and at single points."""
+
+    def __init__(
+        self, solver: Solver, constants: Callable[[float, float, float], Any], constant: bool
+    ) -> None:
+        """``constants`` gives them at a point; ``constant`` says they are the same at all."""
+        self.solver, self.constants = solver, constants
+        self.everywhere = constants(0.0, 0.0, 0.0) if constant else None
+        self.varying: dict[str, Any] = {}
+
+    def coefficient(self, name: str) -> Any:
+        """Return one of the constants as a coefficient."""
+        if self.everywhere is not None:
+            return self.solver.constant(getattr(self.everywhere, name))
+        if name not in self.varying:
+            self.varying[name] = self.solver.keep_alive(
+                PointCoefficient(lambda x, y, z: float(getattr(self.constants(x, y, z), name)))
+            )
+        return self.varying[name]
+
+    def at(self, T: Any, ip: Any) -> ElasticConstants:
+        """Return the constants at an integration point of the element ``T``."""
+        if self.everywhere is not None:
+            return cast("ElasticConstants", self.everywhere)
+        names = [f.name for f in dataclasses.fields(ElasticConstants)]
+        return ElasticConstants(**{name: self.coefficient(name).Eval(T, ip) for name in names})
 
 
 def _xyz(x: Any) -> tuple[float, float, float]:
@@ -224,7 +254,11 @@ class Solver:
         self.reactions: list[Reaction] = []
         self.stresses: dict[tuple[int, float, float, float], np.ndarray] = {}
         self.keep: list[Any] = []  # MFEM holds pointers to these: keep them alive
-        self.domain = self.marker(self.mesh.attributes.Max(), [self.problem.domain_tag])
+        size = self.mesh.attributes.Max()
+        self.domain = self.marker(size, [domain.tag for domain in self.problem.domains])
+        """Every domain of the physics."""
+        self.parts = [(d, self.marker(size, [d.tag])) for d in self.problem.domains]
+        """Each domain, with the marker of it alone (ADR 0111)."""
 
     # --- mesh helpers -----------------------------------------------------------------------
 
@@ -393,11 +427,12 @@ class Solver:
     def solve_heat(self) -> None:
         """Solve steady heat conduction: -div(k grad T) = Q, with the case's conditions."""
         p = self.problem
-        conductivity = self.property("heat_transfer", "conductivity", p.conductivity)
-        k = self.scalar_coefficient(conductivity, f"{p.material}/conductivity")
         start = time.perf_counter()
         a = mfem.BilinearForm(self.scalar)
-        a.AddDomainIntegrator(mfem.DiffusionIntegrator(k), self.domain)
+        for domain, where in self.parts:
+            conductivity = self.property("heat_transfer", domain, "conductivity")
+            k = self.scalar_coefficient(conductivity, f"{domain.material}/conductivity")
+            a.AddDomainIntegrator(mfem.DiffusionIntegrator(k), where)
         b = mfem.LinearForm(self.scalar)
         if p.source is not None:
             source = self.scalar_coefficient(p.source, f"{p.physics}/source")
@@ -458,38 +493,6 @@ class Solver:
         if issue is not None:
             raise CaseIssue(issue)
         start = time.perf_counter()
-        names = ["youngs_modulus", "poisson_ratio", "thermal_expansion"]
-        given = [
-            self.property("linear_elasticity", name, getattr(elasticity, name)) for name in names
-        ]
-        parts = [
-            point_function(value, f"{self.problem.material}/{name}")
-            for name, value in zip(names, given, strict=True)
-        ]
-        plane = elasticity.plane
-
-        def constants(x: float, y: float, z: float) -> ElasticConstants:
-            E, nu, expansion = (part(x, y, z) for part in parts)
-            return elastic_constants(E, nu, expansion, plane)
-
-        constant = all(isinstance(value, float) for value in given)
-        self.constants = constants(0.0, 0.0, 0.0) if constant else None
-
-        def coefficient(name: str) -> Any:
-            if self.constants is not None:
-                return self.constant(getattr(self.constants, name))
-            return self.keep_alive(
-                PointCoefficient(lambda x, y, z: float(getattr(constants(x, y, z), name)))
-            )
-
-        self.varying = (
-            None
-            if self.constants is not None
-            else {
-                name: coefficient(name)
-                for name in ("mu", "lam", "in_plane", "thermal", "thermal_zz")
-            }
-        )
         self.warmer: Any = None
         pointer = f"{self.problem.physics}/temperature"
         if elasticity.temperature_file is not None:
@@ -510,10 +513,12 @@ class Solver:
             self.mesh, self.collection, self.dimension, mfem.Ordering.byNODES
         )
         a = mfem.BilinearForm(space)
-        a.AddDomainIntegrator(
-            mfem.ElasticityIntegrator(coefficient("in_plane"), coefficient("mu")),
-            self.domain,
-        )
+        self.hooke = {domain.tag: self.elastic(domain) for domain in self.problem.domains}
+        for domain, where in self.parts:
+            of = self.hooke[domain.tag]
+            a.AddDomainIntegrator(
+                mfem.ElasticityIntegrator(of.coefficient("in_plane"), of.coefficient("mu")), where
+            )
         b = mfem.LinearForm(space)
         if elasticity.body_force:
             b.AddDomainIntegrator(
@@ -526,13 +531,14 @@ class Solver:
             )
         if self.warmer is not None:  # the integral of thermal * (T - T_ref) * div v
             # the integrator takes a matrix, row by row: that of a pressure is diagonal
-            push = self.keep_alive(mfem.VectorArrayCoefficient(self.dimension**2))
-            factor = coefficient("thermal")
-            pushing = self.keep_alive(mfem.ProductCoefficient(factor, self.warmer))
-            for i in range(self.dimension**2):
-                diagonal = i % (self.dimension + 1) == 0
-                push.Set(i, pushing if diagonal else self.constant(0.0), False)
-            b.AddDomainIntegrator(mfem.VectorDomainLFGradIntegrator(push), self.domain)
+            for domain, where in self.parts:
+                push = self.keep_alive(mfem.VectorArrayCoefficient(self.dimension**2))
+                factor = self.hooke[domain.tag].coefficient("thermal")
+                pushing = self.keep_alive(mfem.ProductCoefficient(factor, self.warmer))
+                for i in range(self.dimension**2):
+                    diagonal = i % (self.dimension + 1) == 0
+                    push.Set(i, pushing if diagonal else self.constant(0.0), False)
+                b.AddDomainIntegrator(mfem.VectorDomainLFGradIntegrator(push), where)
         u = mfem.GridFunction(space)
         u.Assign(0.0)
         values = u.GetDataArray()
@@ -576,12 +582,24 @@ class Solver:
         self.write("stress", stress)
         self.write("von_mises_stress", von_mises)
 
-    def constants_at(self, T: Any, ip: Any) -> ElasticConstants:
-        """Return Hooke's constants at an integration point of the element ``T``."""
-        if self.constants is not None:
-            return self.constants
-        assert self.varying is not None
-        return ElasticConstants(**{name: c.Eval(T, ip) for name, c in self.varying.items()})
+    def elastic(self, domain: Domain) -> Hooke:
+        """Return Hooke's law on a domain."""
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        parts: list[Point] = []
+        constant = True
+        for name in ("youngs_modulus", "poisson_ratio", "thermal_expansion"):
+            given: Value = 0.0  # no thermal expansion is asked for
+            if name in domain.properties:
+                given = self.property("linear_elasticity", domain, name)
+            constant = constant and isinstance(given, float)
+            parts.append(point_function(given, f"{domain.material}/{name}"))
+
+        def constants(x: float, y: float, z: float) -> ElasticConstants:
+            E, nu, expansion = (part(x, y, z) for part in parts)
+            return elastic_constants(E, nu, expansion, elasticity.plane)
+
+        return Hooke(self, constants, constant)
 
     def stress(
         self, gradient: np.ndarray, constants: ElasticConstants, warmer: float = 0.0
@@ -634,13 +652,16 @@ class Solver:
         """Return a constant coefficient."""
         return self.keep_alive(mfem.ConstantCoefficient(value))
 
-    def property(self, physics: str, name: str, given: Property | None) -> Value:
-        """Return a material property; stop where its values on the mesh are not allowed."""
-        assert given is not None and not isinstance(given, Table), "the manifest refuses it"
+    def property(self, physics: str, domain: Domain, name: str) -> Value:
+        """Return a property of a domain's material; stop where its values there are wrong."""
+        given = domain.properties[name]
+        assert not isinstance(given, Table), "the manifest refuses it"
         if isinstance(given, float):
             return given
-        pointer = f"{self.problem.material}/{name}"
-        found = self.at_nodes(given, np.arange(self.scalar.GetNDofs()), pointer)
+        pointer = f"{domain.material}/{name}"
+        elements = [e for e in range(self.mesh.GetNE()) if self.mesh.GetAttribute(e) == domain.tag]
+        nodes = sorted({n for e in elements for n in self.scalar.GetElementDofs(e)})
+        found = self.at_nodes(given, np.array(nodes), pointer)
         issue = property_issue(physics, name, float(found.min()), float(found.max()), pointer)
         if issue is not None:
             raise CaseIssue(issue)

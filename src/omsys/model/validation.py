@@ -21,6 +21,7 @@ from jsonschema import ValidationError
 from omsys.model.case_text import CaseTextError, parse_case_text
 from omsys.model.catalog import CATALOG_KEY, catalog_entries, in_range, range_text
 from omsys.model.dimensions import DIMENSIONS
+from omsys.model.domains import domain_pointers, domains_of
 from omsys.model.errors import Issue
 from omsys.model.expressions import (
     PROPERTY_VARIABLES,
@@ -710,6 +711,18 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
 
     for i, refinement in enumerate(data["mesh"].get("refine", [])):
         region(refinement["near"], None, f"/mesh/refine/{i}/near")
+    solved = {d for block in data["physics"].values() for d in domains_of(block)}
+    for i, name in enumerate(data["mesh"].get("leave_out", [])):
+        region(name, "domain", f"/mesh/leave_out/{i}")
+        if name in solved:
+            issues.append(
+                Issue(
+                    "model.domain_left_out",
+                    f"/mesh/leave_out/{i}",
+                    f"a physics is solved on {name!r}, so it cannot be left out",
+                    found=name,
+                )
+            )
 
     analysis = analysis_of(data)
     dimension = _geometry_dimension(data)
@@ -733,7 +746,21 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                     else "add `solver.time` for a transient run",
                 )
             )
-        region(block["region"], "domain", f"{base}/region")
+        if "materials" in block and ("region" in block or "material" in block):
+            both = [key for key in ("region", "material") if key in block]
+            issues.append(
+                Issue(
+                    "model.region_and_materials",
+                    f"{base}/{both[0]}",
+                    f"`materials` names every domain and its material, and `{'` and `'.join(both)}`"
+                    " would name another",
+                    found=both[0],
+                    fix=f"remove `{'` and `'.join(both)}`, or `materials`",
+                )
+            )
+        pointers = domain_pointers(base, block)
+        for domain in domains_of(block):
+            region(domain, "domain", pointers[domain][0])
         for n, bc in enumerate(block.get("boundary_conditions", [])):
             region(bc["boundary"], "boundary", f"{base}/boundary_conditions/{n}/boundary")
         for parameter in entries[block["type"]][CATALOG_KEY]["parameters"]:
@@ -747,23 +774,29 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                     )
                 )
         for feature in entries[block["type"]][CATALOG_KEY].get("features", []):
-            issues += _feature_issues(base, block, feature, materials.get(block["material"]))
+            issues += _feature_issues(base, block, feature, materials)
             issues += _source_issues(base, block, feature, data["physics"])
-        material = block["material"]
-        if material not in materials:
+        needed = {m: pointers[d][1] for d, m in domains_of(block).items()}
+        for domain, material in domains_of(block).items():
+            if material in materials:
+                continue
+            del needed[material]
             close = tuple(difflib.get_close_matches(material, sorted(materials), n=3))
             issues.append(
                 Issue(
                     "reference.unknown_material",
-                    f"{base}/material",
+                    pointers[domain][1],
                     f"no material named {material!r}",
                     found=material,
                     alternatives=close or tuple(sorted(materials)),
                     fix=f"did you mean `{close[0]}`?" if close else None,
                 )
             )
-            continue
-        for prop in entries[block["type"]][CATALOG_KEY]["material_properties"]:
+        for material, prop in [
+            (m, p)
+            for m in needed
+            for p in entries[block["type"]][CATALOG_KEY]["material_properties"]
+        ]:
             if analysis in prop["required_for"] and prop["name"] not in materials[material]:
                 near = difflib.get_close_matches(prop["name"], sorted(materials[material]), n=1)
                 issues.append(
@@ -871,13 +904,25 @@ def _one_coupling(base: str, coupling: dict[str, Any], data: dict[str, Any]) -> 
             )
         )
     first, second = between
-    if blocks[first]["region"] == blocks[second]["region"]:
+    for name in between:
+        if len(domains_of(blocks[name])) > 1:
+            return [
+                *issues,
+                Issue(
+                    "coupling.several_domains",
+                    f"/physics/{escape(name)}/materials",
+                    f"{name!r} is solved on several domains, and a coupled block on one only",
+                    found=", ".join(domains_of(blocks[name])),
+                ),
+            ]
+    regions = [next(iter(domains_of(blocks[name]))) for name in between]
+    if regions[0] == regions[1]:
         issues.append(
             Issue(
                 "coupling.same_region",
                 f"{base}/between",
                 f"{first!r} and {second!r} are on the same region, so they share no interface",
-                found=blocks[first]["region"],
+                found=regions[0],
                 fix="give each block a region of its own, with the interface between them",
             )
         )
@@ -995,21 +1040,22 @@ def _source_issues(
                 alternatives=tuple(able),
             )
         ]
-    if blocks[source]["region"] != block["region"]:
+    there, here = (sorted(domains_of(b)) for b in (blocks[source], block))
+    if there != here:
         return [
             Issue(
                 "reference.different_region",
                 pointer,
                 f"{source!r} computes the {name} on another region",
-                expected=block["region"],
-                found=blocks[source]["region"],
+                expected=", ".join(here),
+                found=", ".join(there),
             )
         ]
     return []
 
 
 def _feature_issues(
-    base: str, block: dict[str, Any], feature: dict[str, Any], material: dict[str, Any] | None
+    base: str, block: dict[str, Any], feature: dict[str, Any], materials: dict[str, Any]
 ) -> list[Issue]:
     """Return what an optional part of a physics lacks: its other inputs and properties."""
     name = feature["input"]
@@ -1037,12 +1083,13 @@ def _feature_issues(
     issues += [
         Issue(
             "material.missing_property",
-            f"/materials/{escape(block['material'])}",
-            f"material {block['material']!r} needs {prop!r}, since the case gives `{name}`",
+            f"/materials/{escape(material)}",
+            f"material {material!r} needs {prop!r}, since the case gives `{name}`",
             expected=prop,
         )
+        for material in dict.fromkeys(domains_of(block).values())
         for prop in feature["material_properties"]
-        if material is not None and prop not in material
+        if material in materials and prop not in materials[material]
     ]
     return issues
 
@@ -1209,15 +1256,19 @@ def _range_issues(si: dict[str, Any]) -> list[Issue]:
     materials = si.get("materials", {})
     checked: set[tuple[str, str]] = set()
     for block in si["physics"].values():
-        material = materials.get(block["material"], {})
-        for prop in entries[block["type"]][CATALOG_KEY]["material_properties"]:
+        for of, prop in [
+            (m, p)
+            for m in domains_of(block).values()
+            for p in entries[block["type"]][CATALOG_KEY]["material_properties"]
+        ]:
+            material = materials.get(of, {})
             name, limits = prop["name"], prop.get("range")
-            key = (block["material"], name)
+            key = (of, name)
             if limits is None or name not in material or key in checked:
                 continue
             checked.add(key)
             pointer, given = (
-                f"/materials/{escape(block['material'])}/{escape(name)}",
+                f"/materials/{escape(of)}/{escape(name)}",
                 material[name],
             )
             values = {pointer: given}
@@ -1254,9 +1305,10 @@ def _variation_issues(data: dict[str, Any]) -> list[Issue]:
     allowed: dict[tuple[str, str], set[str]] = {}
     for block in data["physics"].values():
         for prop in entries[block["type"]][CATALOG_KEY]["material_properties"]:
-            key = (block["material"], prop["name"])
             varies = set(prop.get("varies_with", []))
-            allowed[key] = allowed.get(key, varies) & varies
+            for material in domains_of(block).values():
+                key = (material, prop["name"])
+                allowed[key] = allowed.get(key, varies) & varies
     for (material, name), varies in allowed.items():
         given = data.get("materials", {}).get(material, {}).get(name)
         if not isinstance(given, dict) or "value" in given:
@@ -1302,7 +1354,7 @@ def _property_variables(data: dict[str, Any], pointer: str) -> tuple[str, ...]:
     _, _, material, name = ("", *tokens(pointer))
     varies = {"position", "temperature"}
     for block in data["physics"].values():
-        if block["material"] == material:
+        if material in domains_of(block).values():
             for prop in catalog_entries()[block["type"]][CATALOG_KEY]["material_properties"]:
                 if prop["name"] == name:
                     varies &= set(prop.get("varies_with", []))

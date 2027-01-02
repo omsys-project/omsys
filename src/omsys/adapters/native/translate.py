@@ -6,6 +6,7 @@ ADR 0070).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from omsys.model.errors import Issue
@@ -23,6 +24,7 @@ from omsys.pipeline.interfaces import Mesh, SICase
 from .problem import (
     Axis,
     Condition,
+    Domain,
     ElasticCondition,
     Elasticity,
     LinearSolverSettings,
@@ -153,31 +155,47 @@ def problem_fields(
     name = plain(name)
     physics = block.root
     base = f"/physics/{name}"
-    material_name = plain(physics.material)
-    given = (case.case.materials or {})[material_name]
-    if not isinstance(given, Material):  # material files are read before any backend runs
-        raise TypeError(f"material {material_name!r} was not read from its file (ADR 0064)")
-    material = {plain(k): plain(v) for k, v in given.root.items()}
-    region = plain(physics.region)
+    if not isinstance(physics, HeatTransfer | LinearElasticity):
+        raise TypeError(f"no native problem for {physics.type!r}")
     fields: dict[str, Any] = {
         "mesh": "mesh.msh",
         "dimension": mesh.dimension,
         "physics": base,
-        "domain_region": region,
-        "material": f"/materials/{escape(material_name)}",
-        "domain_tag": mesh.regions[region].tag,
+        "domains": [
+            Domain(
+                region=region,
+                tag=mesh.regions[region].tag,
+                material=f"/materials/{escape(material)}",
+                properties=properties(case, material, _names(physics)),
+            )
+            for region, material in case.domains(name).items()
+        ],
         "linear": linear_settings(case, default_preconditioner),
     }
     if isinstance(physics, LinearElasticity):
-        return fields | {"elasticity": _elasticity(case, base, physics, material, mesh)}
-    if not isinstance(physics, HeatTransfer):
-        raise TypeError(f"no native problem for {physics.type!r}")
-    return fields | _heat(case, base, physics, material, mesh)
+        return fields | {"elasticity": _elasticity(case, base, physics, mesh)}
+    return fields | _heat(case, base, physics, mesh)
 
 
-def _heat(
-    case: SICase, base: str, physics: HeatTransfer, material: dict[str, Any], mesh: Mesh
-) -> dict[str, Any]:
+def _names(physics: HeatTransfer | LinearElasticity) -> tuple[str, ...]:
+    """Return the material properties the physics uses, as the case states it."""
+    if isinstance(physics, HeatTransfer):
+        return ("conductivity", "density", "specific_heat")
+    expands = ("thermal_expansion",) if physics.temperature is not None else ()
+    return ("youngs_modulus", "poisson_ratio", *expands)
+
+
+def properties(case: SICase, name: str, wanted: Sequence[str]) -> dict[str, Property]:
+    """Return those of the ``wanted`` properties that a material gives, in SI."""
+    given = (case.case.materials or {})[name]
+    if not isinstance(given, Material):  # material files are read before any backend runs
+        raise TypeError(f"material {name!r} was not read from its file (ADR 0064)")
+    material = {plain(k): plain(v) for k, v in given.root.items()}
+    found = {prop: property_value(case, name, material, prop) for prop in wanted}
+    return {prop: value for prop, value in found.items() if value is not None}
+
+
+def _heat(case: SICase, base: str, physics: HeatTransfer, mesh: Mesh) -> dict[str, Any]:
     """Translate a ``heat_transfer`` block (ADR 0047)."""
     conditions = []
     for i, entry in enumerate(physics.boundary_conditions or []):
@@ -198,10 +216,6 @@ def _heat(
             )
         )
     return {
-        **{
-            name: property_value(case, plain(physics.material), material, name)
-            for name in ("conductivity", "density", "specific_heat")
-        },
         "nonlinear": newton_settings(case, base),
         "source": value(case, f"{base}/source", physics.source),
         "initial_temperature": value(
@@ -221,14 +235,6 @@ def property_value(case: SICase, name: str, material: dict[str, Any], prop: str)
         rows = [[float(plain(cell)) for cell in row.root] for row in given.table]
         return Table(temperatures=[r[0] for r in rows], values=[r[1] for r in rows])
     return value(case, f"/materials/{escape(name)}/{escape(prop)}", given)
-
-
-def _given(
-    case: SICase, physics: LinearElasticity, material: dict[str, Any], prop: str
-) -> Property:
-    found = property_value(case, plain(physics.material), material, prop)
-    assert found is not None, "validation requires it"
-    return found
 
 
 def newton_settings(case: SICase, base: str) -> NewtonSettings | None:
@@ -264,9 +270,7 @@ def time_settings(case: SICase) -> TimeSettings | None:
     )
 
 
-def _elasticity(
-    case: SICase, base: str, physics: LinearElasticity, material: dict[str, Any], mesh: Mesh
-) -> Elasticity:
+def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) -> Elasticity:
     """Translate a ``linear_elasticity`` block (ADR 0066)."""
     conditions = []
     for i, entry in enumerate(physics.boundary_conditions or []):
@@ -286,18 +290,14 @@ def _elasticity(
             pressure = value(case, f"{pointer}/value", condition.value)
             conditions.append(ElasticCondition(type="pressure", pressure=pressure, **common))
     return Elasticity(
-        youngs_modulus=_given(case, physics, material, "youngs_modulus"),
-        poisson_ratio=_given(case, physics, material, "poisson_ratio"),
         plane=plain(physics.plane),
         body_force=vector_components(case, f"{base}/body_force", physics.body_force),
-        **_thermal(case, base, physics, material),
+        **_thermal(case, base, physics),
         conditions=conditions,
     )
 
 
-def _thermal(
-    case: SICase, base: str, physics: LinearElasticity, material: dict[str, Any]
-) -> dict[str, Any]:
+def _thermal(case: SICase, base: str, physics: LinearElasticity) -> dict[str, Any]:
     """Translate the temperature that makes an elastic body expand (ADR 0108)."""
     if physics.temperature is None:
         return {}
@@ -307,7 +307,6 @@ def _thermal(
         "temperature": None if given else value(case, pointer, physics.temperature),
         "temperature_file": given.file if given else None,
         "reference_temperature": float(plain(physics.reference_temperature)),
-        "thermal_expansion": _given(case, physics, material, "thermal_expansion"),
     }
 
 

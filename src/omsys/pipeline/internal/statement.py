@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.domains import domains_of
 from omsys.model.validation import blocks_taken_from
 
 from ..interfaces import SICase
@@ -82,11 +83,15 @@ def _loads(name: str, block: Case) -> Iterator[Case]:
     kind = block["type"]
     given: list[tuple[str, str, str, Any, str]] = []
     if kind == "heat_transfer" and block.get("source") is not None:
-        given.append(("source", f"{at}/source", block["region"], block["source"], "heat"))
+        given += [
+            ("source", f"{at}/source", region, block["source"], "heat")
+            for region in domains_of(block)
+        ]
     if kind == "linear_elasticity" and block.get("body_force") is not None:
-        given.append(
-            ("body_force", f"{at}/body_force", block["region"], block["body_force"], "force")
-        )
+        given += [
+            ("body_force", f"{at}/body_force", region, block["body_force"], "force")
+            for region in domains_of(block)
+        ]
     for i, condition in enumerate(block.get("boundary_conditions") or []):
         pointer, where = f"{at}/boundary_conditions/{i}", condition["boundary"]
         if condition["type"] == "heat_flux":
@@ -222,7 +227,7 @@ class _Words:
 
     def domain(self) -> str:
         regions = self.mesh["regions"]
-        names = sorted({b["region"] for b in self.case["physics"].values()})
+        names = sorted({d for b in self.case["physics"].values() for d in domains_of(b)})
         parts = []
         for name in names:
             region = regions[name]
@@ -245,17 +250,15 @@ class _Words:
     def block(self, name: str, block: Case) -> list[str]:
         entry = catalog_entries()[block["type"]][CATALOG_KEY]
         plane = f" In plane {block['plane']}." if block.get("plane") else ""
-        at = f"/materials/{block['material']}"
-        material = self.case["materials"][block["material"]]
-        needed = [p["name"] for p in entry["material_properties"] if p["name"] in material]
-        properties = ", ".join(
-            f"{NAMES.get(p, p.replace('_', ' '))} {self.written(f'{at}/{p}', material[p])}"
-            for p in needed
-        )
-        sentences = [
-            f"`{name}`: {entry['summary']}{plane}",
-            f"`{block['region']}` is made of `{block['material']}`: {properties}.",
-        ]
+        sentences = [f"`{name}`: {entry['summary']}{plane}"]
+        for region, of in domains_of(block).items():
+            at, material = f"/materials/{of}", self.case["materials"][of]
+            needed = [p["name"] for p in entry["material_properties"] if p["name"] in material]
+            properties = ", ".join(
+                f"{NAMES.get(p, p.replace('_', ' '))} {self.written(f'{at}/{p}', material[p])}"
+                for p in needed
+            )
+            sentences.append(f"`{region}` is made of `{of}`: {properties}.")
         if block["type"] == "linear_elasticity" and block.get("temperature") is not None:
             at, source = f"/physics/{name}", blocks_taken_from(block).get("temperature")
             written = (

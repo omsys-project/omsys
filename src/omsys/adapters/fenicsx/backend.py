@@ -86,12 +86,14 @@ class FenicsxBackend:
                     coupling=CouplingSupport(
                         takes=["temperature", "heat_flux"], gives=["temperature", "heat_flux"]
                     ),
+                    several_domains=True,
                     properties=["constant", "position", "temperature"],
                 ),
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "traction", "pressure"],
                     analyses=["steady"],
                     features=["thermal_expansion"],
+                    several_domains=True,
                     properties=["constant", "position"],
                 ),
             },

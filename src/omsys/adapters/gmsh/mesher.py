@@ -778,7 +778,10 @@ class _Builder:
         uses: list[tuple[str, str, Kind]] = []
         for key, block in self.case.case.physics.items():
             base, physics = f"/physics/{plain(key)}", block.root
-            uses.append((f"{base}/region", plain(physics.region), "domain"))
+            several = getattr(physics, "materials", None) is not None
+            for region in self.case.domains(plain(key)):
+                pointer = f"{base}/materials/{region}" if several else f"{base}/region"
+                uses.append((pointer, region, "domain"))
             for i, c in enumerate(physics.boundary_conditions or []):
                 pointer = f"{base}/boundary_conditions/{i}/boundary"
                 uses.append((pointer, plain(plain(c).boundary), "boundary"))
@@ -788,15 +791,23 @@ class _Builder:
         return uses
 
     def _own(self, regions: dict[str, _Region]) -> dict[str, _Region]:
-        """Return what a block of a coupled case needs of the regions (ADR 0092).
+        """Return what the physics needs of the regions, where the geometry holds more.
 
-        The geometry holds the other block's domain too. That block has a mesh of its own, so
-        here the domains are this block's, and the boundaries the parts of them on its domain.
+        In a coupled case that is the other block's domain, which has a mesh of its own
+        (ADR 0092), and in any case the domains it leaves out on purpose (ADR 0111). Here the
+        domains are then those of the physics, and the boundaries the parts of them on these.
         """
-        if self.case.coupling is None:
+        left_out = {plain(n) for n in getattr(self.case.case.mesh.root, "leave_out", None) or []}
+        if self.case.coupling is None and not left_out:
             return regions
-        domain, *used = self._uses()
-        mine = set(regions[domain[1]].entities)
+        uses = self._uses()
+        domains = dict.fromkeys(name for _, name, kind in uses if kind == "domain")
+        used = [use for use in uses if use[2] == "boundary"]
+        if self.case.coupling is not None:
+            mine = {e for name in domains for e in regions[name].entities}
+        else:
+            away = {e for name in left_out for e in regions[name].entities}
+            mine = {e for r in regions.values() if r.kind == "domain" for e in r.entities} - away
         around = self.gmsh.model.getBoundary(
             [(self.dim, e) for e in sorted(mine)], combined=False, oriented=False
         )
@@ -807,14 +818,24 @@ class _Builder:
             if region.kind == "domain" and len(entities) < len(region.entities):
                 continue
             kept[name] = _Region(region.kind, entities)
+        self.issues += [
+            Issue(
+                "mesh.overlapping_regions",
+                pointer,
+                f"part of {name!r}, where a physics is solved, is in a domain left out",
+                found=name,
+            )
+            for pointer, name, kind in uses
+            if kind == "domain" and name not in kept
+        ]
         for pointer, name, _ in used:
             if not kept[name].entities:
                 self.issues.append(
                     Issue(
                         "mesh.boundary_of_other_domain",
                         pointer,
-                        f"no part of {name!r} is on the boundary of {domain[1]!r}, the region "
-                        "of this physics",
+                        f"no part of {name!r} is on the boundary of "
+                        f"{' or '.join(map(repr, domains))}, where this physics is solved",
                         found=name,
                     )
                 )
@@ -833,7 +854,11 @@ class _Builder:
                         alternatives=tuple(sorted(regions)),
                     )
                 )
-        for pointer, region_name, kind in self._uses():
+        left_out = getattr(self.case.case.mesh.root, "leave_out", None) or []
+        skipped: list[tuple[str, str, Kind]] = [
+            (f"/mesh/leave_out/{i}", plain(name), "domain") for i, name in enumerate(left_out)
+        ]
+        for pointer, region_name, kind in [*self._uses(), *skipped]:
             region = regions.get(region_name)
             if region is None:
                 self.issues.append(
@@ -881,7 +906,8 @@ class _Builder:
                 owners.update({(region.kind, e): name for e in region.entities})
                 continue
             first = sorted(h for h in holders if h is not None)[0]
-            if holders == {first} and set(regions[first].entities) == set(region.entities):
+            same = holders == {first} and set(regions[first].entities) == set(region.entities)
+            if same and not (region.kind == "domain" and name in used and first in used):
                 groups[name] = first
             elif name in used or (region.kind == "domain" and None in holders):
                 failed = True
@@ -909,7 +935,48 @@ class _Builder:
                     found=", ".join(idle),
                 )
             )
+        failed = self._apart(regions, [n for _, n, kind in self._uses() if kind == "domain"]) or (
+            failed
+        )
         return None if failed else groups
+
+    def _apart(self, regions: dict[str, _Region], domains: list[str]) -> bool:
+        """Report domains of one physics that share no boundary with the others (ADR 0111).
+
+        Two parts of a CAD file may lie against each other and still each have a face of its
+        own there. Their meshes would not join, and nothing would pass from one to the other.
+        """
+        if len(domains) < 2:
+            return False
+        faces = {
+            e: {
+                abs(tag)
+                for _, tag in self.gmsh.model.getBoundary(
+                    [(self.dim, e)], combined=False, oriented=False
+                )
+            }
+            for name in domains
+            for e in regions[name].entities
+        }
+        first, *_ = faces
+        reached, edge = {first}, set(faces[first])
+        while near := {e for e in faces if e not in reached and faces[e] & edge}:
+            reached |= near
+            edge |= {tag for e in near for tag in faces[e]}
+        alone = [n for n in domains if not set(regions[n].entities) <= reached]
+        if not alone:
+            return False
+        pointers = {name: pointer for pointer, name, _ in self._uses()}
+        self.issues.append(
+            Issue(
+                "mesh.domains_not_joined",
+                pointers[alone[0]],
+                f"{alone[0]!r} shares no boundary with {domains[0]!r}, so the mesh would not join "
+                "them and nothing would pass from one to the other",
+                found=alone[0],
+            )
+        )
+        return True
 
     def _physical_groups(
         self, regions: dict[str, _Region], groups: dict[str, str]
@@ -1015,7 +1082,15 @@ register(
         "error",
         "A named part of the geometry has no physics. The engines would keep its cells in the "
         "mesh with nothing to solve there, and report values that mean nothing.",
-        "Solve on a region that covers the whole mesh, or remove that part, or its physical "
-        "group, from the geometry file.",
+        "Give it a material in the physics's `materials`, or leave it out on purpose with the "
+        "mesh's `leave_out`.",
+    ),
+    ErrorCode(
+        "mesh.domains_not_joined",
+        "error",
+        "The domains of one physics share no boundary, so their meshes would not join and "
+        "nothing would pass from one to the other.",
+        "Join the parts in the geometry, so that they share the face between them: `Coherence;` "
+        "or BooleanFragments in a `.geo` file, or an imprint in the CAD program.",
     ),
 )

@@ -203,6 +203,28 @@ def test_an_optional_part_of_a_physics_must_be_in_the_manifest() -> None:
     assert "backend.unsupported_feature" not in {i.code for i in having}
 
 
+def test_several_domains_must_be_in_the_manifest() -> None:
+    def split(data: Any) -> None:
+        (block,) = data["physics"].values()
+        (material,) = data["materials"]
+        del block["region"], block["material"]
+        block["materials"] = {"domain": material, "other": material}
+        data["regions"] = {"other": {"dim": "domain", "select": {"tags": [2]}}}
+
+    case = si_case(change=split)
+    support = PhysicsSupport(
+        boundary_conditions=["temperature", "heat_flux", "convection"],
+        analyses=["steady", "transient"],
+    )
+
+    def found(support: PhysicsSupport) -> list[tuple[str, str | None]]:
+        issues = check_capabilities(manifest(physics={"heat_transfer": support}), case)
+        return [(i.code, i.found) for i in issues if i.code != "backend.unsupported_platform"]
+
+    assert found(support) == [("backend.unsupported_domains", "2")]
+    assert found(support.model_copy(update={"several_domains": True})) == []
+
+
 @pytest.mark.parametrize(
     ("conductivity", "form"),
     [
@@ -342,6 +364,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_boundary_condition",
         "backend.unsupported_analysis",
         "backend.unsupported_feature",
+        "backend.unsupported_domains",
         "backend.unsupported_property",
         "backend.unsupported_resources",
         "backend.unsupported_platform",
@@ -354,6 +377,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.field_not_on_mesh",
         "backend.net_boundary_flow",
         "backend.outside_table",
+        "backend.stress_smoothed",
         "backend.non_finite_value",
         "backend.not_well_posed",
         "backend.precice_missing",

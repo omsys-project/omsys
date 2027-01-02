@@ -1,0 +1,18 @@
+# issue: model.region_and_materials "/physics/wall/region"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [2, 1]}
+mesh: {generator: gmsh, size: 0.25}
+regions:
+  left: {dim: domain, select: {box: {min: [0, 0], max: [1, 1]}}}
+  right: {dim: domain, select: {box: {min: [1, 0], max: [2, 1]}}}
+materials:
+  brick: {conductivity: 0.8}
+  foam: {conductivity: 0.04}
+physics:
+  wall:
+    type: heat_transfer
+    region: left
+    materials: {left: brick, right: foam}
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 300 K}

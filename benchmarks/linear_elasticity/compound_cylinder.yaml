@@ -1,0 +1,51 @@
+benchmark: omsys-benchmark/v1
+title: A cylinder of two materials, under pressure and warmed
+description: >-
+  Checks Hooke's law and the thermal expansion of two domains, each with its own material. The
+  L2 error of the displacement must fall as h^2.
+problem: |
+  A long cylinder in plane strain has a steel liner, from $a = 0.1$ m to $c = 0.15$ m, and an
+  aluminium jacket bonded to it, out to $b = 0.2$ m. A pressure $p = 50$ MPa acts in the bore,
+  and the whole is warmed by $\theta = 100$ K.
+
+  | | $E$ | $\nu$ | $\alpha$ |
+  |---|---|---|---|
+  | steel | 200 GPa | 0.3 | $12 \cdot 10^{-6}$ 1/K |
+  | aluminium | 70 GPa | 0.33 | $23 \cdot 10^{-6}$ 1/K |
+
+  In each ring the displacement is radial, $u_r = A\,r + B/r$, and
+
+  $$\sigma_r = 2(\lambda + \mu)\,A - \frac{2\mu B}{r^2} - (3\lambda + 2\mu)\,\alpha\,\theta.$$
+
+  Four conditions fix the four constants: $\sigma_r = -p$ at $a$, $\sigma_r = 0$ at $b$, and
+  $u_r$ and $\sigma_r$ equal on both sides of $c$. Solving them gives
+
+  | | $A$ | $B$ in m² |
+  |---|---|---|
+  | steel | $1.750210526 \cdot 10^{-3}$ | $8.005263158 \cdot 10^{-6}$ |
+  | aluminium | $2.906 \cdot 10^{-3}$ | $-1.8 \cdot 10^{-5}$ |
+
+  The reference writes both rings as one formula,
+  $u_1(\min(r, c)) + u_2(\max(r, c)) - u(c)$ with $u(c) = 0.3159$ mm. The case models a
+  quarter, with symmetry on its straight sides. Linear elements give the displacement with an
+  L2 error that falls as $h^2$. One material for both rings, or the expansion of one in the
+  other, would leave an error that does not fall.
+source: >-
+  S. P. Timoshenko and J. N. Goodier, "Theory of elasticity", 3rd ed., McGraw-Hill, 1970,
+  sections 28 (thick cylinders) and 150 (thermal stress in a long cylinder).
+case: compound_cylinder.case.yaml
+exact:
+  displacement:
+    - "x*(1.750210526316e-3*((sqrt(x^2 + y^2) + 0.15 - abs(sqrt(x^2 + y^2) - 0.15))/2) + 8.005263157895e-6/((sqrt(x^2 + y^2) + 0.15 - abs(sqrt(x^2 + y^2) - 0.15))/2) + 2.906e-3*((sqrt(x^2 + y^2) + 0.15 + abs(sqrt(x^2 + y^2) - 0.15))/2) - 1.8e-5/((sqrt(x^2 + y^2) + 0.15 + abs(sqrt(x^2 + y^2) - 0.15))/2) - 3.159e-4)/sqrt(x^2 + y^2)"
+    - "y*(1.750210526316e-3*((sqrt(x^2 + y^2) + 0.15 - abs(sqrt(x^2 + y^2) - 0.15))/2) + 8.005263157895e-6/((sqrt(x^2 + y^2) + 0.15 - abs(sqrt(x^2 + y^2) - 0.15))/2) + 2.906e-3*((sqrt(x^2 + y^2) + 0.15 + abs(sqrt(x^2 + y^2) - 0.15))/2) - 1.8e-5/((sqrt(x^2 + y^2) + 0.15 + abs(sqrt(x^2 + y^2) - 0.15))/2) - 3.159e-4)/sqrt(x^2 + y^2)"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [2.5 mm, 1.25 mm, 0.625 mm]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

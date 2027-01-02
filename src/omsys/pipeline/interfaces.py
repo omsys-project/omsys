@@ -227,6 +227,14 @@ class SICase(Message):
     """The fields this block takes from blocks solved before it, by the JSON pointer of the
     input that says ``from``. ``case`` then holds this block only."""
 
+    def domains(self, block: str) -> dict[str, str]:
+        """Return the material of each domain region of a physics block (ADR 0111)."""
+        physics = {plain(name): b.root for name, b in self.case.physics.items()}[block]
+        several = getattr(physics, "materials", None)
+        if several is not None:
+            return {plain(region): plain(material) for region, material in plain(several).items()}
+        return {plain(physics.region): plain(physics.material)}
+
     def property_form(self, material: str, name: str) -> PropertyForm:
         """Return what a material's property depends on (ADR 0110)."""
         given = plain((self.case.materials or {})[material])
@@ -241,13 +249,13 @@ class SICase(Message):
     def changing_properties(self, block: str) -> list[str]:
         """Return the properties that depend on the temperature a physics block solves for."""
         physics = {plain(name): b.root for name, b in self.case.physics.items()}[block]
-        material = plain(physics.material)
+        materials = set(self.domains(block).values())
         names = catalog_entries()[physics.type][CATALOG_KEY]["material_properties"]
         return [
             prop["name"]
             for prop in names
             if "temperature" in prop.get("varies_with", [])
-            and self.property_form(material, prop["name"]) == "temperature"
+            and any(self.property_form(m, prop["name"]) == "temperature" for m in materials)
         ]
 
     @property
@@ -331,6 +339,9 @@ class PhysicsSupport(Message):
     properties: list[PropertyForm] = Field(default=["constant"])
     """What its material properties may depend on; a case with another form is refused
     (ADR 0110)."""
+    several_domains: bool = False
+    """Whether it is solved on several domains, each with a material of its own; a case with
+    more than one is refused otherwise (ADR 0111)."""
     features: list[str] = Field(default_factory=list)
     """The optional parts of the physics it solves, by their names under ``features`` in the
     catalog entry, such as ``thermal_expansion``. A case that uses another is refused
@@ -747,6 +758,20 @@ register(
         "The backend does not solve an optional part of this physics that the case uses, such "
         "as thermal expansion.",
         "Choose another backend, or leave that part out of the case.",
+    ),
+    ErrorCode(
+        "backend.unsupported_domains",
+        "error",
+        "The case solves a physics on several domains, and the backend takes one.",
+        "Choose another backend, or solve on one domain with one material.",
+    ),
+    ErrorCode(
+        "backend.stress_smoothed",
+        "warning",
+        "The stress is written with one value at each node. It jumps where two materials meet, "
+        "so the values at the nodes there are averages of both sides.",
+        "Read the stress a few elements away from the interface, or use finer elements there. "
+        "The displacement is not affected.",
     ),
     ErrorCode(
         "backend.unsupported_property",

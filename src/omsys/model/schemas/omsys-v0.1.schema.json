@@ -203,6 +203,13 @@
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/mesh_refinement" }
+        },
+        "leave_out": {
+          "description": "Domains of the geometry that are left out on purpose: they get no cells, and the boundaries they share with the rest become outer boundaries (ADR 0111).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
         }
       }
     },
@@ -238,6 +245,13 @@
           "description": "Path to an existing mesh in a format Gmsh reads, normally .msh, relative to the case file. Gmsh opens it, so a Gmsh script in it runs. Its physical groups become named regions.",
           "type": "string",
           "minLength": 1
+        },
+        "leave_out": {
+          "description": "Domains of the geometry that are left out on purpose: they get no cells, and the boundaries they share with the rest become outer boundaries (ADR 0111).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
         }
       }
     },
@@ -465,12 +479,22 @@
         { "$ref": "#/$defs/thermal_flow" }
       ]
     },
+    "domain_materials": {
+      "title": "DomainMaterials",
+      "description": "The material of each domain region the physics applies to, in place of `region` and `material` (ADR 0111). The domains touch, and the field is continuous from one to the next.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/name" }
+    },
     "heat_transfer": {
       "title": "HeatTransfer",
       "description": "Heat conduction in a solid (catalog entry `heat_transfer`).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "region", "material"],
+      "required": ["type"],
+      "if": { "not": { "required": ["materials"] } },
+      "then": { "required": ["region", "material"] },
       "properties": {
         "type": { "const": "heat_transfer" },
         "region": {
@@ -481,6 +505,7 @@
           "description": "Name of a material in `materials`.",
           "$ref": "#/$defs/name"
         },
+        "materials": { "$ref": "#/$defs/domain_materials" },
         "source": {
           "description": "Volumetric heat source Q. Default 0.",
           "$ref": "#/$defs/scalar_field",
@@ -675,7 +700,9 @@
       "description": "Small deformations of a linear elastic, isotropic solid at rest (catalog entry `linear_elasticity`).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "region", "material"],
+      "required": ["type"],
+      "if": { "not": { "required": ["materials"] } },
+      "then": { "required": ["region", "material"] },
       "properties": {
         "type": { "const": "linear_elasticity" },
         "region": {
@@ -686,6 +713,7 @@
           "description": "Name of a material in `materials`.",
           "$ref": "#/$defs/name"
         },
+        "materials": { "$ref": "#/$defs/domain_materials" },
         "plane": {
           "title": "PlaneModel",
           "description": "On a two-dimensional mesh, required: `stress` for a thin plate loaded in its plane (no out-of-plane stress), `strain` for a long body (no out-of-plane strain). Not allowed on a three-dimensional mesh.",

@@ -106,6 +106,10 @@ class MeshFile(BaseModel):
     """
     Path to an existing mesh in a format Gmsh reads, normally .msh, relative to the case file. Gmsh opens it, so a Gmsh script in it runs. Its physical groups become named regions.
     """
+    leave_out: Annotated[list[Name] | None, Field(min_length=1)] = None
+    """
+    Domains of the geometry that are left out on purpose: they get no cells, and the boundaries they share with the rest become outer boundaries (ADR 0111).
+    """
 
 
 class SelectPhysicalGroup(BaseModel):
@@ -187,6 +191,26 @@ class FieldOfBlock(BaseModel):
     from_: Annotated[Name, Field(alias="from")]
     """
     The name of the physics block.
+    """
+
+
+class DomainMaterials(
+    RootModel[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Name,
+        ]
+    ]
+):
+    root: Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Name,
+        ],
+        Field(min_length=1, title="DomainMaterials"),
+    ]
+    """
+    The material of each domain region the physics applies to, in place of `region` and `material` (ADR 0111). The domains touch, and the field is continuous from one to the next.
     """
 
 
@@ -660,6 +684,10 @@ class GeneratedMesh(BaseModel):
     """
     Smaller elements near named regions (ADR 0101). Where several apply, the smallest size counts.
     """
+    leave_out: Annotated[list[Name] | None, Field(min_length=1)] = None
+    """
+    Domains of the geometry that are left out on purpose: they get no cells, and the boundaries they share with the rest become outer boundaries (ADR 0111).
+    """
 
 
 class Selector(RootModel[SelectPhysicalGroup | SelectTags | SelectBox | SelectPlane]):
@@ -775,14 +803,15 @@ class HeatTransfer(BaseModel):
         extra="forbid",
     )
     type: Literal["heat_transfer"]
-    region: Name
+    region: Name | None = None
     """
     The domain region the physics applies to.
     """
-    material: Name
+    material: Name | None = None
     """
     Name of a material in `materials`.
     """
+    materials: DomainMaterials | None = None
     source: Annotated[
         ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "power_density"})
     ] = None
@@ -808,14 +837,15 @@ class LinearElasticity(BaseModel):
         extra="forbid",
     )
     type: Literal["linear_elasticity"]
-    region: Name
+    region: Name | None = None
     """
     The domain region the physics applies to.
     """
-    material: Name
+    material: Name | None = None
     """
     Name of a material in `materials`.
     """
+    materials: DomainMaterials | None = None
     plane: Annotated[PlaneModel | None, Field(title="PlaneModel")] = None
     """
     On a two-dimensional mesh, required: `stress` for a thin plate loaded in its plane (no out-of-plane stress), `strain` for a long body (no out-of-plane strain). Not allowed on a three-dimensional mesh.

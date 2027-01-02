@@ -1,0 +1,40 @@
+benchmark: omsys-benchmark/v1
+title: Two slabs in contact that cool together
+description: >-
+  Checks the heat stored in two domains that differ in conductivity and in heat capacity. The
+  L2 error of the temperature must fall as h^2.
+problem: |
+  A bar of 1 m has two halves: $k_1 = 2$ W/(m K) and $(\rho c)_1 = 10$ J/(m³ K) for
+  $x < 0.5$ m, and $k_2 = 1$ and $(\rho c)_2 = 20$ for $x > 0.5$ m. Its ends are held at 300 K
+  and its sides are insulated.
+
+  The reference is a single mode that decays, $T = 300 + 100\, e^{-\lambda t} \varphi(x)$, with
+
+  $$\varphi = \sin\left(\tfrac{2\pi}{3} x\right) \text{ for } x < 0.5, \qquad \varphi = \sin\left(\tfrac{4\pi}{3} (1 - x)\right) \text{ for } x > 0.5.$$
+
+  At $x = 0.5$ m both are $\sin(\pi/3) = \sin(2\pi/3)$, so the temperature is continuous. The
+  fluxes are too, as $2 \cdot \tfrac{2\pi}{3} \cos(\pi/3) = -1 \cdot \tfrac{4\pi}{3} \cos(2\pi/3)$.
+  The two halves decay at the same rate,
+
+  $$\lambda = \frac{k_1}{(\rho c)_1} \left(\tfrac{2\pi}{3}\right)^2 = \frac{k_2}{(\rho c)_2} \left(\tfrac{4\pi}{3}\right)^2 = \frac{4\pi^2}{45} \text{ 1/s}.$$
+
+  The reference writes both halves as one formula with $|x - 0.5|$. Crank-Nicolson steps of
+  0.01 s leave an error in time far below that in space, so the L2 error at $t = 0.5$ s falls
+  as $h^2$. A conductivity or a heat capacity taken from the other half gives another decay,
+  and an error that does not fall.
+source: >-
+  Modes of a composite slab: M. N. Ozisik, "Heat conduction", 2nd ed., Wiley, 1993, chapter 7.
+  Checked by substitution above.
+case: two_slabs.case.yaml
+exact:
+  temperature: "300 + 100*exp(-4*pi^2/45*t)*(sin(pi/3*(x + 0.5 - abs(x - 0.5))) + sin(2*pi/3*(1.5 - x - abs(x - 0.5))) - sin(pi/3))"
+refinement:
+  pointer: /mesh/size
+  values: [50 mm, 25 mm, 12.5 mm]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

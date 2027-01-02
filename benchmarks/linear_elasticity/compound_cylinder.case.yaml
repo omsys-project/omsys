@@ -1,0 +1,18 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: compound_cylinder.geo}
+mesh: {generator: gmsh, size: 10 mm}  # the benchmark sets it for each level
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3, thermal_expansion: 12e-6 1/K}
+  aluminium: {youngs_modulus: 70 GPa, poisson_ratio: 0.33, thermal_expansion: 23e-6 1/K}
+physics:
+  cylinder:
+    type: linear_elasticity
+    materials: {liner: steel, jacket: aluminium}
+    plane: strain
+    temperature: 120 degC
+    reference_temperature: 20 degC
+    boundary_conditions:
+      - {boundary: bore, type: pressure, value: 50 MPa}
+      - {boundary: bottom, type: displacement, y: 0 m}
+      - {boundary: left, type: displacement, x: 0 m}
