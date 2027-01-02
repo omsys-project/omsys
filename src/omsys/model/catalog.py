@@ -115,6 +115,8 @@ def range_text(limits: dict[str, float] | None) -> str:
     """Render the range a material property must lie in, as in ``-1 < value < 0.5``."""
     if not limits:
         return "any"
+    if "minimum" in limits:
+        return f"≥ {limits['minimum']:g}"
     low, high = limits.get("exclusive_minimum"), limits.get("exclusive_maximum")
     if low is not None and high is not None:
         return f"{low:g} < value < {high:g}"
@@ -122,8 +124,10 @@ def range_text(limits: dict[str, float] | None) -> str:
 
 
 def in_range(value: float, limits: dict[str, float] | None) -> bool:
-    """Return whether ``value`` lies in a property's range (bounds excluded)."""
+    """Return whether ``value`` lies in a property's range (``minimum`` included)."""
     limits = limits or {}
+    if value < limits.get("minimum", value):
+        return False
     low, high = limits.get("exclusive_minimum"), limits.get("exclusive_maximum")
     return (low is None or value > low) and (high is None or value < high)
 

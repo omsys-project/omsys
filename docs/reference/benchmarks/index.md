@@ -86,6 +86,8 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Uniaxial tension solved iteratively on one and on two MPI ranks](linear_elasticity/tension_two_ranks.md) | displacement nodal error ≤ 1e-10 m |
 | [A tilted block on three planes of symmetry](linear_elasticity/tilted_block.md) | displacement nodal error ≤ 4.5e-14 m; stress nodal error ≤ 90 Pa |
 | [Free vibration of a bar](linear_elasticity/wave_in_a_bar.md) | displacement L2 rate 2 ± 0.1 |
+| [A bar pulled past its yield stress and let go](plasticity/stretched_bar.md) | displacement nodal error ≤ 1e-09 m; equivalent_plastic_strain nodal error ≤ 1e-09 1; von_mises_stress nodal error ≤ 1 Pa |
+| [A thick sphere under pressure, yielding through half its wall](plasticity/thick_sphere.md) | displacement L2 rate 3 ± 0.5 |
 | [Natural convection in a square cavity (de Vahl Davis)](thermal_flow/de_vahl_davis.md) | largest_horizontal_velocity ≤ 0.01 relative; largest_vertical_velocity ≤ 0.01 relative |
 | [The BDF2 scheme in a flow that carries heat](thermal_flow/decaying_channel_bdf2.md) | velocity nodal error ≤ 0.002 m/s at t = 1 s; temperature nodal error ≤ 0.02 K at t = 1 s |
 | [Order of the implicit Euler scheme in a flow that carries heat](thermal_flow/decaying_channel_implicit_euler.md) | velocity L2 rate in time 1 ± 0.1; temperature L2 rate in time 1 ± 0.1 |

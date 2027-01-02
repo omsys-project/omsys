@@ -305,6 +305,7 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
         "hyperelasticity",
         "incompressible_flow",
         "linear_elasticity",
+        "plasticity",
         "thermal_flow",
     ]
     code, document = call(capsys, "catalog", "heat_transfer")
@@ -322,6 +323,7 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
         "hyperelasticity",
         "incompressible_flow",
         "linear_elasticity",
+        "plasticity",
         "thermal_flow",
     ]
 

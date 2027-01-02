@@ -544,6 +544,7 @@
         { "$ref": "#/$defs/heat_transfer" },
         { "$ref": "#/$defs/linear_elasticity" },
         { "$ref": "#/$defs/hyperelasticity" },
+        { "$ref": "#/$defs/plasticity" },
         { "$ref": "#/$defs/incompressible_flow" },
         { "$ref": "#/$defs/thermal_flow" }
       ]
@@ -1345,6 +1346,294 @@
           "description": "Pressure pushing on the boundary; negative pulls outward.",
           "$ref": "#/$defs/scalar_field",
           "x-omsys-dimension": "stress"
+        }
+      }
+    },
+    "plasticity": {
+      "title": "Plasticity",
+      "description": "Small deformations of a solid that yields, such as a metal, under loads that follow each other (catalog entry `plasticity`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "model"
+      ],
+      "if": {
+        "not": {
+          "required": [
+            "materials"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "region",
+          "material"
+        ]
+      },
+      "properties": {
+        "type": {
+          "const": "plasticity"
+        },
+        "region": {
+          "description": "The domain region the physics applies to.",
+          "$ref": "#/$defs/name"
+        },
+        "material": {
+          "description": "Name of a material in `materials`.",
+          "$ref": "#/$defs/name"
+        },
+        "materials": {
+          "$ref": "#/$defs/domain_materials"
+        },
+        "model": {
+          "description": "When the material yields and how it hardens. `von_mises`: the von Mises criterion with linear isotropic hardening.",
+          "enum": [
+            "von_mises"
+          ]
+        },
+        "plane": {
+          "title": "PlasticPlaneModel",
+          "description": "On a two-dimensional mesh, required: `strain`, for a long body that keeps its thickness. Not allowed on a three-dimensional mesh.",
+          "enum": [
+            "strain"
+          ]
+        },
+        "body_force": {
+          "description": "Body force per unit volume f, such as density times gravity. Default 0.",
+          "$ref": "#/$defs/vector_field",
+          "x-omsys-dimension": "force_density"
+        },
+        "boundary_conditions": {
+          "description": "Conditions on boundary regions. Boundaries without a condition are free of traction.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/linear_elasticity_bc"
+          }
+        }
+      },
+      "examples": [
+        {
+          "type": "plasticity",
+          "model": "von_mises",
+          "region": "domain",
+          "material": "steel",
+          "plane": "strain",
+          "boundary_conditions": [
+            {
+              "boundary": "xmin",
+              "type": "displacement",
+              "x": "0 m",
+              "y": "0 m"
+            },
+            {
+              "boundary": "xmax",
+              "type": "traction",
+              "value": {
+                "x": {
+                  "expression": "300*sin(pi*t/2)",
+                  "unit": "MPa"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "x-omsys-catalog": {
+        "name": "plasticity",
+        "summary": "Small deformations of a solid that yields, such as a metal, under loads that follow each other.",
+        "equation": "−∇·σ = f,  σ = λ tr(ε) I + 2μ (ε − ε_p),  σ_vM ≤ σ_y + H p",
+        "assumptions": [
+          "Small displacements, rotations and strains.",
+          "Linear elasticity up to the von Mises stress σ_y. Beyond it the plastic strain ε_p grows along the deviatoric stress, and the yield stress rises by H for each unit of the equivalent plastic strain p (linear isotropic hardening). H = 0 is a material that does not harden.",
+          "The yield stress is the same in tension and compression, also after yielding: no Bauschinger effect.",
+          "The body is in equilibrium at every moment: no inertia, and the material does not depend on the rate. `t` only orders the loads.",
+          "At the start the body has no load, no stress and no plastic strain. A load the case gives at the start comes on in the first step.",
+          "On a two-dimensional mesh, plane strain."
+        ],
+        "assumption_checks": [
+          {
+            "name": "small_displacement",
+            "assumption": "Displacements are small, so the loads act on the undeformed shape.",
+            "measure": "range of the displacement over the size of the body",
+            "field": "displacement",
+            "bound": "at_most",
+            "limit": 0.1,
+            "unit": "",
+            "source": "The deflection of a cantilever with a load at its tip, by the theory of large deflections: at a tenth of its length, the linear value is 1.0 % too large (K. E. Bisshopp and D. C. Drucker, Quarterly of Applied Mathematics 3 (1945) 272-275).",
+            "means": "the linear result leaves out how the change of shape changes the forces"
+          },
+          {
+            "name": "small_plastic_strain",
+            "assumption": "Strains are small, so their products are left out.",
+            "measure": "largest equivalent plastic strain",
+            "field": "equivalent_plastic_strain",
+            "bound": "at_most",
+            "limit": 0.01,
+            "unit": "",
+            "source": "The Green-Lagrange strain of a bar stretched by ε is ε + ε²/2, so the small strain is 0.5 % off at 0.01.",
+            "means": "the strain is no longer small"
+          }
+        ],
+        "options": [
+          {
+            "name": "model",
+            "values": [
+              "von_mises"
+            ],
+            "description": "When the material yields and how it hardens; required."
+          },
+          {
+            "name": "plane",
+            "values": [
+              "strain"
+            ],
+            "description": "Plane strain; required on two-dimensional meshes, not allowed on three-dimensional ones."
+          }
+        ],
+        "parameters": [
+          {
+            "name": "body_force",
+            "symbol": "f",
+            "dimension": "force_density",
+            "required_for": [],
+            "description": "Body force per unit volume, by component; default 0."
+          }
+        ],
+        "material_properties": [
+          {
+            "name": "youngs_modulus",
+            "symbol": "E",
+            "dimension": "stress",
+            "varies_with": [
+              "position"
+            ],
+            "required_for": [
+              "transient"
+            ],
+            "range": {
+              "exclusive_minimum": 0
+            }
+          },
+          {
+            "name": "poisson_ratio",
+            "symbol": "ν",
+            "dimension": "dimensionless",
+            "varies_with": [
+              "position"
+            ],
+            "required_for": [
+              "transient"
+            ],
+            "range": {
+              "exclusive_minimum": -1,
+              "exclusive_maximum": 0.5
+            }
+          },
+          {
+            "name": "yield_strength",
+            "symbol": "σ_y",
+            "dimension": "stress",
+            "varies_with": [
+              "position"
+            ],
+            "required_for": [
+              "transient"
+            ],
+            "range": {
+              "exclusive_minimum": 0
+            }
+          },
+          {
+            "name": "hardening_modulus",
+            "symbol": "H",
+            "dimension": "stress",
+            "varies_with": [
+              "position"
+            ],
+            "required_for": [
+              "transient"
+            ],
+            "range": {
+              "minimum": 0
+            }
+          }
+        ],
+        "boundary_conditions": [
+          {
+            "type": "displacement",
+            "condition": "u_i = value_i for each component given",
+            "description": "Prescribed displacement components `x`, `y`, `z` (Dirichlet); components left out are free, so `x: 0 m` alone is a roller on a plane normal to x."
+          },
+          {
+            "type": "symmetry",
+            "condition": "u·n = 0, no shear stress",
+            "description": "A plane of symmetry in any direction: the body does not move through it, and nothing holds it back along it. The boundary lies in one plane."
+          },
+          {
+            "type": "traction",
+            "condition": "σ·n = value",
+            "description": "Force per unit area applied to the boundary, by component; components left out are 0 (Neumann). n is the outward normal."
+          },
+          {
+            "type": "pressure",
+            "condition": "σ·n = −value n",
+            "description": "Pressure pushing on the boundary, along the inward normal; a negative value pulls outward (Neumann)."
+          }
+        ],
+        "fields": [
+          {
+            "name": "displacement",
+            "symbol": "u",
+            "dimension": "length",
+            "rank": "vector",
+            "description": "Primary unknown."
+          },
+          {
+            "name": "stress",
+            "symbol": "σ",
+            "dimension": "stress",
+            "rank": "tensor",
+            "description": "Cauchy stress σ = λ tr(ε) I + 2μ (ε − ε_p)."
+          },
+          {
+            "name": "von_mises_stress",
+            "symbol": "σ_vM",
+            "dimension": "stress",
+            "rank": "scalar",
+            "description": "Von Mises equivalent stress, √(3/2 s:s) with s the deviatoric part of σ."
+          },
+          {
+            "name": "equivalent_plastic_strain",
+            "symbol": "p",
+            "dimension": "dimensionless",
+            "rank": "scalar",
+            "description": "The plastic strain gathered so far, ∫ √(2/3 dε_p:dε_p); it never falls."
+          }
+        ],
+        "coupling_fields": [
+          "displacement",
+          "stress"
+        ],
+        "character": {
+          "transient": {
+            "linearity": "nonlinear",
+            "symmetric": true,
+            "definiteness": "indefinite",
+            "type": "elliptic",
+            "notes": "Equilibrium at every step; the steps carry the history of the loads. The linearised system is positive definite while the body can carry more load."
+          }
+        },
+        "balance": {
+          "name": "force",
+          "statement": "The forces on the body add up to zero, component by component: Σ (body force, traction, pressure, supports) = 0.",
+          "unit": "N",
+          "terms": [
+            "body_force",
+            "traction",
+            "pressure",
+            "support"
+          ]
         }
       }
     },

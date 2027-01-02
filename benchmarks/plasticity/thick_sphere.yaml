@@ -1,0 +1,44 @@
+benchmark: omsys-benchmark/v1
+title: A thick sphere under pressure, yielding through half its wall
+description: >-
+  Steel that does not harden, with a plastic zone inside and an elastic one outside. The displacement
+  must approach Hill's exact solution at third order.
+problem: |
+  A spherical shell with the radii $a = 0.1$ m and $b = 0.2$ m holds a pressure inside that rises from
+  zero. $E = 200$ GPa, $\nu = 0.3$, and the yield stress $\sigma_y = 250$ MPa stays as it is. The wall
+  yields from the inside. The plastic zone reaches the radius $c$ at the pressure
+
+  $$p = 2\sigma_y \ln\frac{c}{a} + \frac{2\sigma_y}{3}\left(1 - \frac{c^3}{b^3}\right).$$
+
+  Here $c = 0.15$ m, so $p = 299.1$ MPa. At 346.6 MPa the whole wall yields and carries no more. The radial
+  displacement is, with $q = \max(c/r, 1)$,
+
+  $$u_r = \frac{\sigma_y r}{E}\left[\frac{1+\nu}{3}\frac{c^3}{r^3}
+  + \frac{2(1-2\nu)}{3}\left(\frac{c^3}{b^3} + q^3 - 1 - 3\ln q\right)\right].$$
+
+  By symmetry the stress is uniaxial but for a uniform pressure, so the criteria of von Mises and Tresca
+  agree and the solution holds for any $\nu$. An octant is meshed, with its three planes of symmetry.
+
+  The second derivative of the displacement jumps at $r = c$, inside the elements, which may
+  disturb the third order of quadratic elements.
+source: 'R. Hill, "The mathematical theory of plasticity", Oxford University Press, 1950, chapter V,
+  section 2.'
+case: thick_sphere.case.yaml
+exact:
+  displacement:
+    - "1.25e-3*(1.3/3*(0.15/(x^2+y^2+z^2)^0.5)^3 + 0.8/3*(0.75^3 + ((0.15/(x^2+y^2+z^2)^0.5 + 1 + abs(0.15/(x^2+y^2+z^2)^0.5 - 1))/2)^3 - 1 - 3*log(((0.15/(x^2+y^2+z^2)^0.5 + 1 + abs(0.15/(x^2+y^2+z^2)^0.5 - 1))/2))))*x"
+    - "1.25e-3*(1.3/3*(0.15/(x^2+y^2+z^2)^0.5)^3 + 0.8/3*(0.75^3 + ((0.15/(x^2+y^2+z^2)^0.5 + 1 + abs(0.15/(x^2+y^2+z^2)^0.5 - 1))/2)^3 - 1 - 3*log(((0.15/(x^2+y^2+z^2)^0.5 + 1 + abs(0.15/(x^2+y^2+z^2)^0.5 - 1))/2))))*y"
+    - "1.25e-3*(1.3/3*(0.15/(x^2+y^2+z^2)^0.5)^3 + 0.8/3*(0.75^3 + ((0.15/(x^2+y^2+z^2)^0.5 + 1 + abs(0.15/(x^2+y^2+z^2)^0.5 - 1))/2)^3 - 1 - 3*log(((0.15/(x^2+y^2+z^2)^0.5 + 1 + abs(0.15/(x^2+y^2+z^2)^0.5 - 1))/2))))*z"
+refinement:
+  pointer: /mesh/size
+  values: [40 mm, 20 mm]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 3
+    tolerance: 0.5
+    reason: >-
+      quadratic elements converge at third order in the L2 norm. The bound was set after measuring 2.82
+      here and 3.37 from 20 mm to 10 mm, a mesh left out for its run time: the meshes are unstructured,
+      with two to four elements across the wall, and the edge of the plastic zone crosses them

@@ -1,0 +1,20 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: thick_sphere.geo}
+mesh: {generator: gmsh, size: 40 mm, order: 2}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3, yield_strength: 250 MPa, hardening_modulus: 0 Pa}
+physics:
+  shell:
+    type: plasticity
+    model: von_mises
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: x0, type: symmetry}
+      - {boundary: y0, type: symmetry}
+      - {boundary: z0, type: symmetry}
+      # 2 sigma_y ln(c/a) + 2/3 sigma_y (1 - (c/b)^3) for a plastic zone up to c = 0.15 m
+      - {boundary: inside, type: pressure, value: {expression: "t*250*(2*log(1.5) + 2/3*(1 - 0.75^3))", unit: MPa}}
+solver:
+  time: {end: 1 s, step: 0.25 s}

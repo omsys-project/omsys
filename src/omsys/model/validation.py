@@ -737,7 +737,11 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
             issues.append(
                 Issue(
                     "model.unsupported_analysis",
-                    "/solver/time" if analysis == "transient" else "/solver",
+                    "/solver/time"
+                    if analysis == "transient"
+                    else "/solver"
+                    if "solver" in data
+                    else f"/physics/{escape(name)}",
                     f"{block['type']} has no {analysis} form in this schema version",
                     expected=", ".join(character),
                     found=analysis,
@@ -1286,7 +1290,7 @@ def conflicting_condition_issues(
     return issues
 
 
-SOLIDS = ("linear_elasticity", "hyperelasticity")
+SOLIDS = ("linear_elasticity", "hyperelasticity", "plasticity")
 """The physics whose unknown is the displacement of a body."""
 
 FLOWS = ("incompressible_flow", "thermal_flow")
@@ -1581,6 +1585,18 @@ def _time_issues(si: dict[str, Any]) -> list[Issue]:
             )
         ]
     issues = _output_issues(time, start, end)
+    yields = [n for n, b in si.get("physics", {}).items() if b["type"] == "plasticity"]
+    if yields and time.get("scheme", "implicit_euler") != "implicit_euler":
+        issues.append(
+            Issue(
+                "model.scheme_not_available",
+                "/solver/time/scheme",
+                "a body that yields is solved with implicit_euler only, which ends each step "
+                "within the yield stress",
+                found=str(time["scheme"]),
+                alternatives=("implicit_euler",),
+            )
+        )
     if "adaptive" in time:
         return issues + _adaptive_issues(time, end - start)
     steps = (end - start) / step

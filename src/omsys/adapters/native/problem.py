@@ -58,6 +58,8 @@ ELASTICITY_FIELDS = ("displacement", "stress", "von_mises_stress")
 """The result fields the solver writes, one VTKHDF file each (ADR 0057, ADR 0069)."""
 MOTION_FIELDS = ("displacement", "velocity", "stress", "von_mises_stress")
 """Those of an elastic body in time (ADR 0119)."""
+PLASTIC_FIELDS = (*ELASTICITY_FIELDS, "equivalent_plastic_strain")
+"""Those of a body that yields (ADR 0122)."""
 
 
 class ElasticCondition(Message):
@@ -75,9 +77,9 @@ class ElasticCondition(Message):
 
 
 class Elasticity(Message):
-    """An elastic body: ``linear_elasticity`` (ADR 0066) or ``hyperelasticity`` (ADR 0121)."""
+    """A solid: ``linear_elasticity``, ``hyperelasticity`` (ADR 0121), ``plasticity`` (ADR 0122)."""
 
-    model: Literal["linear", "neo_hookean"] = "linear"
+    model: Literal["linear", "neo_hookean", "von_mises"] = "linear"
     plane: Literal["stress", "strain"] | None
     """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
     body_force: dict[Axis, Value] = Field(default_factory=dict)
@@ -198,7 +200,7 @@ class PhysicsProblem(Message):
     time: TimeSettings | None = None
     linear: LinearSolverSettings
     nonlinear: NewtonSettings | None = None
-    """Set when a property depends on the temperature (ADR 0110)."""
+    """Set for a nonlinear problem (ADR 0110)."""
 
     @property
     def boundary_conditions(self) -> Sequence[Condition | ElasticCondition]:

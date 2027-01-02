@@ -72,6 +72,7 @@ PRIMARY = {
     "heat_transfer": "temperature",
     "linear_elasticity": "displacement",
     "hyperelasticity": "displacement",
+    "plasticity": "displacement",
 }
 """The field each balance is computed from."""
 
@@ -79,6 +80,7 @@ STIFFNESS = {
     "heat_transfer": "conductivity",
     "linear_elasticity": "youngs_modulus",
     "hyperelasticity": "youngs_modulus",
+    "plasticity": "youngs_modulus",
 }
 """The material property that turns the field into what the balance adds up."""
 
@@ -629,6 +631,8 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
 
     if (b.case.get("solver") or {}).get("time") is None:
         return in_order([*loads(0.0), *supports()])
+    if block["type"] == "plasticity":  # in equilibrium at every step (ADR 0122)
+        return in_order([*loads(b.last.time or 0.0), *supports()])
 
     velocity = fields_of(b.directory, b.record).get("velocity")
     if velocity is None:
@@ -667,6 +671,7 @@ BALANCES: dict[str, Callable[[Balance, str, dict[str, Any], FieldOf], list[Term]
     "heat_transfer": heat,
     "linear_elasticity": elasticity,
     "hyperelasticity": elasticity,
+    "plasticity": elasticity,
 }
 
 

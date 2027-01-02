@@ -50,6 +50,7 @@ from omsys.adapters.native.problem import (
     ELASTICITY_FIELDS,
     HEAT_FIELDS,
     MOTION_FIELDS,
+    PLASTIC_FIELDS,
     AdaptiveSettings,
     Axis,
     Domain,
@@ -621,7 +622,10 @@ class Solver:
         if self.problem.elasticity is None:
             return {HEAT_FIELDS[0]: size(self.V)}
         self.check_held()  # refused as the solve would refuse it, before any value is read
-        return {
+        elasticity = self.problem.elasticity
+        plastic = elasticity is not None and elasticity.model == "von_mises"
+        scalar = size(fem.functionspace(self.mesh, ("Lagrange", self.degree)))
+        return ({PLASTIC_FIELDS[3]: scalar} if plastic else {}) | {
             ELASTICITY_FIELDS[0]: size(self.V),
             ELASTICITY_FIELDS[1]: size(
                 fem.functionspace(self.mesh, ("Lagrange", self.degree, STRESS_SHAPE))
@@ -633,6 +637,8 @@ class Solver:
         """Solve, writing the result files; return the fields written."""
         if self.problem.elasticity is not None:
             self.solve_elasticity()
+            if self.problem.elasticity.model == "von_mises":
+                return list(PLASTIC_FIELDS)
             return list(ELASTICITY_FIELDS if self.problem.time is None else MOTION_FIELDS)
         self.solve_heat()
         return list(HEAT_FIELDS)
@@ -974,12 +980,18 @@ class Solver:
         names = ["youngs_modulus", "poisson_ratio"]
         if elasticity.temperature is not None or elasticity.temperature_file is not None:
             names.append("thermal_expansion")
-        self.check_properties(names if self.problem.time is None else [*names, "density"])
+        if elasticity.model == "von_mises":
+            self.check_properties([*names, "yield_strength", "hardening_modulus"])
+        else:
+            self.check_properties(names if self.problem.time is None else [*names, "density"])
         self.materials = []
         for domain, dx in self.parts:
             E, nu, *rest = (self.property(domain, name) for name in names)
             expansion = rest[0] if rest else 0.0
             self.materials.append((elastic_constants(E, nu, expansion, elasticity.plane), dx))
+        if elasticity.model == "von_mises":
+            self.solve_yielding()
+            return
         if self.problem.time is not None:
             self.solve_motion(self.problem.time)
             return
@@ -1017,8 +1029,11 @@ class Solver:
     def solid(self) -> str:
         """Return the catalog entry of the elastic body."""
         assert self.problem.elasticity is not None
-        linear = self.problem.elasticity.model == "linear"
-        return "linear_elasticity" if linear else "hyperelasticity"
+        return {
+            "linear": "linear_elasticity",
+            "neo_hookean": "hyperelasticity",
+            "von_mises": "plasticity",
+        }[self.problem.elasticity.model]
 
     def solve_large_deformation(self) -> None:
         """Solve a hyperelastic body at rest, raising the load from zero (ADR 0121).
@@ -1250,6 +1265,153 @@ class Solver:
             )
         )
 
+    def solve_yielding(self) -> None:
+        """Solve a body that yields, one equilibrium for each step of its loads (ADR 0122).
+
+        The plastic strain is kept at the points of integration. In each step the stress is
+        returned to the yield surface along the deviator, which is exact for the implicit Euler
+        step of this model.
+        """
+        settings, newton_settings = self.problem.time, self.problem.nonlinear
+        assert settings is not None and newton_settings is not None
+        start = time.perf_counter()
+        t_new = fem.Constant(self.mesh, np.float64(settings.start))
+        uh, w = fem.Function(self.V), ufl.TestFunction(self.V)
+        rule = {"quadrature_degree": max(1, 2 * (self.degree - 1)), "quadrature_scheme": "default"}
+        cell = self.mesh.basix_cell()
+        points, _ = basix.make_quadrature(cell, rule["quadrature_degree"])
+
+        def history(shape: tuple[int, ...]) -> fem.Function:
+            element = basix.ufl.quadrature_element(
+                cell, shape, points=points, weights=basix.make_quadrature(cell, degree)[1]
+            )
+            return fem.Function(fem.functionspace(self.mesh, element))
+
+        degree = rule["quadrature_degree"]
+        gathered, flowed = history(()), history((3, 3))
+
+        def returned(domain: Domain, of: ElasticConstants) -> tuple[Any, Any, Any]:
+            """Return the stress at the end of the step, and the growth of both strains."""
+            strain = self.strain_3d(uh)
+            deviator = 2 * of.mu * (ufl.dev(strain) - flowed)
+            # The smallest normal number keeps the derivative finite where there is no stress.
+            size = ufl.sqrt(1.5 * ufl.inner(deviator, deviator) + 1e-300)
+            hardening = self.property(domain, "hardening_modulus")
+            limit = self.property(domain, "yield_strength") + hardening * gathered
+            over = size - limit
+            # A point left on the yield surface by the last step is over it by rounding only. Were
+            # that taken for yielding, a step that unloads would start with the softer tangent.
+            yields = ufl.conditional(ufl.gt(over, 1e-10 * limit), 1.0, 0.0)
+            growth = yields * over / (3 * of.mu + hardening)
+            flow = 1.5 * growth / size * deviator
+            volume = (of.lam + 2 * of.mu / 3) * ufl.tr(strain) * ufl.Identity(3)
+            return volume + deviator - 2 * of.mu * flow, growth, flow
+
+        parts = [
+            (returned(domain, of), dx.reconstruct(metadata=rule))
+            for (domain, _), (of, dx) in zip(self.parts, self.materials, strict=True)
+        ]
+        residual = sum(ufl.inner(s, self.strain_3d(w)) * dx for (s, _, _), dx in parts)
+        residual -= self.loads(w, t_new)
+
+        conditions, planes = self.displacement_conditions(t_new), self.planes()
+        bcs = [bc for bc, _ in conditions]
+        raised = Raised([], fem.Constant(self.mesh, np.float64(1.0)))
+        newton = Newton(self, residual, uh, bcs, newton_settings, raised)
+        updates = [
+            (into, self.at_points(into, points, [found[i] for found, _ in parts]))
+            for i, into in ((1, gathered), (2, flowed))
+        ]
+        # The history is that of the end of the step by the time the stress is projected.
+        elastic = [
+            (s - 2 * of.mu * flowed, dx)
+            for (of, _), (_, dx) in zip(self.materials, parts, strict=True)
+            for s in [
+                2 * of.mu * self.strain_3d(uh)
+                + of.lam * ufl.tr(self.strain_3d(uh)) * ufl.Identity(3)
+            ]
+        ]
+        sizes = [(ufl.sqrt(1.5 * ufl.inner(ufl.dev(s), ufl.dev(s))), dx) for s, dx in elastic]
+        strains = [(gathered, dx) for _, dx in elastic]
+        projections = {
+            PLASTIC_FIELDS[1]: Projection(self, elastic, STRESS_SHAPE, PLASTIC_FIELDS[1]),
+            PLASTIC_FIELDS[2]: Projection(self, sizes, (), PLASTIC_FIELDS[2]),
+            PLASTIC_FIELDS[3]: Projection(self, strains, (), PLASTIC_FIELDS[3]),
+        }
+        written = {"displacement": uh, **{n: p.into for n, p in projections.items()}}
+        for name in written:
+            vtkhdf.write_mesh(str(self.directory / f"{name}.vtkhdf"), self.mesh)
+
+        def output() -> None:
+            began = time.perf_counter()
+            for project in projections.values():
+                project(float(t_new.value))
+            for name, field in written.items():
+                self.write(self.directory / f"{name}.vtkhdf", field, float(t_new.value))
+            self.timings["stress"] = self.timings.get("stress", 0.0) + time.perf_counter() - began
+
+        output()
+        width, steps = self.problem.dimension, fixed_steps(settings)
+        for _, after, due, last in every_step(settings):
+            t_new.value = after
+            for _, update in conditions:
+                update()
+            raised.held = [
+                dataclasses.replace(d, value=d.value - float(d.along @ uh.x.array[at]))
+                for d in directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes)
+                for at in [slice(d.node * width, (d.node + 1) * width)]
+            ]
+            newton.solve()
+            if not newton.converged:
+                raise CaseIssue(
+                    Issue(
+                        "backend.solver_failed",
+                        self.problem.physics,
+                        f"no equilibrium was found at {after:g} s: the body may not be able to "
+                        "carry the load, or the step is too long",
+                        fix="lower the load, take shorter steps, or prescribe a displacement "
+                        "instead of a force",
+                    )
+                )
+            self.check(newton, PLASTIC_FIELDS[0], after, last=last)
+            found = [evaluate() for _, evaluate in updates]
+            for (into, _), grown in zip(updates, found, strict=True):
+                into.x.array[:] += grown
+            if due:
+                output()
+        self.timings["solve"] = time.perf_counter() - start - self.timings["stress"]
+        self.messages.append(
+            EngineMessage(severity="info", text=f"{steps} steps of the loads, each in equilibrium")
+        )
+
+    def at_points(
+        self, into: fem.Function, points: np.ndarray, per_domain: list[Any]
+    ) -> Callable[[], np.ndarray]:
+        """Return a function that evaluates what each domain gives at the integration points."""
+        topology = self.mesh.topology
+        local = topology.index_map(topology.dim)
+        count = local.size_local + local.num_ghosts
+        cells = [self.cell_tags.find(domain.tag) for domain, _ in self.parts]
+        given = [fem.Expression(e, points, comm=self.mesh.comm) for e in per_domain]
+        shape = (count, len(points), into.function_space.dofmap.index_map_bs)
+
+        def evaluate() -> np.ndarray:
+            found = np.zeros(shape)
+            for expression, on in zip(given, cells, strict=True):
+                found[on] = expression.eval(self.mesh, on).reshape(-1, *shape[1:])
+            values = np.zeros_like(into.x.array).reshape(-1, shape[2])
+            values[into.function_space.dofmap.list.ravel()] = found.reshape(-1, shape[2])
+            return values.ravel()
+
+        return evaluate
+
+    def strain_3d(self, u: Any) -> Any:
+        """Return the small strain as a 3-by-3 tensor, without strain across a 2D mesh."""
+        e = self.strain(u)
+        if self.problem.dimension == 3:
+            return e
+        return ufl.as_tensor([[e[0, 0], e[0, 1], 0.0], [e[1, 0], e[1, 1], 0.0], [0.0, 0.0, 0.0]])
+
     def check_start(self, u: fem.Function, held: list[Direction]) -> None:
         """Refuse a start at which a condition does not hold: the body would jump at once."""
         width = self.problem.dimension
@@ -1316,20 +1478,27 @@ class Solver:
         form = sum(
             ufl.inner(self.in_plane(u, of), self.strain(v)) * dx for of, dx in self.materials
         )
-        if elasticity.body_force:
-            force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force", t)
-            form -= ufl.inner(force, v) * self.dx
         if warmer is not None:
             form -= sum(of.thermal * warmer * ufl.div(v) * dx for of, dx in self.materials)
+        return form - self.loads(v, t)
+
+    def loads(self, v: Any, t: Any) -> Any:
+        """Return the form of the loads at ``t`` on the undeformed body."""
+        elasticity = self.problem.elasticity
+        assert elasticity is not None
+        form = ufl.inner(ufl.as_vector([self.zero] * self.problem.dimension), v) * self.dx
+        if elasticity.body_force:
+            force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force", t)
+            form += ufl.inner(force, v) * self.dx
         n = ufl.FacetNormal(self.mesh)
         for condition in elasticity.conditions:
             ds = self.ds(condition.tag)
             if condition.type == "traction":
                 traction = self.vector(condition.components, f"{condition.pointer}/value", t)
-                form -= ufl.inner(traction, v) * ds
+                form += ufl.inner(traction, v) * ds
             elif condition.type == "pressure":
                 pressure = self.value(condition.pressure, t, f"{condition.pointer}/value")
-                form += pressure * ufl.inner(n, v) * ds
+                form -= pressure * ufl.inner(n, v) * ds
         return form
 
     def stresses(self, u: fem.Function, warmer: Any) -> dict[str, Projection]:
@@ -1506,13 +1675,13 @@ class Projection:
 
 @dataclasses.dataclass
 class Raised:
-    """A load applied in parts to a body that deforms much (ADR 0121)."""
+    """What holds a body that deforms much (ADR 0121) or yields (ADR 0122), and its load."""
 
     held: list[Direction]
     """The directions held, with the whole prescribed displacements."""
     share: fem.Constant
     """The share of the load to apply now."""
-    volume_ratio: Callable[[], float]
+    volume_ratio: Callable[[], float] | None = None
     """Finds the smallest det F, which an element turned inside out makes negative."""
     done: float = 0.0
     """The share that the body is in equilibrium with."""
@@ -1606,7 +1775,8 @@ class Newton:
         part = 1.0
         while part >= (1.0 if moving else 2.0**-6):
             u.x.array[:] = before + part * self.change.x.array
-            if self.raised is None or self.raised.volume_ratio() > 0:
+            ratio = None if self.raised is None else self.raised.volume_ratio
+            if ratio is None or ratio() > 0:
                 return part == 1.0
             part /= 2
         u.x.array[:] = before

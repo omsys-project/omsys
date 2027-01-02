@@ -48,6 +48,7 @@ nav:
           - incompressible_flow: reference/catalog/incompressible_flow.md
           - thermal_flow: reference/catalog/thermal_flow.md
           - linear_elasticity: reference/catalog/linear_elasticity.md
+          - plasticity: reference/catalog/plasticity.md
       - Coupling: reference/coupling.md
       - Expressions: reference/expressions.md
       - Parameters: reference/parameters.md
@@ -136,6 +137,8 @@ nav:
           - reference/benchmarks/linear_elasticity/tension_two_ranks.md
           - reference/benchmarks/linear_elasticity/tilted_block.md
           - reference/benchmarks/linear_elasticity/wave_in_a_bar.md
+          - reference/benchmarks/plasticity/stretched_bar.md
+          - reference/benchmarks/plasticity/thick_sphere.md
           - reference/benchmarks/thermal_flow/de_vahl_davis.md
           - reference/benchmarks/thermal_flow/decaying_channel_bdf2.md
           - reference/benchmarks/thermal_flow/decaying_channel_implicit_euler.md

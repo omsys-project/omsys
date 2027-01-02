@@ -121,6 +121,13 @@ def _strain(data: Read, part: Part) -> float:
     return float(np.max(np.abs(np.linalg.eigvalsh(strains))))
 
 
+def plastic_strain(fields: dict[str, FieldOf], part: Part) -> Found:
+    """Return the largest equivalent plastic strain."""
+    np, _ = modules()
+    steps = _steps(_field(fields, "equivalent_plastic_strain"))
+    return max(float(np.max(s.values[part.nodes(s)])) for s in steps), None
+
+
 def von_mises(fields: dict[str, FieldOf], part: Part) -> Found:
     """Return the largest von Mises stress, and the yield strength."""
     np, _ = modules()
@@ -166,6 +173,7 @@ def density_change(fields: dict[str, FieldOf], part: Part) -> Found:
 MEASURES: dict[str, Callable[[dict[str, FieldOf], Part], Found]] = {
     "small_displacement": displacement,
     "small_strain": strain,
+    "small_plastic_strain": plastic_strain,
     "below_yield": von_mises,
     "below_highest_temperature": highest,
     "small_density_change": density_change,
@@ -333,6 +341,13 @@ register(
         "The strain is larger than the small strains the model takes.",
         "Check the loads, their units and the stiffness. A strain that grows as the mesh gets "
         "finer is that of a sharp corner or a point support, not of the body.",
+    ),
+    ErrorCode(
+        "assumption.small_plastic_strain",
+        "warning",
+        "The plastic strain is larger than the small strains the model takes.",
+        "Check the loads and their units. Where the body does yield that far, the result leaves "
+        "out how its shape changes the forces.",
     ),
     ErrorCode(
         "assumption.below_yield",

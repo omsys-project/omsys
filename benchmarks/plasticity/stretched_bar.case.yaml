@@ -1,0 +1,19 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: box, min: [0 m, 0 m, 0 m], max: [1 m, 1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.5 m}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3, yield_strength: 250 MPa, hardening_modulus: 10 GPa}
+physics:
+  bar:
+    type: plasticity
+    model: von_mises
+    region: domain
+    material: steel
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m}
+      - {boundary: ymin, type: displacement, y: 0 m}
+      - {boundary: zmin, type: displacement, z: 0 m}
+      - {boundary: xmax, type: traction, value: {x: {expression: "300*(1 - abs(t - 1))", unit: MPa}}}
+solver:
+  time: {end: 2 s, step: 0.25 s}

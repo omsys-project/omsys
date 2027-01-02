@@ -1,0 +1,35 @@
+benchmark: omsys-benchmark/v1
+title: A bar pulled past its yield stress and let go
+description: >-
+  Steel that hardens, loaded and unloaded. What stays after the load is gone must be exact.
+problem: |
+  A cube of 1 m of steel, $E = 200$ GPa and $\nu = 0.3$, is pulled along $x$ with a stress that rises to
+  300 MPa and falls back to zero. It yields at $\sigma_y = 250$ MPa and hardens with $H = 10$ GPa.
+
+  At 300 MPa the plastic strain is $p = (300 - 250)\,\text{MPa} / H = 0.005$. The load then falls
+  elastically, and $p$ stays. Plastic strain keeps the volume, so the body ends longer by 0.005 along $x$
+  and narrower by 0.0025 across, with no stress left. A model without a memory of its loads would return
+  to where it began.
+source: 'J. Lubliner, "Plasticity theory", Macmillan, 1990, chapter 2. The solution follows by
+  substitution.'
+case: stretched_bar.case.yaml
+exact:
+  displacement: ["0.005*x", "-0.0025*y", "-0.0025*z"]
+  equivalent_plastic_strain: "0.005"
+  von_mises_stress: "0"
+rules:
+  - rule: max_error
+    field: displacement
+    norm: nodal
+    tolerance: 1.0e-9
+    reason: linear elements hold a uniform deformation exactly, to rounding and Newton's tolerance, in m
+  - rule: max_error
+    field: equivalent_plastic_strain
+    norm: nodal
+    tolerance: 1.0e-9
+    reason: uniform, and exact for an implicit step of this model, to rounding and Newton's tolerance
+  - rule: max_error
+    field: von_mises_stress
+    norm: nodal
+    tolerance: 1.0
+    reason: zero, to the rounding of stresses of 300 MPa and Newton's tolerance, in Pa

@@ -19,6 +19,7 @@ from omsys.model.generated.omsys_v0_1 import (
     Hyperelasticity,
     LinearElasticity,
     Material,
+    Plasticity,
     PropertyTable,
 )
 from omsys.model.pointers import escape, tokens
@@ -69,8 +70,9 @@ def physics_issues(case: SICase) -> list[Issue]:
         )
     for name, block in case.case.physics.items():
         physics = block.root
-        if isinstance(physics, LinearElasticity | Hyperelasticity):
-            if case.analysis == "steady":  # in time, inertia holds the body (ADR 0119)
+        if isinstance(physics, LinearElasticity | Hyperelasticity | Plasticity):
+            # in time, inertia holds a linear elastic body (ADR 0119)
+            if case.analysis == "steady" or isinstance(physics, Plasticity):
                 issues += _elasticity_issues(plain(name), physics, known_dimension(case))
             continue
         if not isinstance(physics, HeatTransfer):
@@ -97,7 +99,7 @@ def known_dimension(case: SICase) -> int | None:
 
 
 def _elasticity_issues(
-    name: str, physics: LinearElasticity | Hyperelasticity, dimension: int | None
+    name: str, physics: LinearElasticity | Hyperelasticity | Plasticity, dimension: int | None
 ) -> list[Issue]:
     """Report an axis along which no displacement is prescribed: the body would slide.
 
@@ -122,7 +124,7 @@ def _elasticity_issues(
 def unheld_axes(problem: PhysicsProblem) -> Issue | None:
     """Return the issue of an elastic body free along an axis of its mesh, if it is."""
     assert problem.elasticity is not None
-    if problem.time is not None:
+    if problem.time is not None and problem.elasticity.model == "linear":
         return None  # its inertia holds it (ADR 0119)
     if any(condition.type == "symmetry" for condition in problem.elasticity.conditions):
         return None  # the core has checked which way each plane faces (ADR 0118)
@@ -170,7 +172,7 @@ def problem_fields(
     name = plain(name)
     physics = block.root
     base = f"/physics/{name}"
-    if not isinstance(physics, HeatTransfer | LinearElasticity | Hyperelasticity):
+    if not isinstance(physics, HeatTransfer | LinearElasticity | Hyperelasticity | Plasticity):
         raise TypeError(f"no native problem for {physics.type!r}")
     fields: dict[str, Any] = {
         "mesh": "mesh.msh",
@@ -187,15 +189,16 @@ def problem_fields(
         ],
         "linear": linear_settings(case, default_preconditioner),
     }
-    if isinstance(physics, Hyperelasticity):
+    if isinstance(physics, Hyperelasticity | Plasticity):
         return fields | {
             "elasticity": Elasticity(
-                model="neo_hookean",
+                model="neo_hookean" if isinstance(physics, Hyperelasticity) else "von_mises",
                 plane=plain(physics.plane),
                 body_force=vector_components(case, f"{base}/body_force", physics.body_force),
                 conditions=_elastic_conditions(case, base, physics, mesh),
             ),
             "nonlinear": newton_settings(case, base),
+            "time": time_settings(case),
         }
     if isinstance(physics, LinearElasticity):
         return fields | {
@@ -205,14 +208,19 @@ def problem_fields(
     return fields | _heat(case, base, physics, mesh)
 
 
-def _names(physics: HeatTransfer | LinearElasticity | Hyperelasticity) -> tuple[str, ...]:
+def _names(
+    physics: HeatTransfer | LinearElasticity | Hyperelasticity | Plasticity,
+) -> tuple[str, ...]:
     """Return the material properties the physics uses, as the case states it."""
     if isinstance(physics, HeatTransfer):
         return ("conductivity", "density", "specific_heat")
+    elastic = ("youngs_modulus", "poisson_ratio")
     if isinstance(physics, Hyperelasticity):
-        return ("youngs_modulus", "poisson_ratio")
+        return elastic
+    if isinstance(physics, Plasticity):
+        return (*elastic, "yield_strength", "hardening_modulus")
     expands = ("thermal_expansion",) if physics.temperature is not None else ()
-    return ("youngs_modulus", "poisson_ratio", "density", *expands)
+    return (*elastic, "density", *expands)
 
 
 def properties(case: SICase, name: str, wanted: Sequence[str]) -> dict[str, Property]:
@@ -331,7 +339,7 @@ def written_times(output: Any, start: float, end: float) -> list[float]:
 
 
 def _elastic_conditions(
-    case: SICase, base: str, physics: LinearElasticity | Hyperelasticity, mesh: Mesh
+    case: SICase, base: str, physics: LinearElasticity | Hyperelasticity | Plasticity, mesh: Mesh
 ) -> list[ElasticCondition]:
     """Translate the boundary conditions of an elastic body."""
     conditions = []

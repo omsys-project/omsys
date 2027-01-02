@@ -371,6 +371,7 @@ class _Words:
             "heat_transfer": "insulated",
             "linear_elasticity": "free",
             "hyperelasticity": "free",
+            "plasticity": "free",
             "thermal_flow": "without heat conducted through it",
         }.get(block["type"])
         if default is None:

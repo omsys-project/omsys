@@ -21,8 +21,9 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
 | | `linear_elasticity`, at rest or in time ([ADR 0119](../../adr/0119-elastic-bodies-in-time.md)): displacement (by component), symmetry on a plane in any direction ([ADR 0118](../../adr/0118-planes-of-symmetry.md)), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
 | | `hyperelasticity` ([ADR 0121](../../adr/0121-large-deformations.md)): large deformations of a compressible neo-Hookean body, in 3D or plane strain, with the same conditions; a pressure follows the deformed boundary |
-| Material properties | `heat_transfer`: constant, or varying with the position or the temperature. `linear_elasticity` and `hyperelasticity`: constant, or varying with the position ([materials](../materials.md#properties-that-vary)) |
-| Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: the same, with Crank–Nicolson when the case names no scheme. `hyperelasticity`: steady |
+| | `plasticity` ([ADR 0122](../../adr/0122-materials-that-yield.md)): small deformations of a body that yields by the von Mises criterion with linear isotropic hardening, in 3D or plane strain, with the same conditions |
+| Material properties | `heat_transfer`: constant, or varying with the position or the temperature. `linear_elasticity`, `hyperelasticity` and `plasticity`: constant, or varying with the position ([materials](../materials.md#properties-that-vary)) |
+| Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: the same, with Crank–Nicolson when the case names no scheme. `hyperelasticity`: steady. `plasticity`: a history of loads in `t`, without inertia, with `solver.time` |
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
 | Mesh | Gmsh `.msh` 4.1 with physical groups |
 | Ranks | any number, through MPI |
@@ -30,9 +31,9 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Solver choices | yes: applies omsys's choices from the mathematical character where the case says nothing, and records `chosen_by` ([ADR 0080](../../adr/0080-solver-choices-and-retries.md)) |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
 | Domains | several in one physics, each with its material ([materials](../materials.md#several-materials-in-one-physics)) |
-| Characters | linear, and nonlinear for a property that depends on the temperature and for large deformations; elliptic (steady) and parabolic (transient) |
+| Characters | linear, and nonlinear for a property that depends on the temperature for large deformations and for a body that yields; elliptic (steady) and parabolic (transient) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
-| | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`, and in time `velocity.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
+| | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`, and in time `velocity.vtkhdf`: and for `plasticity` `equivalent_plastic_strain.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
 
 The stress is a derivative of the displacement, discontinuous between elements. It and the von Mises stress are each projected in L2 onto continuous Lagrange elements of the mesh order, which smooths them; the run record says so in `backend.settings.stress`. The von Mises stress is projected on its own, not recomputed from the projected stress.
 
@@ -47,6 +48,8 @@ The stress is a derivative of the displacement, discontinuous between elements. 
 `relative_tolerance` and `max_iterations` apply to the iterative method, with defaults 1e-10 and 1000.
 
 ## Nonlinear solver
+
+A body that yields is solved by Newton's iteration in each step of its loads, with the stress returned to the yield surface at each point of integration. Steps are not divided on their own: where one finds no equilibrium, the run ends with `backend.solver_failed` and the time it happened at. Use `mesh.order: 2` where much of the body yields, since linear triangles and tetrahedra are then too stiff.
 
 A hyperelastic body is solved by Newton's iteration too. The whole load is tried first. Where the iteration does not converge, or an element would turn inside out, the loads and the prescribed displacements are raised in parts, each from the last equilibrium; the run record says in how many. Where no part is small enough, the run ends with `backend.solver_failed` and says how much of the load the body carried.
 

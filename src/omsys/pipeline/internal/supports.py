@@ -211,7 +211,7 @@ def support_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
         if bent:
             issues += bent
             continue
-        if "time" in data.get("solver", {}):
+        if "time" in data.get("solver", {}) and block["type"] == "linear_elasticity":
             continue  # its inertia holds a body that moves in time (ADR 0119)
         motions = free_motions(held, mesh.dimension, planes)
         slides = _slides(held, [normal for normal, _ in planes], mesh.dimension)

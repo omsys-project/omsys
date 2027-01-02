@@ -37,6 +37,7 @@ def test_catalog_entries() -> None:
         "hyperelasticity",
         "incompressible_flow",
         "linear_elasticity",
+        "plasticity",
         "thermal_flow",
     ]
 
@@ -85,7 +86,11 @@ def test_catalog_matches_schema_shape(name: str) -> None:
     for option in catalog.get("options", []):
         assert properties[option["name"]]["enum"] == option["values"]
     for prop in catalog["material_properties"]:
-        assert set(prop.get("range", {})) <= {"exclusive_minimum", "exclusive_maximum"}
+        assert set(prop.get("range", {})) <= {
+            "minimum",
+            "exclusive_minimum",
+            "exclusive_maximum",
+        }
 
 
 @pytest.mark.parametrize("name", list(catalog_entries()))

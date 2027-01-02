@@ -22,6 +22,7 @@ INNER = {
     "heat_transfer": {"heat_flux", "convection"},
     "linear_elasticity": {"traction", "pressure"},
     "hyperelasticity": {"traction", "pressure"},
+    "plasticity": {"traction", "pressure"},
 }
 """The conditions that act on the outside of a body, by physics."""
 

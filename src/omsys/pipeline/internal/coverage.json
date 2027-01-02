@@ -166,6 +166,14 @@
       ]
     }
   },
+  "plasticity": {
+    "transient": {
+      "fenicsx": [
+        "plasticity/stretched_bar",
+        "plasticity/thick_sphere"
+      ]
+    }
+  },
   "thermal_flow": {
     "transient": {
       "openfoam": [

@@ -128,3 +128,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0119](0119-elastic-bodies-in-time.md) | Elastic bodies in time | Accepted |
 | [0120](0120-output-times-and-adaptive-steps.md) | Output times and time steps that adapt | Accepted |
 | [0121](0121-large-deformations.md) | Large deformations of rubber-like bodies | Accepted |
+| [0122](0122-materials-that-yield.md) | Materials that yield | Accepted |

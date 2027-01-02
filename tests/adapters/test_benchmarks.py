@@ -27,7 +27,7 @@ NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark
 ONE_PROCESS = "backend.unsupported_resources"  # MFEM runs on one process (ADR 0070)
 STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 NO_SYMMETRY = "backend.unsupported_boundary_condition"  # on MFEM (ADR 0118)
-NO_FLOW = NO_SOLIDS = NO_RUBBER = "backend.unsupported_physics"  # by the engine
+NO_FLOW = NO_SOLIDS = NONLINEAR_SOLID = "backend.unsupported_physics"  # by the engine
 SIMPLICES_ONLY = "mfem.unsupported_element"  # MFEM sees the cells once the mesh is there
 NO_COUPLING = "backend.unsupported_coupling"
 NOT_OF_TEMPERATURE = "backend.unsupported_property"  # MFEM solves linear problems (ADR 0110)
@@ -65,9 +65,9 @@ REFUSED = {
         "heat_transfer/time_order_crank_nicolson": STEADY_ONLY,
         "heat_transfer/time_order_implicit_euler": STEADY_ONLY,
         "heat_transfer/two_slabs": STEADY_ONLY,
-        "hyperelasticity/bent_strip": NO_RUBBER,
-        "hyperelasticity/sheared_pad": NO_RUBBER,
-        "hyperelasticity/squeezed_block": NO_RUBBER,
+        "hyperelasticity/bent_strip": NONLINEAR_SOLID,
+        "hyperelasticity/sheared_pad": NONLINEAR_SOLID,
+        "hyperelasticity/squeezed_block": NONLINEAR_SOLID,
         "linear_elasticity/bent_block": SIMPLICES_ONLY,
         "linear_elasticity/cylinder_sector": NO_SYMMETRY,
         "linear_elasticity/motion_bdf2": STEADY_ONLY,
@@ -76,6 +76,8 @@ REFUSED = {
         "linear_elasticity/tension_two_ranks": ONE_PROCESS,
         "linear_elasticity/tilted_block": NO_SYMMETRY,
         "linear_elasticity/wave_in_a_bar": STEADY_ONLY,
+        "plasticity/stretched_bar": NONLINEAR_SOLID,
+        "plasticity/thick_sphere": NONLINEAR_SOLID,
     },
 }
 

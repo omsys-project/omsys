@@ -1,0 +1,24 @@
+# issue: model.scheme_not_available "/solver/time/scheme"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0 m, 0 m], max: [1 m, 1 m]}
+mesh: {generator: gmsh, size: 0.5 m, order: 2}
+materials:
+  steel:
+    youngs_modulus: 200 GPa
+    poisson_ratio: 0.3
+    yield_strength: {expression: "250 + 50*x", unit: MPa}
+    hardening_modulus: 2 GPa
+physics:
+  plate:
+    type: plasticity
+    model: von_mises
+    region: domain
+    material: steel
+    plane: strain
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m, y: 0 m}
+      - {boundary: xmax, type: displacement, x: {expression: "3*sin(pi*t/2)", unit: mm}}
+      - {boundary: ymax, type: pressure, value: {expression: "10*t", unit: MPa}}
+solver:
+  time: {end: 2 s, step: 0.25 s, scheme: crank_nicolson, output: {every: 1 s}}

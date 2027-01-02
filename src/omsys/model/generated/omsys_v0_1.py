@@ -238,6 +238,13 @@ class ElasticSymmetryCondition(BaseModel):
     type: Literal["symmetry"]
 
 
+class PlasticPlaneModel(RootModel[Literal["strain"]]):
+    root: Annotated[Literal["strain"], Field(title="PlasticPlaneModel")]
+    """
+    On a two-dimensional mesh, required: `strain`, for a long body that keeps its thickness. Not allowed on a three-dimensional mesh.
+    """
+
+
 class SlipCondition(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -817,6 +824,42 @@ class LinearElasticityBc(
     ]
 
 
+class Plasticity(BaseModel):
+    """Small deformations of a solid that yields, such as a metal, under loads that follow each other (catalog entry `plasticity`)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["plasticity"]
+    region: Name | None = None
+    """
+    The domain region the physics applies to.
+    """
+    material: Name | None = None
+    """
+    Name of a material in `materials`.
+    """
+    materials: DomainMaterials | None = None
+    model: Literal["von_mises"]
+    """
+    When the material yields and how it hardens. `von_mises`: the von Mises criterion with linear isotropic hardening.
+    """
+    plane: Annotated[PlasticPlaneModel | None, Field(title="PlasticPlaneModel")] = None
+    """
+    On a two-dimensional mesh, required: `strain`, for a long body that keeps its thickness. Not allowed on a three-dimensional mesh.
+    """
+    body_force: Annotated[
+        VectorField | None, Field(json_schema_extra={"x-omsys-dimension": "force_density"})
+    ] = None
+    """
+    Body force per unit volume f, such as density times gravity. Default 0.
+    """
+    boundary_conditions: list[LinearElasticityBc] | None = None
+    """
+    Conditions on boundary regions. Boundaries without a condition are free of traction.
+    """
+
+
 class IncompressibleFlowBc(RootModel[VelocityCondition | SlipCondition | OpenBoundaryCondition]):
     root: Annotated[
         VelocityCondition | SlipCondition | OpenBoundaryCondition,
@@ -1143,10 +1186,22 @@ class Geometry(RootModel[GeometryFile | Rectangle | Disk | Box | Cylinder | Comb
 
 
 class PhysicsBlock(
-    RootModel[HeatTransfer | LinearElasticity | Hyperelasticity | IncompressibleFlow | ThermalFlow]
+    RootModel[
+        HeatTransfer
+        | LinearElasticity
+        | Hyperelasticity
+        | Plasticity
+        | IncompressibleFlow
+        | ThermalFlow
+    ]
 ):
     root: Annotated[
-        HeatTransfer | LinearElasticity | Hyperelasticity | IncompressibleFlow | ThermalFlow,
+        HeatTransfer
+        | LinearElasticity
+        | Hyperelasticity
+        | Plasticity
+        | IncompressibleFlow
+        | ThermalFlow,
         Field(title="PhysicsBlock"),
     ]
     """

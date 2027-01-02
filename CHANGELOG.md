@@ -113,6 +113,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `linear_elasticity` runs in time, for vibration and impact, with `density`, `initial_displacement` and `initial_velocity`, on FEniCSx (ADR 0119).
 - `solver.time.output` chooses the times to write, and `solver.time.adaptive` chooses each step from its error, on FEniCSx (ADR 0120).
 - Physics `hyperelasticity` for large deformations of rubber-like bodies, on FEniCSx (ADR 0121).
+- Physics `plasticity` for metals that yield and harden under a history of loads, on FEniCSx (ADR 0122).
 
 ### Changed
 

@@ -385,6 +385,12 @@ register(
         "Give times within the run that the steps reach, or let the steps adapt.",
     ),
     ErrorCode(
+        "model.scheme_not_available",
+        "error",
+        "The physics cannot be solved with the time scheme the case asks for.",
+        "Use one of the schemes the issue lists, or leave `scheme` out.",
+    ),
+    ErrorCode(
         "model.scheme_needs_equal_steps",
         "error",
         "The time scheme needs steps of one length, and the case lets them adapt.",

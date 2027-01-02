@@ -223,3 +223,40 @@ def test_a_load_without_equilibrium_says_how_far_it_got(tmp_path: Path) -> None:
     (issue,) = run_on("fenicsx", tmp_path, text).issues
     assert (issue.code, issue.pointer) == ("backend.solver_failed", "/physics/plate")
     assert "of the load" in issue.message and issue.fix
+
+
+YIELDING = (VALID / "yielding_plate.yaml").read_text("utf-8")
+
+
+@pytest.mark.parametrize(
+    "extra", ["", "resources: {ranks: 2}", "solver: {linear: {method: iterative}}"]
+)
+def test_a_body_that_yields_is_in_balance(extra: str, tmp_path: Path) -> None:
+    text = YIELDING + extra
+    if extra.startswith("solver"):
+        text = YIELDING.replace("solver:\n", "solver:\n  linear: {method: iterative}\n")
+    result = run_on("fenicsx", tmp_path, text)
+    assert result.ok, result.issues
+    (balance,) = [c for c in result.record["post_solve"] if c["check"] == "balance"]
+    assert balance["status"] == "passed"
+    measured = {a["assumption"]: a["status"] for a in result.record["assumptions"]}
+    assert set(measured) == {"small_displacement", "small_plastic_strain"}
+
+
+def test_a_load_past_the_limit_is_refused(tmp_path: Path) -> None:
+    text = YIELDING.replace("hardening_modulus: 2 GPa", "hardening_modulus: 0 Pa")
+    text = text.replace(
+        'type: pressure, value: {expression: "10*t"',
+        'type: traction, value: {y: {expression: "-900*t"',
+    )
+    text = text.replace('"-900*t", unit: MPa}', '"-900*t", unit: MPa}}')
+    (issue,) = run_on("fenicsx", tmp_path, text).issues
+    assert (issue.code, issue.pointer) == ("backend.solver_failed", "/physics/plate")
+    assert "no equilibrium was found at" in issue.message
+
+
+def test_a_body_that_yields_must_be_held(tmp_path: Path) -> None:
+    """Unlike an elastic body in time, it has no inertia."""
+    text = YIELDING.replace("x: 0 m, y: 0 m", "x: 0 m")
+    (issue,) = run_on("fenicsx", tmp_path, text).issues
+    assert issue.code == "backend.not_well_posed"
