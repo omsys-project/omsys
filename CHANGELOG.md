@@ -91,6 +91,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- Fixed: the OpenFOAM backend gave a wrong velocity, reported as converged, on meshes that repeat a pattern, such as a grid cut into right triangles. It now solves on one cell around each mesh node, built from the triangles. Results of flow cases change a little, and `dofs` counts about half as many unknowns (ADR 0096, #154).
 - The FEniCSx backend runs on dolfinx 0.11 instead of 0.10 (ADR 0088). A `OMSYS_FENICSX_PYTHON` of your own needs 0.11 too.
 - `omsys compare` without `--backend` runs every installed backend, OpenFOAM included. No benchmark suits both solids and flow, so that form now fails wherever OpenFOAM is registered: name the backends (ADR 0084).
 - Elastic cases left free to rotate are refused with `backend.not_well_posed` before they are solved, on every backend, with the free motion named; only a slide along an axis used to be detected (ADR 0082).
