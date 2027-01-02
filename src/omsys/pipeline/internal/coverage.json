@@ -141,11 +141,14 @@
   "thermal_flow": {
     "transient": {
       "openfoam": [
+        "thermal_flow/de_vahl_davis",
         "thermal_flow/decaying_channel_bdf2",
         "thermal_flow/decaying_channel_implicit_euler",
         "thermal_flow/decaying_vortex",
         "thermal_flow/heated_channel",
-        "thermal_flow/kovasznay_heat"
+        "thermal_flow/kovasznay_heat",
+        "thermal_flow/warm_and_cold_plate",
+        "thermal_flow/warm_riser"
       ]
     }
   }

@@ -38,6 +38,7 @@ DIMENSIONS: dict[str, Dimension] = {
     "stress": Dimension("[mass] / [length] / [time] ** 2", "Pa"),
     "force_density": Dimension("[mass] / [length] ** 2 / [time] ** 2", "N/m^3"),
     "velocity": Dimension("[length] / [time]", "m/s"),
+    "acceleration": Dimension("[length] / [time] ** 2", "m/s^2"),
     "dynamic_viscosity": Dimension("[mass] / [length] / [time]", "Pa*s"),
     "dimensionless": Dimension("dimensionless", "1"),
 }

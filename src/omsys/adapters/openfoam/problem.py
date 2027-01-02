@@ -73,6 +73,12 @@ class ThermalFlowProblem(FlowProblem):
     specific_heat: float
     heat: list[HeatBoundary] = Field(default_factory=list)
     initial_temperature: Value
+    gravity: tuple[float, float, float] | None = None
+    """The acceleration (m/s²) that makes warm fluid rise; None without buoyancy (ADR 0113)."""
+    expansion: float = 0.0
+    """The coefficient of volumetric thermal expansion, 1/K."""
+    reference_temperature: float = 0.0
+    """The temperature (K) without buoyancy."""
     coupling: CouplingPart | None = None
     interface_tag: int | None = None
     """The physical group of the interface, in a coupled run."""

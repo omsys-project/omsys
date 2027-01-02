@@ -1,0 +1,36 @@
+benchmark: omsys-benchmark/v1
+title: Warm fluid rising through an open channel
+description: >-
+  Checks the pressure at an open boundary with gravity, where the fluid is not at the reference
+  temperature.
+problem: |
+  Warm fluid at 310 K rises between two walls and leaves through the open top, where the
+  pressure is 0. With $\rho = 2$ kg/m³, $\mu = 0.4$ Pa s, $\beta = 0.01$ 1/K, $T_{ref} = 300$ K
+  and $g_y = -10$ m/s², the flow is developed, $u_y = 2\,x\,(1 - x)$, and
+
+  $$\frac{\partial p}{\partial y} = \mu \frac{d^2 u_y}{dx^2} - \rho \beta\,(T - T_{ref})\,g_y = -1.6 + 2 = 0.4 \text{ Pa/m}, \qquad p = -0.4\,(1 - y).$$
+
+  Buoyancy more than carries the fluid, so the pressure rises towards the top. It leaves out the
+  weight of the fluid at 300 K. Without buoyancy it would fall, and if the top had the weight of
+  the warm fluid counted wrongly, it would be 2 Pa off.
+source: >-
+  Plane Poiseuille flow: F. M. White, "Viscous fluid flow", 2nd ed., McGraw-Hill, 1991,
+  section 3-3, with a uniform body force added. Checked by substitution.
+case: warm_riser.case.yaml
+exact:
+  velocity: ["0", "2*x*(1 - x)", "0"]
+  pressure: "-0.4*(1 - y)"
+  temperature: "310"
+rules:
+  - rule: max_error
+    field: velocity
+    norm: nodal
+    tolerance: 0.01
+    time: 5
+    reason: omsys's own bound, a fiftieth of the largest velocity
+  - rule: max_error
+    field: pressure
+    norm: nodal
+    tolerance: 0.04
+    time: 5
+    reason: omsys's own bound, a tenth of the 0.4 Pa the pressure varies by

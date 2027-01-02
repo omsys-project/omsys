@@ -3,7 +3,7 @@
 The `openfoam` backend solves laminar flow in two dimensions with the finite volume method, on OpenFOAM v2512:
 
 - [`incompressible_flow`](../catalog/incompressible_flow.md), steady with `simpleFoam` ([ADR 0084](../../adr/0084-openfoam-backend.md)) and in time with `pimpleFoam` ([ADR 0112](../../adr/0112-open-and-transient-flow.md));
-- [`thermal_flow`](../catalog/thermal_flow.md), flow that carries heat, in time, with `buoyantBoussinesqPimpleFoam` and no gravity ([ADR 0093](../../adr/0093-thermal-flow.md)).
+- [`thermal_flow`](../catalog/thermal_flow.md), flow that carries heat, in time, with `buoyantBoussinesqPimpleFoam` ([ADR 0093](../../adr/0093-thermal-flow.md)), and with buoyancy where the case gives `gravity` ([ADR 0113](../../adr/0113-buoyancy.md)).
 
 ## Installing
 

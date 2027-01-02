@@ -551,6 +551,21 @@ def test_a_flow_without_heat_runs_in_time_and_steady(tmp_path: Path) -> None:
     assert [i.code for i in run.issues] == ["openfoam.uniform_flow"]
 
 
+def test_a_density_that_changes_too_much_is_warned_of(tmp_path: Path) -> None:
+    text = (VALID / "buoyant_channel.yaml").read_text("utf-8")
+    result = run_on("openfoam", tmp_path, text, "small")
+    assert result.ok and [i.code for i in result.issues] == ["check.not_checked"]
+    made = {a["assumption"]: a["status"] for a in result.record["assumptions"]}
+    assert made["small_density_change"] == "holds"
+    assert "Boussinesq" in result.record["backend"]["settings"]["gravity"]
+    text = text.replace("volumetric_expansion: 2e-3", "volumetric_expansion: 2e-2")
+    result = run_on("openfoam", tmp_path, text, "large")
+    assert "assumption.small_density_change" in [i.code for i in result.issues]
+    # Without gravity nothing is assumed of the density.
+    result = run_on("openfoam", tmp_path, CHANNEL, "none")
+    assert "small_density_change" not in {a["assumption"] for a in result.record["assumptions"]}
+
+
 def test_a_time_step_that_does_not_converge_is_named(tmp_path: Path) -> None:
     text = CHANNEL.rstrip() + "\n  nonlinear: {max_iterations: 2}\n"
     run = solve(case_from(text), tmp_path, "openfoam")

@@ -119,3 +119,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0110](0110-varying-material-properties.md) | Material properties that vary with the position or the temperature | Accepted |
 | [0111](0111-several-domains-in-one-physics.md) | One physics on several domains, each with its material | Accepted |
 | [0112](0112-open-and-transient-flow.md) | Flow without heat: an outlet, slip and time | Accepted |
+| [0113](0113-buoyancy.md) | Buoyancy in a flow that carries heat | Accepted |

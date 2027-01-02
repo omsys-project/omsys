@@ -7,13 +7,14 @@ Laminar flow of an incompressible fluid that carries heat, in time.
 ## Equation
 
 ```text
-ρ (∂u/∂t + (u·∇)u) = −∇p + μ ∇²u,  ∇·u = 0,  ρ c_p (∂T/∂t + u·∇T) = ∇·(k ∇T)
+ρ (∂u/∂t + (u·∇)u) = −∇p + μ ∇²u − ρ β (T − T_ref) g,  ∇·u = 0,  ρ c_p (∂T/∂t + u·∇T) = ∇·(k ∇T)
 ```
 
 ## Assumptions
 
-- Incompressible: the density is constant, so the velocity is free of divergence.
-- No buoyancy: the temperature does not act on the flow, and there is no body force.
+- Incompressible: the density is constant but for its weight, so the velocity is free of divergence.
+- With `gravity`, the Boussinesq approximation: the weight of the fluid falls linearly with the temperature. Without it, the temperature does not act on the flow.
+- The pressure leaves out the weight of the fluid at rest at T_ref: it is the pressure less ρ g·x.
 - Newtonian fluid with a constant viscosity, and no turbulence model.
 - Fourier's law with isotropic conductivity k; the heat made by viscous friction is left out.
 - Material properties constant (omsys/v0.1).
@@ -25,6 +26,7 @@ Checked in the results of every run; a warning says when one may not hold:
 
 | Check | Assumption | Measured | Holds for | Source of the limit |
 |---|---|---|---|---|
+| `small_density_change` | The density changes little with the temperature (Boussinesq approximation). | largest relative change of the density, β |T − T_ref| | at most 0.1 | D. D. Gray and A. Giorgini, "The validity of the Boussinesq approximation for liquids and gases", International Journal of Heat and Mass Transfer 19 (1976) 545-551, with errors of up to 10 %. |
 | `below_highest_temperature` | The material's properties are those at the temperatures reached. | highest temperature | at most the material's `highest_temperature` | The material's `highest_temperature`. |
 | `above_lowest_temperature` | The material's properties are those at the temperatures reached. | lowest temperature | at least the material's `lowest_temperature` | The material's `lowest_temperature`. |
 
@@ -59,6 +61,7 @@ physics:
 | `dynamic_viscosity` | μ | `Pa*s` | transient | > 0 | — |
 | `conductivity` | k | `W/(m*K)` | transient | > 0 | — |
 | `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 | — |
+| `volumetric_expansion` | β | `1/K` | optional | any | — |
 | `lowest_temperature` | T_min | `K` | optional | > 0 | — |
 | `highest_temperature` | T_max | `K` | optional | > 0 | — |
 
@@ -68,6 +71,16 @@ physics:
 |---|---|---|---|---|
 | `initial_velocity` | u₀ | `m/s` | transient | Velocity at the start, by component. |
 | `initial_temperature` | T₀ | `K` | transient | Temperature at the start. |
+| `gravity` | g | `m/s^2` | optional | Acceleration of gravity, by component; without it, there is no buoyancy. |
+| `reference_temperature` | T_ref | `K` | optional | Temperature without buoyancy; required with `gravity`. |
+
+## Optional parts
+
+A backend lists those it solves under `features` in its manifest, and refuses a case that uses another.
+
+| Name | Used by giving | Also needs | Description |
+|---|---|---|---|
+| `buoyancy` | `gravity` | `reference_temperature`, the material's `volumetric_expansion` | Warm fluid rises and cold fluid sinks (natural convection). |
 
 ## Boundary conditions
 
@@ -84,7 +97,7 @@ physics:
 | Field | Symbol | Rank | SI unit | Description |
 |---|---|---|---|---|
 | `velocity` | u | vector | `m/s` | Primary unknown. |
-| `pressure` | p | scalar | `Pa` | Pressure; with a mean of 0 over the domain where no boundary prescribes it. |
+| `pressure` | p | scalar | `Pa` | Pressure, less the weight of the fluid at rest; with a mean of 0 over the domain where no boundary prescribes it. |
 | `temperature` | T | scalar | `K` | Primary unknown. |
 | `heat_flux` | q | vector | `W/m^2` | Conductive heat flux, q = −k ∇T. |
 

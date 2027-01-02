@@ -88,6 +88,9 @@ class PlaneSolver:
     fields: tuple[str, ...]
     """The result fields it writes."""
 
+    wall_pressure = PRESSURE_CONDITION
+    """OpenFOAM's condition on the pressure where the velocity is given."""
+
     def __init__(self, directory: Path, problem: FlowProblem) -> None:
         """Read the problem's mesh."""
         self.directory = directory
@@ -357,18 +360,22 @@ class PlaneSolver:
         velocity, pressure = "", ""
         for condition in self.problem.conditions:
             tag, name = condition.tag, patch(condition.tag)
-            flow = f"type {PRESSURE_CONDITION};"
+            flow = f"type {self.wall_pressure};"
             if tag in self.velocities:
                 speed = f"type fixedValue;\nvalue {listed_vectors(self.velocities[tag])};"
             elif tag in self.pressures:
                 speed = "type zeroGradient;"
                 level = (self.pressures[tag] - self.pressure_level) / self.problem.density
-                flow = f"type fixedValue;\nvalue {listed_scalars(level)};"
+                flow = self.open_pressure(tag, level)
             else:
                 speed = "type slip;"
             velocity += f"{name}\n{{\n{speed}\n}}\n"
             pressure += f"{name}\n{{\n{flow}\n}}\n"
         return velocity, pressure
+
+    def open_pressure(self, tag: int, level: np.ndarray) -> str:
+        """Return OpenFOAM's condition for a pressure over the density, faces x 1."""
+        return f"type fixedValue;\nvalue {listed_scalars(level)};"
 
     def inner_cells(self) -> np.ndarray:
         """Return the cells the pressure at the nodes is fitted to.
