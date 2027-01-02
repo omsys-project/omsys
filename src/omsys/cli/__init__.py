@@ -605,8 +605,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("case", help="the case file")
     p.add_argument(
         "--backend",
-        help="the backend to use; needed when several are installed. For a coupled case, "
-        "one for both physics blocks, or one each: BLOCK=NAME,BLOCK=NAME",
+        help="the backend to use; needed when several are installed. For a case of several "
+        "physics blocks, one for all, or one each: BLOCK=NAME,BLOCK=NAME",
     )
     p.add_argument("--output", "-o", help="the new run directory (default: runs/<case name>-<n>)")
     p.add_argument(
@@ -636,7 +636,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("directory", help="the run directory")
     p.add_argument("kind", help="contents, stats, probe, line, integral, convergence or checks")
     p.add_argument("field", nargs="?", help="a result field, for stats, probe, line and integral")
-    p.add_argument("--block", help="for a coupled run: the physics block to query")
+    p.add_argument("--block", help="for a run of several physics blocks: the one to query")
     p.add_argument("--region", help="a region or boundary of the mesh (default: the whole mesh)")
     p.add_argument(
         "--point",

@@ -30,6 +30,7 @@ import scipy.sparse
 import scipy.sparse.linalg
 
 from omsys.adapters.mfem.problem import MfemProblem
+from omsys.adapters.native.nodal import read_nodal
 from omsys.adapters.native.outputs import (
     CASE_ISSUE_EXIT,
     CaseIssue,
@@ -97,10 +98,6 @@ def point_function(value: Value, pointer: str) -> Point:
 def scaled(function: Point, factor: float) -> Point:
     """Return ``function`` times ``factor``."""
     return lambda x, y, z: factor * function(x, y, z)
-
-
-def _nothing(x: float, y: float, z: float) -> float:
-    return 0.0
 
 
 class PointCoefficient(mfem.PyCoefficient):  # type: ignore[misc]
@@ -458,13 +455,18 @@ class Solver:
         self.constants = elastic_constants(elasticity)
         self.mu, self.in_plane = self.constants.mu, self.constants.in_plane
         self.warmer: Any = None
-        if elasticity.temperature is not None:
-            at = point_function(elasticity.temperature, f"{self.problem.physics}/temperature")
+        pointer = f"{self.problem.physics}/temperature"
+        if elasticity.temperature_file is not None:
+            computed = read_nodal(elasticity.temperature_file, HEAT_FIELDS[0], self.points, pointer)
+            above = mfem.GridFunction(self.scalar)
+            above.Assign(computed - elasticity.reference_temperature)
+            self.keep_alive(above)
+            self.warmer = self.keep_alive(mfem.GridFunctionCoefficient(above))
+        elif elasticity.temperature is not None:
+            at = point_function(elasticity.temperature, pointer)
             reference = elasticity.reference_temperature
             everywhere = np.arange(self.scalar.GetNDofs())
-            self.temperature(
-                elasticity.temperature, everywhere, f"{self.problem.physics}/temperature"
-            )
+            self.temperature(elasticity.temperature, everywhere, pointer)
             self.warmer = self.keep_alive(PointCoefficient(lambda x, y, z: at(x, y, z) - reference))
         self.plane_strain = elasticity.plane == "strain"
 
@@ -488,10 +490,12 @@ class Solver:
             )
         if self.warmer is not None:  # the integral of thermal * (T - T_ref) * div v
             # the integrator takes a matrix, row by row: that of a pressure is diagonal
-            size = self.dimension
-            pushing = scaled(self.warmer.function, self.constants.thermal)
-            rows = [pushing if i % (size + 1) == 0 else _nothing for i in range(size**2)]
-            push = self.keep_alive(VectorPointCoefficient(rows))
+            push = self.keep_alive(mfem.VectorArrayCoefficient(self.dimension**2))
+            factor = self.constant(self.constants.thermal)
+            pushing = self.keep_alive(mfem.ProductCoefficient(factor, self.warmer))
+            for i in range(self.dimension**2):
+                diagonal = i % (self.dimension + 1) == 0
+                push.Set(i, pushing if diagonal else self.constant(0.0), False)
             b.AddDomainIntegrator(mfem.VectorDomainLFGradIntegrator(push), self.domain)
         u = mfem.GridFunction(space)
         u.Assign(0.0)

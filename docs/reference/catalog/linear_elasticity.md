@@ -65,7 +65,7 @@ physics:
 | Key | Symbol | SI unit | Needed for | Description |
 |---|---|---|---|---|
 | `body_force` | f | `N/m^3` | optional | Body force per unit volume, by component; default 0. |
-| `temperature` | T | `K` | optional | Temperature of the body; without it, there is no thermal expansion. |
+| `temperature` | T | `K` | optional | Temperature of the body, which `{from: BLOCK}` takes from a `heat_transfer` block; without it, there is no thermal expansion. |
 | `reference_temperature` | T_ref | `K` | optional | Temperature without thermal expansion; required with `temperature`. |
 
 ## Optional parts

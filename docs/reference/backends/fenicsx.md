@@ -19,7 +19,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | | |
 |---|---|
 | Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
-| | `linear_elasticity`: displacement (by component), traction and pressure conditions; body force; thermal expansion; plane stress or plane strain in 2D |
+| | `linear_elasticity`: displacement (by component), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
 | Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: steady |
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
 | Mesh | Gmsh `.msh` 4.1 with physical groups |

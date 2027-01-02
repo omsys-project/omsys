@@ -313,6 +313,31 @@ def read_field(
     return read
 
 
+def at_nodes(path: Path, field: str, points: Any) -> Any:
+    """Return the scalar ``field`` of a steady result at ``points``, nodes of its mesh.
+
+    The nodes of both are sorted along a direction no mesh is aligned with, so each point
+    has few to be compared with. One with no node there is refused.
+    """
+    np, _ = modules()
+    read = read_field(path, field, None)
+    near = 1e-9 * float(np.ptp(read.points, axis=0).max())
+    along = np.array([0.5773, 0.6411, 0.5057])
+    order = np.argsort(read.points @ along)
+    places = (read.points @ along)[order]
+    first = np.searchsorted(places, points @ along - 2 * near)
+    last = np.searchsorted(places, points @ along + 2 * near, side="right")
+    found = np.full(len(points), -1)
+    for step in range(int((last - first).max(initial=0))):
+        rest = np.flatnonzero((found < 0) & (first + step < last))
+        candidate = order[first[rest] + step]
+        same = np.linalg.norm(read.points[candidate] - points[rest], axis=1) <= near
+        found[rest[same]] = candidate[same]
+    if np.any(found < 0):
+        raise _unsupported(path, "it has no value at a node of the other mesh")
+    return read.values[found, 0]
+
+
 def _exact(path: Path, node: ExpressionNode, points: Any, t: float) -> Any:
     """Evaluate an exact solution, refusing one that is NaN or infinite at a point."""
     np, _ = modules()

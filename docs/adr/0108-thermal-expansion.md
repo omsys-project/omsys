@@ -35,6 +35,6 @@ physics:
 
 ## Consequences
 
-- The temperature of a `heat_transfer` block in the same case cannot be used yet; that needs one result passed on through the volume.
+- The temperature a `heat_transfer` block computes is taken with `from` ([0109](0109-blocks-solved-in-turn.md)).
 - `thermal_expansion` is one number: the mean coefficient between the reference and the temperature, for an isotropic material.
 - The force balance is unchanged: the expansion adds no outer force.

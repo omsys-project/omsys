@@ -796,7 +796,7 @@ def block_of(record: dict[str, Any], kind: str, block: str | None) -> str | None
             return None
         raise _error(
             "query.block_required",
-            "the run is coupled: each physics block has its own results",
+            "the run has several physics blocks, each with its own results",
             alternatives=tuple(blocks),
             fix="name one of the blocks",
         )
@@ -804,7 +804,7 @@ def block_of(record: dict[str, Any], kind: str, block: str | None) -> str | None
         raise _error(
             "query.unknown_block",
             f"the run has no physics block {block!r} of its own"
-            + ("" if blocks else ", since it is not a coupled run"),
+            + ("" if blocks else ", since it has one physics"),
             found=block,
             alternatives=tuple(blocks),
             fix=None if blocks else "leave the block out",
@@ -952,14 +952,14 @@ register(
     ErrorCode(
         "query.block_required",
         "error",
-        "The run is coupled, and the query does not say which physics block it is about.",
+        "The run has several physics blocks, and the query does not say which it is about.",
         "Name one of the blocks listed; `contents` lists them too.",
     ),
     ErrorCode(
         "query.unknown_block",
         "error",
         "The run has no physics block of that name with results of its own.",
-        "Use one of the blocks listed, or none for a run that is not coupled.",
+        "Use one of the blocks listed, or none for a run of one physics.",
     ),
     ErrorCode(
         "query.unknown_field",

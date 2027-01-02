@@ -34,6 +34,7 @@ from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
 from omsys.adapters.fenicsx.problem import FenicsxProblem, petsc_options_for
+from omsys.adapters.native.nodal import read_nodal
 from omsys.adapters.native.outputs import (
     CASE_ISSUE_EXIT,
     CaseIssue,
@@ -677,12 +678,18 @@ class Solver:
             force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force")
             form -= ufl.inner(force, v) * self.dx
         warmer: Any = 0.0
-        if elasticity.temperature is not None:
-            pointer = f"{self.problem.physics}/temperature"
+        pointer = f"{self.problem.physics}/temperature"
+        if elasticity.temperature_file is not None:
+            warmer = fem.Function(self.V.sub(0).collapse()[0])
+            nodes = warmer.function_space.tabulate_dof_coordinates()
+            computed = read_nodal(elasticity.temperature_file, HEAT_FIELDS[0], nodes, pointer)
+            warmer.x.array[:] = computed - elasticity.reference_temperature
+        elif elasticity.temperature is not None:
             nodal = fem.Function(self.V.sub(0).collapse()[0])
             self.interpolate(elasticity.temperature, self.zero, pointer, nodal)  # only to check
             warmer = self.value(elasticity.temperature, self.zero, pointer)
             warmer = warmer - elasticity.reference_temperature
+        if elasticity.temperature is not None or elasticity.temperature_file is not None:
             form -= constants.thermal * warmer * ufl.div(v) * self.dx
         n = ufl.FacetNormal(self.mesh)
         for condition in elasticity.conditions:

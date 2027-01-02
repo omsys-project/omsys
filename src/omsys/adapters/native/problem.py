@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, Protocol
 
 from pydantic import Field
@@ -65,7 +66,10 @@ class Elasticity(Message):
     """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
     body_force: dict[Axis, Value] = Field(default_factory=dict)
     temperature: Value | None = None
-    """The body's temperature (K); None without thermal expansion (ADR 0108)."""
+    """The body's temperature (K); None without thermal expansion (ADR 0108), and where
+    ``temperature_file`` has it."""
+    temperature_file: Path | None = None
+    """The result file with the temperature another physics block computed (ADR 0109)."""
     reference_temperature: float = 0.0
     thermal_expansion: float = 0.0
     """The coefficient of linear thermal expansion, 1/K."""

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.validation import blocks_taken_from
 
 from ..interfaces import SICase
 from .checks import Balance, NotChecked, Points
@@ -256,10 +257,13 @@ class _Words:
             f"`{block['region']}` is made of `{block['material']}`: {properties}.",
         ]
         if block["type"] == "linear_elasticity" and block.get("temperature") is not None:
-            written, reference = (
-                self.vector(f"/physics/{name}/{key}", block[key])
-                for key in ("temperature", "reference_temperature")
+            at, source = f"/physics/{name}", blocks_taken_from(block).get("temperature")
+            written = (
+                f"the one `{source}` has"
+                if source
+                else self.vector(f"{at}/temperature", block["temperature"])
             )
+            reference = self.vector(f"{at}/reference_temperature", block["reference_temperature"])
             sentences.append(
                 f"Its temperature is {written}; it expands from its shape at {reference}."
             )

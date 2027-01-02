@@ -18,7 +18,7 @@ from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.pointers import escape
 
 from ..interfaces import SICase
-from .fields import ReaderUnavailable, evaluate_array, modules
+from .fields import ReaderUnavailable, at_nodes, evaluate_array, modules
 from .query import FieldOf, QueryError, _times, fields_of, read
 
 Block = dict[str, Any]
@@ -137,10 +137,13 @@ def _warmer(si: SICase, name: str, block: Block) -> Warmer:
     if block["type"] != "linear_elasticity" or block.get("temperature") is None:
         return None
     reference, given = block["reference_temperature"], block["temperature"]
-    conversion = si.expressions.get(f"/physics/{escape(name)}/temperature")
+    pointer = f"/physics/{escape(name)}/temperature"
+    conversion, computed = si.expressions.get(pointer), si.given.get(pointer)
 
     def at(points: Any) -> Any:
         np, _ = modules()
+        if computed is not None:
+            return at_nodes(computed.file, computed.field, points) - reference
         if conversion is None:
             return np.full(len(points), float(given) - reference)
         found = conversion.scale * evaluate_array(conversion.tree, points, 0.0)

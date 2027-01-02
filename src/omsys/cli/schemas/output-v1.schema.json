@@ -1058,7 +1058,7 @@
           "$ref": "#/$defs/selection_summary"
         },
         "blocks": {
-          "description": "For a coupled case checked against a backend, each physics block's backend and how it was chosen; `backend` and `selection` are then null. Null otherwise (ADR 0091).",
+          "description": "For a case of several physics blocks checked against a backend, each physics block's backend and how it was chosen; `backend` and `selection` are then null. Null otherwise (ADR 0091).",
           "oneOf": [
             {
               "type": "null"
@@ -1256,7 +1256,7 @@
           ]
         },
         "blocks": {
-          "description": "For a coupled case, the run of each physics block, in a run directory of its own; `backend`, `checks` and `selection` are then null. Null otherwise (ADR 0091).",
+          "description": "For a case of several physics blocks, the run of each physics block, in a run directory of its own; `backend`, `checks` and `selection` are then null. Null otherwise (ADR 0091).",
           "oneOf": [
             {
               "type": "null"
@@ -1559,7 +1559,7 @@
                     ]
                   },
                   "block": {
-                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "description": "The physics block the rule measures, for a case of several; null otherwise.",
                     "type": [
                       "string",
                       "null"
@@ -1622,7 +1622,7 @@
                     "const": "max_error"
                   },
                   "block": {
-                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "description": "The physics block the rule measures, for a case of several; null otherwise.",
                     "type": [
                       "string",
                       "null"
@@ -1687,7 +1687,7 @@
                     "const": "point_value"
                   },
                   "block": {
-                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "description": "The physics block the rule measures, for a case of several; null otherwise.",
                     "type": [
                       "string",
                       "null"
@@ -1780,7 +1780,7 @@
                     "const": "profile"
                   },
                   "block": {
-                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "description": "The physics block the rule measures, for a case of several; null otherwise.",
                     "type": [
                       "string",
                       "null"
@@ -1892,7 +1892,7 @@
                     "const": "mesh_study"
                   },
                   "block": {
-                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "description": "The physics block the rule measures, for a case of several; null otherwise.",
                     "type": [
                       "string",
                       "null"
@@ -2051,7 +2051,7 @@
                 ]
               },
               "block": {
-                "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                "description": "The physics block the rule measures, for a case of several; null otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -2213,7 +2213,7 @@
               }
             },
             "blocks": {
-              "description": "For a coupled run, its physics blocks with the result fields of each; name one as `block` to query it. Null otherwise (ADR 0091).",
+              "description": "For a run of several physics blocks, its physics blocks with the result fields of each; name one as `block` to query it. Null otherwise (ADR 0091).",
               "oneOf": [
                 {
                   "type": "null"
@@ -3225,7 +3225,7 @@
           "$ref": "#/$defs/selection_summary"
         },
         "blocks": {
-          "description": "For a coupled case, what each physics block's backend counted on its own mesh; the values above are then null. Null otherwise (ADR 0091).",
+          "description": "For a case of several physics blocks, what each physics block's backend counted on its own mesh; the values above are then null. Null otherwise (ADR 0091).",
           "oneOf": [
             {
               "type": "null"
