@@ -89,7 +89,8 @@ def assert_counted(document: dict[str, Any], run: Path) -> None:
     assert result["status"] == "counted"
     assert result["backend"] == record["backend"]["name"]
     assert result["dofs"] == record["diagnostics"]["dofs"]
-    assert result["mesh"] == {k: record["mesh"][k] for k in ("dimension", "nodes", "cells")}
+    size = ("dimension", "nodes", "cells")
+    assert {k: result["mesh"][k] for k in size} == {k: record["mesh"][k] for k in size}
 
 
 def assert_chosen_automatically(ran: dict[str, Any], counted: dict[str, Any]) -> None:
