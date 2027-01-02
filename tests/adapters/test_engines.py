@@ -277,8 +277,9 @@ def test_a_dry_run_counts_what_the_run_solves(engine: str, tmp_path: Path) -> No
         )
         assert counted.status == "counted", counted.issues
         assert counted.dofs == ran.record["diagnostics"]["dofs"], name
-        mesh = {key: ran.record["mesh"][key] for key in ("dimension", "nodes", "cells")}
-        assert counted.mesh == mesh, name
+        assert counted.mesh is not None
+        for key in ("dimension", "nodes", "cells"):
+            assert counted.mesh[key] == ran.record["mesh"][key], name
 
 
 def test_settings_the_case_leaves_out_are_chosen_from_its_character(
