@@ -315,6 +315,17 @@ class SquareMesher(FakeMesher):
         return outcome
 
 
+class SizedMesher(FakeMesher):
+    """Says it made two cells in every square of the case's ``mesh.size``."""
+
+    def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
+        made = super().mesh(case, directory).mesh
+        assert made is not None
+        size = json.loads(case.to_json())["case"]["mesh"]["size"]
+        cells = round(2 / size**2)
+        return MeshOutcome(mesh=made.model_copy(update={"cells": cells}))
+
+
 class SlowMesher(FakeMesher):
     """Takes far longer than any test's wall time to mesh."""
 
@@ -454,6 +465,22 @@ def write_square(path: Path, fields: dict[str, Any], time: float = 0.0) -> None:
         for name, values in fields.items():
             data[name] = values
             offsets[name] = np.array([0])
+
+
+class SizedBackend(FieldBackend):
+    """Writes T = 1 + x + h^2 in kelvins, with h the case's ``mesh.size``: a fixture.
+
+    As an engine of second order would, so a mesh study of it has a known answer.
+    """
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        import numpy as np
+
+        results = super().collect(native, outcome)
+        case = json.loads((native.directory / "case.json").read_text("utf-8"))["case"]
+        values = 1 + np.array([0.0, 1, 0, 1]) + float(case["mesh"]["size"]) ** 2
+        write_square(results.files[0].path, {"temperature": values[:, None]})
+        return results
 
 
 class StretchedBackend(FakeBackend):

@@ -348,7 +348,12 @@ def main(argv: Sequence[str]) -> int:
         print(f"{folder} holds no job", file=sys.stderr)
         return 2
     command, options = asked["command"], asked["options"]
-    call: Callable[..., Outcome] = commands.run if command == "run" else commands.verify
+    calls: dict[str, Callable[..., Outcome]] = {
+        "run": commands.run,
+        "verify": commands.verify,
+        "study": commands.study,
+    }
+    call = calls[command]
     with os.fdopen(int(argv[1]), "wb") as lock:
         os.set_inheritable(lock.fileno(), False)  # an engine left behind is not the job
         cancelled = False
@@ -389,8 +394,8 @@ register(
     ErrorCode(
         "job.unknown_command",
         "error",
-        "Only a run or a verification can be started as a job.",
-        "Start `run` or `verify`; the other commands answer at once.",
+        "Only a run, a verification or a mesh study can be started as a job.",
+        "Start `run`, `verify` or `study`; the other commands answer at once.",
     ),
     ErrorCode(
         "job.invalid_request",

@@ -43,12 +43,14 @@ directory. Give `backend` "auto" to have omsys choose the backend by recorded ru
 Query `checks` first: take numbers only from a run whose checks passed, and say which
 were not checked. Its `assumptions` say whether the model fits the results: report one
 that may not hold. Then query `stats`, `probe`, `line` or `integral` for the numbers you
-need rather than estimating them. With `retry_alternatives`, a failed solve is tried
-again with the settings the case leaves open; every attempt is recorded. A `run` or
-`verify` that may take longer than your client waits for a tool: `start` it as a job,
-follow it with `status` (its `wait` returns as soon as the job ends) and `logs`, and
-`cancel` it if it goes wrong; the finished job's `outcome` is the document the command
-would have returned. omsys reports only numbers its solvers computed.
+need rather than estimating them. For a number that matters, `study` the case on coarser
+meshes too, and give the number with the error of its mesh. With `retry_alternatives`, a
+failed solve is tried again with the settings the case leaves open; every attempt is
+recorded. A `run`, `verify` or `study` that may take longer than your client waits for a
+tool: `start` it as a job, follow it with `status` (its `wait` returns as soon as the
+job ends) and `logs`, and `cancel` it if it goes wrong; the finished job's `outcome` is
+the document the command would have returned. omsys reports only numbers its solvers
+computed.
 """
 
 TOOL_NAMES = (
@@ -56,6 +58,7 @@ TOOL_NAMES = (
     "run",
     "dry_run",
     "report",
+    "study",
     "verify",
     "compare",
     "query",
@@ -96,6 +99,19 @@ WALL_TIME = Annotated[
     _shown(
         'Wall time to ask for, at most the user\'s limit: a quantity such as "10 min", or seconds.'
     ),
+]
+QUANTITIES = Annotated[
+    list[str],
+    _shown(
+        "What to study, each as `KIND FIELD[.COMPONENT]`, then `in REGION` or `at X, Y[, Z]`; "
+        "KIND is max, min, mean, integral or probe. Such as `max von_mises_stress in hole`, "
+        "`integral temperature` or `probe displacement.x at 0.1, 20 mm`. For a coupled case, "
+        "end with `of BLOCK`."
+    ),
+]
+STUDY_LEVELS = Annotated[int | None, _shown("How many meshes, 3 or more; 3 by default.")]
+STUDY_RATIO = Annotated[
+    float | None, _shown("Between the element sizes of two meshes; 2 by default.")
 ]
 OUTPUT = Annotated[
     str | None,
@@ -291,6 +307,47 @@ def build_server() -> MCPServer:
         )
 
     @server.tool(
+        title="Estimate the error of a case's mesh",
+        description=(
+            "Solve a case on its own mesh and on coarser ones, and estimate from each "
+            "quantity's values how far the last may be from that of an ever finer mesh: the "
+            "observed order, the value extrapolated to an element size of zero, and the grid "
+            "convergence index `gci`. Where the values do not behave as that needs, `verdict` "
+            "and `reason` say so, with the warning `study.no_estimate` and no `gci`: then the "
+            "mesh is too coarse, or the quantity has no limit, as a stress at a sharp corner. "
+            "It says nothing about the time step or the model. `wall_time` bounds each run."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def study(
+        case: CASE,
+        quantities: QUANTITIES,
+        levels: STUDY_LEVELS = None,
+        ratio: STUDY_RATIO = None,
+        output: OUTPUT = None,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        return await _in_thread(
+            "study",
+            lambda: commands.study(
+                Path(case),
+                quantities=quantities,
+                levels=levels,
+                ratio=ratio,
+                output=directory,
+                backend=backend,
+                wall_time=wall_time,
+            ),
+        )
+
+    @server.tool(
         title="Compare backends on a benchmark",
         description=(
             "Run a verification benchmark file on several backends, each into a folder "
@@ -400,11 +457,11 @@ def build_server() -> MCPServer:
         )
 
     @server.tool(
-        title="Start a run or a verification as a job",
+        title="Start a run, a verification or a mesh study as a job",
         description=(
-            "Start `run` or `verify` in a process of its own and return at once with the "
+            "Start `run`, `verify` or `study` in a process of its own and return at once with the "
             "job's name and the directory it writes into. The job goes on if this server "
-            "stops. `file` is the case file for `run`, the benchmark file for `verify`; the "
+            "stops. `file` is the case file, or the benchmark file for `verify`; the "
             "other arguments are those of the command. Refused with `limits.too_many_jobs` "
             "when as many runs as the user's limit allows are going. Follow the job with "
             "`status` and `logs`; stop it with `cancel`."
@@ -425,6 +482,11 @@ def build_server() -> MCPServer:
         retry_alternatives: Annotated[
             bool, _shown("For `run` only: as its argument of this name.")
         ] = False,
+        quantities: Annotated[
+            list[str] | None, _shown("For `study` only: as its argument of this name.")
+        ] = None,
+        levels: Annotated[int | None, _shown("For `study` only.")] = None,
+        ratio: Annotated[float | None, _shown("For `study` only.")] = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -436,6 +498,9 @@ def build_server() -> MCPServer:
                 backend=backend,
                 wall_time=wall_time,
                 retry_alternatives=retry_alternatives,
+                quantities=quantities,
+                levels=levels,
+                ratio=ratio,
             ),
         )
 

@@ -34,6 +34,7 @@
         "run",
         "dry-run",
         "report",
+        "study",
         "verify",
         "compare",
         "query",
@@ -275,6 +276,29 @@
               },
               {
                 "$ref": "#/$defs/report_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "study"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/study_result"
               }
             ]
           }
@@ -1803,6 +1827,78 @@
                     }
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rule",
+                  "block",
+                  "quantity",
+                  "expected_value",
+                  "expected",
+                  "tolerance",
+                  "status",
+                  "values",
+                  "order",
+                  "gci"
+                ],
+                "properties": {
+                  "rule": {
+                    "const": "mesh_study"
+                  },
+                  "block": {
+                    "description": "The physics block of a coupled case the rule measures; null otherwise.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "quantity": {
+                    "type": "string"
+                  },
+                  "expected_value": {
+                    "description": "The exact value, in SI units.",
+                    "type": "number"
+                  },
+                  "expected": {
+                    "description": "The order the method converges with.",
+                    "type": "number"
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed"
+                    ]
+                  },
+                  "values": {
+                    "description": "The quantity at each level; null where it could not be measured.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "order": {
+                    "description": "The observed order on the three finest levels.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "gci": {
+                    "description": "The grid convergence index of the finest level, in the value's unit.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
               }
             ]
           }
@@ -1906,7 +2002,8 @@
                   "temporal_rate",
                   "max_error",
                   "point_value",
-                  "profile"
+                  "profile",
+                  "mesh_study"
                 ]
               },
               "block": {
@@ -3308,7 +3405,8 @@
         "command": {
           "enum": [
             "run",
-            "verify"
+            "verify",
+            "study"
           ]
         },
         "file": {
@@ -3358,7 +3456,8 @@
         "command": {
           "enum": [
             "run",
-            "verify"
+            "verify",
+            "study"
           ]
         },
         "file": {
@@ -3429,7 +3528,8 @@
         "command": {
           "enum": [
             "run",
-            "verify"
+            "verify",
+            "study"
           ]
         },
         "ok": {
@@ -3484,6 +3584,29 @@
                   },
                   {
                     "$ref": "#/$defs/verify_result"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "study"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/study_result"
                   }
                 ]
               }
@@ -3761,6 +3884,199 @@
             "may_not_hold",
             "not_evaluated"
           ]
+        }
+      }
+    },
+    "study_result": {
+      "description": "A mesh study (ADR 0106), also written as study.json: the case solved on ever finer meshes, the last its own, and what each quantity's values say about the error of that mesh.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "case",
+        "directory",
+        "ratio",
+        "levels",
+        "quantities"
+      ],
+      "properties": {
+        "status": {
+          "description": "done: every level was solved and every quantity measured, whether or not an error could be estimated.",
+          "enum": [
+            "done",
+            "failed"
+          ]
+        },
+        "case": {
+          "type": "string"
+        },
+        "directory": {
+          "description": "Absolute path of the directory holding the runs.",
+          "type": "string"
+        },
+        "ratio": {
+          "description": "The ratio of the element sizes asked for between two consecutive levels.",
+          "type": "number"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "directory",
+              "status",
+              "factor",
+              "cells",
+              "nodes",
+              "h"
+            ],
+            "properties": {
+              "directory": {
+                "description": "The level's run directory.",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "invalid",
+                  "refused",
+                  "failed",
+                  "succeeded"
+                ]
+              },
+              "factor": {
+                "description": "Its element sizes over the case's.",
+                "type": "number"
+              },
+              "cells": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nodes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "h": {
+                "description": "cells^(-1/dimension), which the orders are measured against.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "quantities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quantity",
+              "unit",
+              "values",
+              "expected_order",
+              "orders",
+              "verdict",
+              "reason",
+              "extrapolated",
+              "gci",
+              "relative_gci",
+              "safety_factor"
+            ],
+            "properties": {
+              "quantity": {
+                "type": "string"
+              },
+              "unit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "values": {
+                "description": "Its value on each level, coarsest first.",
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                ]
+              },
+              "expected_order": {
+                "description": "The order the method converges with for a smooth solution.",
+                "type": "number"
+              },
+              "orders": {
+                "description": "The observed order of each three consecutive levels; null where the differences do not fall.",
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "verdict": {
+                "description": "`converging` and `resolved` have a GCI; the others say why there is none.",
+                "enum": [
+                  "converging",
+                  "resolved",
+                  "oscillating",
+                  "diverging",
+                  "not_asymptotic",
+                  "not_measured"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "extrapolated": {
+                "description": "The value Richardson extrapolation gives for an element size of zero.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "gci": {
+                "description": "The grid convergence index of the last level, in the value's unit: the exact solution of the model is expected within this much of the last value.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "relative_gci": {
+                "description": "The same over the size of the last value.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "safety_factor": {
+                "description": "1.25 when the observed order is within 10 % of the expected one, 3 otherwise.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
         }
       }
     }

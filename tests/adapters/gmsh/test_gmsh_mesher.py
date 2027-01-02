@@ -104,6 +104,29 @@ def test_unit_square_with_named_boundaries(tmp_path: Path) -> None:
     assert "$PhysicalNames\n5\n" in result.path.read_text("utf-8")
 
 
+def test_points_of_a_script_without_a_size_get_the_cases(tmp_path: Path) -> None:
+    # Gmsh takes a tenth of the diagonal there, which capped the size silently (ADR 0008).
+    cells = {}
+    for name, own in (("none", ""), ("own", ", 0.05")):
+        script = "".join(
+            f"Point({n}) = {{{x}, {y}, 0{own if n == 1 else ''}}};\n"
+            for n, (x, y) in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)], start=1)
+        )
+        script += "Line(1) = {1, 2};\nLine(2) = {2, 3};\nLine(3) = {3, 4};\nLine(4) = {4, 1};\n"
+        script += "Curve Loop(1) = {1, 2, 3, 4};\nPlane Surface(1) = {1};\n"
+        script += 'Physical Surface("domain") = {1};\nPhysical Curve("xmin") = {4};\n'
+        (tmp_path / f"{name}.geo").write_text(script, "utf-8")
+        text = MINIMAL.replace(
+            "mesh: {generator: gmsh, size: 0.25}",
+            f"geometry: {{file: {name}.geo}}\nmesh: {{generator: gmsh, size: 0.5}}",
+        )
+        outcome = mesh(case_from(text, base=tmp_path), tmp_path / name)
+        assert outcome.mesh is not None, outcome.issues
+        cells[name] = outcome.mesh.cells
+    assert cells["none"] < 20  # a tenth of the diagonal gives more than 100
+    assert cells["own"] > 3 * cells["none"]  # a size the script sets stays
+
+
 @pytest.mark.parametrize("shape", ["rectangle", "box"])
 def test_every_size_is_honoured(shape: str, tmp_path: Path) -> None:
     # Gmsh gives a shape's points sizes of its own, which used to cap the element size

@@ -1,0 +1,44 @@
+benchmark: omsys-benchmark/v1
+title: A mesh study of steady heat conduction on the unit square
+description: >-
+  Checks what a mesh study says of heat conduction against the exact solution: the observed
+  order of an integral, and that its exact value lies within the grid convergence index.
+problem: |
+  Steady heat conduction with unit conductivity on the unit square, with the boundary held at
+  1 K:
+
+  $$-\nabla \cdot (k \nabla T) = Q, \qquad T = 1\ \text{K on the boundary}, \qquad k = 1\ \mathrm{W/(m\,K)}.$$
+
+  The manufactured solution is $T = 1 + \sin(\pi x)\sin(\pi y)$ K, which gives the source
+  $Q = 2\pi^2 \sin(\pi x)\sin(\pi y)$ W/m³. The integral of $T$ over the square is
+  $1 + 4/\pi^2 = 1.405284734569351$ K·m².
+
+  Linear Lagrange elements give the integral with an error that falls as $h^2$. The study
+  takes the three meshes, each with half the element size of the one before, as
+  `omsys study` does.
+source: >-
+  Method of manufactured solutions: P. J. Roache, "Code verification by the method of
+  manufactured solutions", J. Fluids Eng. 124(1), 4-10, 2002. Grid convergence index:
+  P. J. Roache, "Perspective: a method for uniform reporting of grid refinement studies",
+  J. Fluids Eng. 116(3), 405-413, 1994.
+case: mesh_study.case.yaml
+exact:
+  temperature: "1 + sin(pi*x)*sin(pi*y)"
+refinement:
+  pointer: /mesh/size
+  values: [0.1, 0.05, 0.025]
+rules:
+  - rule: mesh_study
+    quantity: integral temperature
+    value: 1.405284734569351
+    expected: 2
+    tolerance: 0.2
+    reason: >-
+      second order of linear elements; each unstructured mesh is not an exact copy of the one
+      before at half the size
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

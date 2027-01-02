@@ -25,6 +25,7 @@ import omsys.pipeline.internal.run  # noqa: F401  (register their error codes)
 from omsys import __version__
 from omsys.model.errors import Issue
 from omsys.pipeline.internal.query import SAMPLES
+from omsys.pipeline.internal.study import LEVELS, RATIO
 
 from . import commands
 from .commands import Outcome
@@ -249,6 +250,13 @@ def _text_verify(result: dict[str, Any]) -> None:
         print(f"  {level['directory']}: {level['status']}, {cells} cells{value}")
     for rule in result["rules"]:
         of = "" if rule["block"] is None else f"{rule['block']} "
+        if rule["rule"] == "mesh_study":
+            order = "not measured" if rule["order"] is None else f"{rule['order']:.3f}"
+            print(
+                f"  {rule['status']}: mesh study of {of}{rule['quantity']}, order"
+                f" {rule['expected']} ± {rule['tolerance']}: {order}"
+            )
+            continue
         if rule["rule"] == "point_value":
             values = ", ".join("-" if v is None else f"{v:.6g}" for v in rule["values"])
             print(
@@ -279,6 +287,23 @@ def _text_verify(result: dict[str, Any]) -> None:
             f"  {rule['status']}: {of}{rule['field']} {rule['norm']} {against} {rule['expected']}"
             f" ± {rule['tolerance']}: {rates}"
         )
+    print(f"runs: {result['directory']}")
+
+
+def _text_study(result: dict[str, Any]) -> None:
+    print(f"{result['status']}: {result['case']}")
+    for level in result["levels"]:
+        cells = "-" if level["cells"] is None else level["cells"]
+        size = f"elements {level['factor']:g} times the case's"
+        print(f"  {level['directory']}: {level['status']}, {cells} cells, {size}")
+    for q in result["quantities"]:
+        unit = "" if q["unit"] is None else f" {q['unit']}"
+        values = ", ".join(f"{v:.6g}" for v in q["values"] or []) or "not measured"
+        print(f"  {q['quantity']}: {values}{unit}")
+        if q["gci"] is not None:
+            share = "" if q["relative_gci"] is None else f" ({100 * q['relative_gci']:.2g} %)"
+            print(f"    error of the mesh: up to {q['gci']:.2g}{unit}{share}")
+        print(f"    {q['verdict'].replace('_', ' ')}: {q['reason']}")
     print(f"runs: {result['directory']}")
 
 
@@ -406,6 +431,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "dry-run": _text_dry_run,
     "report": _text_report,
     "verify": _text_verify,
+    "study": _text_study,
     "compare": _text_compare,
     "query": _text_query,
     "start": _text_job,
@@ -453,6 +479,17 @@ def _call(args: argparse.Namespace) -> Outcome:
         return commands.verify(
             Path(args.benchmark), output=output, backend=args.backend, wall_time=args.wall_time
         )
+    if command == "study":
+        output = None if args.output is None else Path(args.output)
+        return commands.study(
+            Path(args.case),
+            quantities=args.quantity,
+            levels=args.levels,
+            ratio=args.ratio,
+            output=output,
+            backend=args.backend,
+            wall_time=args.wall_time,
+        )
     if command == "compare":
         output = None if args.output is None else Path(args.output)
         return commands.compare(
@@ -479,6 +516,9 @@ def _call(args: argparse.Namespace) -> Outcome:
             backend=args.backend,
             wall_time=args.wall_time,
             retry_alternatives=args.retry_alternatives,
+            quantities=args.quantity,
+            levels=args.levels,
+            ratio=args.ratio,
         )
     if command == "status":
         return commands.status(args.job, wait=args.wait)
@@ -496,6 +536,22 @@ def _coordinate(text: str) -> float | str:
         return float(text)
     except ValueError:
         return text
+
+
+def _study_arguments(p: argparse.ArgumentParser, when: str) -> None:
+    p.add_argument(
+        "--quantity",
+        action="append",
+        metavar="TEXT",
+        help=f'{when}a number to study, such as "max von_mises_stress in hole", "integral '
+        'temperature" or "probe displacement.x at 0.1, 20 mm"; give it once per number',
+    )
+    p.add_argument("--levels", type=int, help=f"{when}how many meshes (default: {LEVELS})")
+    p.add_argument(
+        "--ratio",
+        type=float,
+        help=f"{when}between the element sizes of two meshes (default: {RATIO:g})",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -596,6 +652,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", "-o", help="the new directory for its runs (default: runs/<benchmark>-<n>)"
     )
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
+    p = command("study", "solve a case on ever finer meshes and estimate the mesh's error")
+    p.add_argument("case", help="the case file; its own mesh is the finest")
+    _study_arguments(p, "")
+    p.add_argument("--backend", help="the backend to use; needed when several are installed")
+    p.add_argument(
+        "--output", "-o", help="the new directory for its runs (default: runs/<case>-<n>)"
+    )
+    p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
     p = command("compare", "run a benchmark on several backends and report them side by side")
     p.add_argument("benchmark", help="the benchmark file")
     p.add_argument(
@@ -607,13 +671,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", "-o", help="the new directory for the runs (default: runs/<benchmark>-<n>)"
     )
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
-    p = command("start", "start a run or a verification as a job and return at once")
-    p.add_argument("job_command", metavar="COMMAND", help="run or verify")
+    p = command("start", "start a run, a verification or a mesh study as a job and return at once")
+    p.add_argument("job_command", metavar="COMMAND", help="run, verify or study")
     p.add_argument("file", help="the case file, or the benchmark file for verify")
     p.add_argument("--backend", help="as for the command started")
     p.add_argument("--output", "-o", help="the new directory to write into, as for the command")
     p.add_argument("--wall-time", help="as for the command started")
     p.add_argument("--retry-alternatives", action="store_true", help="for run: as for `omsys run`")
+    _study_arguments(p, "for study: ")
     p = command("status", "tell a job's state, step and outcome, or list every job")
     p.add_argument("job", nargs="?", help="the job, as `omsys start` named it")
     p.add_argument("--wait", help='wait up to this long for the job to end, e.g. "5 min"')

@@ -44,6 +44,9 @@ COARSEST = 2.0
 """The mean edge on a refined region, over the size asked for, above which it is not refined.
 Gmsh's own edges scatter around the size; twice as long only happens when it is not applied."""
 
+NO_SIZE = 1e21
+"""Gmsh's word for a point without a size is 0, or a number above this."""
+
 POOR = 0.1
 """The quality below which an element is badly shaped (ADR 0102): a triangle with two equal
 sides has it when the angle between them is 3.3 degrees."""
@@ -253,8 +256,7 @@ class _Builder:
             gmsh.option.setNumber("Mesh.MeshSizeMax", size)
             gmsh.option.setNumber("Mesh.MeshSizeMin", 0.0)
             gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
-            if self.sized_points:
-                gmsh.model.mesh.setSize(gmsh.model.getEntities(0), size)
+            self._size_points(size)
             refinements = mesh_section.refine or []  # type: ignore[union-attr]
             if refinements:
                 self._refine(refinements, everywhere, size)
@@ -288,6 +290,21 @@ class _Builder:
             ),
             issues=self.issues,
         )
+
+    def _size_points(self, size: float) -> None:
+        """Give ``size`` to the points that have none of their own.
+
+        Gmsh would take a tenth of the model's diagonal there, silently, as the largest
+        size. A .geo file keeps the sizes it sets.
+        """
+        points = self.gmsh.model.getEntities(0)
+        if not self.sized_points and points:
+            own = self.gmsh.model.mesh.getSizes(points)
+            kept = [p for p, s in zip(points, own, strict=True) if 0 < s < NO_SIZE]
+            points = [p for p in points if p not in kept]
+            self.sized_points = not kept
+        if points:
+            self.gmsh.model.mesh.setSize(points, size)
 
     # --- finer near regions -----------------------------------------------------------
 

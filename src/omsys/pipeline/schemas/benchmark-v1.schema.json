@@ -116,7 +116,8 @@
               "temporal_rate",
               "max_error",
               "point_value",
-              "profile"
+              "profile",
+              "mesh_study"
             ]
           }
         },
@@ -195,6 +196,21 @@
             "then": {
               "$ref": "#/$defs/profile"
             }
+          },
+          {
+            "if": {
+              "required": [
+                "rule"
+              ],
+              "properties": {
+                "rule": {
+                  "const": "mesh_study"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/mesh_study"
+            }
           }
         ]
       }
@@ -202,7 +218,7 @@
   },
   "$defs": {
     "convergence_rate": {
-      "description": "The error in `norm` must fall at `expected` \u00b1 `tolerance` between every two consecutive levels (ADR 0032). The rate is measured against h = cells^(-1/dimension) of the meshes made.",
+      "description": "The error in `norm` must fall at `expected` ± `tolerance` between every two consecutive levels (ADR 0032). The rate is measured against h = cells^(-1/dimension) of the meshes made.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -248,7 +264,7 @@
       }
     },
     "temporal_rate": {
-      "description": "The L2 error at the last step must fall at `expected` \u00b1 `tolerance` between every two consecutive levels, against each level's time step (`/solver/time/step` in its run record, in seconds).",
+      "description": "The L2 error at the last step must fall at `expected` ± `tolerance` between every two consecutive levels, against each level's time step (`/solver/time/step` in its run record, in seconds).",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -682,6 +698,51 @@
         },
         "reason": {
           "description": "Why this tolerance holds, with its source.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "mesh_study": {
+      "description": "A mesh study of `quantity` over the levels (ADR 0106): the observed order on the three finest must be `expected` ± `tolerance`, and the exact `value` must lie within the grid convergence index of the finest level's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "quantity",
+        "value",
+        "expected",
+        "tolerance",
+        "reason"
+      ],
+      "properties": {
+        "rule": {
+          "const": "mesh_study"
+        },
+        "block": {
+          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "type": "string",
+          "minLength": 1
+        },
+        "quantity": {
+          "description": "As `omsys study` takes it, such as `integral temperature` or `probe displacement.x at 0.1, 0`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "description": "Its exact value in SI units, which follows from `exact`.",
+          "type": "number"
+        },
+        "expected": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reason": {
+          "description": "Why this rate or tolerance holds.",
           "type": "string",
           "minLength": 1
         }

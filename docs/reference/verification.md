@@ -68,6 +68,7 @@ rules:
 | `max_error` | At every level, the error is at most `tolerance`, in the field's SI unit |
 | `point_value` | At every level, the field at a published value's point differs from it by at most `tolerance`, relative to it |
 | `profile` | At every level, the field at every point of a published profile differs from the value there by at most `tolerance`, in the field's SI unit |
+| `mesh_study` | A [mesh study](cli.md#mesh-studies) of `quantity` over the levels observes the order `expected` ± `tolerance`, and holds the exact `value` within its grid convergence index |
 
 The rate between two consecutive levels is
 
@@ -77,6 +78,8 @@ rate = log(e1 / e2) / log(h1 / h2)
 
 - **`convergence_rate`:** h = cells^(−1/dimension), with the cells of the mesh made, not the value set at the pointer. Each level must have more cells than the one before.
 - **`temporal_rate`:** h is the level's time step, the SI value its run record shows for `/solver/time/step`. Each level must have a shorter step than the one before.
+
+`mesh_study` needs three levels or more. Its `value` is in SI units and follows from `exact`.
 
 `max_error` takes a `norm`, and an optional `time` in seconds, the time of the step to measure; without it, the last step:
 

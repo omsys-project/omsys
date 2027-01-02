@@ -237,6 +237,7 @@ def test_a_process_that_does_not_start_is_reported(
     [
         (["start", "check", "case.yaml"], "job.unknown_command"),
         (["start", "verify", "case.yaml", "--retry-alternatives"], "job.invalid_request"),
+        (["start", "run", "case.yaml", "--levels", "3"], "job.invalid_request"),
         (["start", "run", "missing.yaml"], "cli.file_not_found"),
         (["start", "run", "case.yaml", "--backend", "nope"], "cli.unknown_backend"),
         (["start", "run", "case.yaml", "--wall-time", "5 m"], "cli.invalid_wall_time"),
@@ -260,6 +261,18 @@ def test_requests_that_cannot_be_met_are_refused(
     assert status == 1 and codes(document) == [code]
     assert document["result"] is None
     assert jobs.listed() == []
+
+
+def test_a_mesh_study_can_be_a_job(use: Use, capsys: pytest.CaptureFixture[str]) -> None:
+    _, document = call(
+        capsys, "start", "study", "case.yaml", "--quantity", "max temperature", "--levels", "4"
+    )
+    assert document["ok"], document["issues"]
+    _, document = call(capsys, "status", document["result"]["job"], "--wait", "1 min")
+    outcome = document["result"]["job"]["outcome"]
+    assert outcome["command"] == "study"
+    assert len(outcome["result"]["levels"]) == 4
+    assert codes(outcome) == ["study.not_refined"]  # the fake mesher makes one mesh
 
 
 def test_an_unknown_log_names_the_others(use: Use, capsys: pytest.CaptureFixture[str]) -> None:

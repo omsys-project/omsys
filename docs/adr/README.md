@@ -112,3 +112,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0103](0103-inspect-a-geometry.md) | List what a geometry holds before writing the case | Accepted |
 | [0104](0104-the-problem-in-words.md) | Say the problem in plain words, with the total of each load | Accepted |
 | [0105](0105-checking-the-models-assumptions.md) | Check the model's assumptions in the results | Accepted |
+| [0106](0106-mesh-studies.md) | Estimate the error of a case's mesh | Accepted |

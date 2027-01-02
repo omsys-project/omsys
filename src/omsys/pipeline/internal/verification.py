@@ -40,6 +40,7 @@ from omsys.pipeline.internal.fields import (
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.query import QueryError, interpolate, read_file
 from omsys.pipeline.internal.run import Backends, Component, RunResult, claim, run_case
+from omsys.pipeline.internal.study import InvalidQuantity, estimate, measure, parse_quantity
 
 T = TypeVar("T")
 
@@ -270,6 +271,8 @@ def _rule_issues(
                 "this benchmark is valid against the schema but cannot be verified",
             )
         ]
+    if rule["rule"] == "mesh_study":
+        return _study_issues(index, rule, data)
     if rule["field"] not in exact:
         return [
             _invalid(
@@ -287,6 +290,24 @@ def _rule_issues(
             )
         ]
     return []
+
+
+def _study_issues(index: int, rule: dict[str, Any], data: dict[str, Any]) -> list[Issue]:
+    """Check a mesh_study rule: a quantity that can be read, over three levels or more."""
+    try:
+        parse_quantity(rule["quantity"])
+    except InvalidQuantity as err:
+        return [_invalid(f"/rules/{index}/quantity", err.issue.message)]
+    refinement = data.get("refinement") or {"values": []}
+    if len(refinement["values"]) >= 3:
+        return []
+    return [
+        _invalid(
+            f"/rules/{index}",
+            "a mesh_study rule needs three levels or more",
+            fix="add a `refinement` of `/mesh/size` with three values, largest first",
+        )
+    ]
 
 
 def _block_issues(rules: list[dict[str, Any]], case: Any) -> list[Issue]:
@@ -396,6 +417,9 @@ def verify_benchmark(
             rules.append(_point_value(i, rule, benchmark, runs, issues))
         elif rule["rule"] == "profile":
             rules.append(_profile(i, rule, benchmark, runs, issues))
+        elif rule["rule"] == "mesh_study":
+            ok = not_refined[rule["rule"]] is None
+            rules.append(_mesh_study(i, rule, runs, ok, issues))
         else:
             ok = not_refined[rule["rule"]] is None
             rules.append(_rate(i, rule, benchmark, runs, ok, issues))
@@ -419,6 +443,7 @@ RATES = {
     # rule: what must refine from one level to the next
     "convergence_rate": "each level must have more cells than the one before",
     "temporal_rate": "each level must have a shorter time step than the one before",
+    "mesh_study": "each level must have more cells than the one before",
 }
 
 
@@ -445,7 +470,7 @@ def _sizes(kind: str, runs: list[RunResult]) -> list[float | None]:
     """Each level's h: cells^(-1/dimension) in space, the time step in time."""
     sizes: list[float | None] = []
     for run in runs:
-        if kind == "convergence_rate":
+        if kind != "temporal_rate":
             mesh = _mesh_size(run)
             cells, dimension = mesh.get("cells"), mesh.get("dimension")
             sizes.append(None if not cells or not dimension else float(cells) ** (-1 / dimension))
@@ -581,6 +606,57 @@ def _rate(
         "status": "failed" if why else "passed",
         "errors": [m.error if m else None for m in measured],
         "rates": found,
+    }
+
+
+def _mesh_study(
+    index: int, rule: dict[str, Any], runs: list[RunResult], refined: bool, issues: list[Issue]
+) -> dict[str, Any]:
+    """Judge what a mesh study says of a quantity whose exact value is known (ADR 0106)."""
+    quantity = replace(parse_quantity(rule["quantity"]), block=rule.get("block"))
+    values: list[float | None] = []
+    why = "" if refined else "the levels do not refine"
+    for n, run in enumerate(runs, start=1):
+        try:
+            values.append(measure(run, quantity)[0] if run.ok else None)
+        except (QueryError, InvalidQuantity) as err:
+            values.append(None)
+            why = why or f"level {n}: {err.issue.message}"
+    sizes = [h for h in _sizes(rule["rule"], runs) if h is not None]
+    found = [v for v in values if v is not None]
+    order = gci = None
+    if len(found) < len(runs) or len(sizes) < len(runs):
+        why = why or "the quantity could not be measured at every level"
+    elif refined:
+        made = estimate(sizes, found, rule["expected"])
+        order, gci = made.order, made.index
+        if gci is None:
+            why = f"there is no estimate: {made.reason}"
+        elif order is None or abs(order - rule["expected"]) > rule["tolerance"]:
+            why = f"the observed order is {order}"
+        elif abs(found[-1] - rule["value"]) > gci:
+            why = f"the finest level gives {found[-1]:.6g}, and its GCI is {gci:.3g}"
+    if why:
+        issues.append(
+            Issue(
+                "verify.rule_failed",
+                f"/rules/{index}",
+                f"a mesh study of {rule['quantity']} must show the order {rule['expected']} ± "
+                f"{rule['tolerance']} and hold the exact value {rule['value']:.6g} within its "
+                f"GCI; {why}",
+            )
+        )
+    return {
+        "rule": "mesh_study",
+        "block": rule.get("block"),
+        "quantity": rule["quantity"],
+        "expected_value": rule["value"],
+        "expected": rule["expected"],
+        "tolerance": rule["tolerance"],
+        "status": "failed" if why else "passed",
+        "values": values,
+        "order": order,
+        "gci": gci,
     }
 
 
