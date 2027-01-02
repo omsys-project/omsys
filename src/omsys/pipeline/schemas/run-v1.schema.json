@@ -105,11 +105,11 @@
       ]
     },
     "coupling": {
-      "description": "How the two physics blocks of a coupled case were solved together (ADR 0091). Null for a case of one block.",
+      "description": "How the two physics blocks of a coupled case were solved together (ADR 0091). Null for any other case, one whose blocks are solved one after the other included.",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/coupling" }]
     },
     "blocks": {
-      "description": "For a coupled case, the run of each physics block: a run directory of its own, whose run.json holds the block's mesh, backend, diagnostics, checks and steps (ADR 0091). This record's own are then null or empty. Null for a case of one block.",
+      "description": "For a case of several physics blocks, the run of each physics block: a run directory of its own, whose run.json holds the block's mesh, backend, diagnostics, checks and steps (ADR 0091). This record's own are then null or empty. Null for a case of one block.",
       "oneOf": [{ "type": "null" }, { "type": "object", "additionalProperties": { "$ref": "#/$defs/block" } }]
     },
     "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
@@ -383,7 +383,7 @@
       "required": ["file", "format", "fields"],
       "properties": {
         "file": { "$ref": "#/$defs/path" },
-        "block": { "description": "For a coupled case, the physics block whose run wrote it.", "type": "string" },
+        "block": { "description": "For a case of several physics blocks, the one whose run wrote it.", "type": "string" },
         "format": { "enum": ["vtkhdf", "xdmf"] },
         "fields": {
           "type": "array",

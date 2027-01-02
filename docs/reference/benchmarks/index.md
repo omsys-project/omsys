@@ -45,6 +45,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Tension and bending of a block of quadratic hexahedra](linear_elasticity/bent_block.md) | displacement nodal error ≤ 1e-13 m; displacement L2 error ≤ 1e-13 m·m^(d/2) |
 | [Displacement expressions that fold to constants hold the plate](linear_elasticity/constant_expressions.md) | displacement nodal error ≤ 2.5e-14 m |
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
+| [A cylinder heated from inside, its temperature solved first](linear_elasticity/cylinder_heat.md) | heat temperature L2 rate 2 ± 0.1; stress displacement L2 rate 2 ± 0.1 |
 | [A mesh study of a cylinder under internal pressure](linear_elasticity/cylinder_mesh_study.md) | mesh study of probe displacement.x at 0.1, 0, order 2 ± 0.4; displacement L2 rate 2 ± 0.1 |
 | [A heated box that expands freely](linear_elasticity/heated_box_free.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
 | [A heated plate held on two sides](linear_elasticity/heated_plate_held.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |

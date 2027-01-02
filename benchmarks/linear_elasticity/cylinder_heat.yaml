@@ -1,0 +1,52 @@
+benchmark: omsys-benchmark/v1
+title: A cylinder heated from inside, its temperature solved first
+description: >-
+  Checks that the temperature one physics block computes reaches another: the heat through
+  the wall of a long cylinder is solved first, and the expansion it causes after it. The
+  error of the displacement must fall as h^2.
+problem: |
+  A long steel cylinder with the radii $a = 0.1$ m and $b = 0.2$ m, $E = 200$ GPa,
+  $\nu = 0.3$ and $\alpha = 12 \times 10^{-6}$ 1/K, in plane strain. It has no stress at
+  20 °C. Its wall, with the conductivity $k = 45$ W/(m K), is held at 120 °C inside
+  and at 20 °C outside. The `heat` block finds the temperature, which above 20 °C is
+
+  $$\theta(r) = \theta_i\,\frac{\ln(b/r)}{\ln(b/a)}, \qquad \theta_i = 100\ \text{K}.$$
+
+  Nothing loads the cylinder. The hot inner part wants to expand and the cold outer part
+  holds it back. The radial displacement is
+
+  $$u_r(r) = \frac{1 + \nu}{1 - \nu}\,\frac{\alpha}{r}\left[\int_a^r \theta\,s\,\mathrm{d}s + \frac{(1 - 2\nu)\,r^2 + a^2}{b^2 - a^2}\int_a^b \theta\,s\,\mathrm{d}s\right], \qquad \int_a^r \ln\frac{b}{s}\,s\,\mathrm{d}s = \left[\frac{s^2}{2}\ln\frac{b}{s} + \frac{s^2}{4}\right]_a^r.$$
+
+  A quarter of the wall is meshed, with the symmetry conditions on its two straight sides.
+  The `stress` block takes the temperature from the nodes of the same mesh, where it is
+  off by $h^2$ as well. Linear Lagrange elements give the displacement with an L2 error that falls as $h^2$, and
+  the straight edges that stand for the circles are off by $h^2$ too.
+source: >-
+  S. P. Timoshenko and J. N. Goodier, "Theory of elasticity", 3rd ed., McGraw-Hill, 1970,
+  chapter 13, for the long circular cylinder; with no strain along its axis the constant
+  (1 - 2 nu) stands as above.
+case: cylinder_heat.case.yaml
+exact:
+  temperature: "293.15 + 100*log(0.2/sqrt(x^2 + y^2))/log(2)"
+  displacement:
+    - "0.00321514894826683*((x^2+y^2)/2*log(0.2/sqrt(x^2+y^2)) + (x^2+y^2)/4 - 0.00596573590279973 + (0.4*(x^2+y^2) + 0.01)/0.03*0.00403426409720027)/(x^2+y^2)*x"
+    - "0.00321514894826683*((x^2+y^2)/2*log(0.2/sqrt(x^2+y^2)) + (x^2+y^2)/4 - 0.00596573590279973 + (0.4*(x^2+y^2) + 0.01)/0.03*0.00403426409720027)/(x^2+y^2)*y"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [10 mm, 5 mm, 2.5 mm]
+rules:
+  - rule: convergence_rate
+    block: heat
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm
+  - rule: convergence_rate
+    block: stress
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

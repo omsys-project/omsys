@@ -312,15 +312,16 @@ def _study_issues(index: int, rule: dict[str, Any], data: dict[str, Any]) -> lis
 
 def _block_issues(rules: list[dict[str, Any]], case: Any) -> list[Issue]:
     """Check that the rules name a physics block of a coupled case, and of no other."""
-    coupled = isinstance(case, dict) and bool(case.get("coupling"))
-    blocks = list(case["physics"]) if coupled and isinstance(case.get("physics"), dict) else []
+    physics = case.get("physics") if isinstance(case, dict) else None
+    blocks = list(physics) if isinstance(physics, dict) else []
+    coupled = len(blocks) > 1
     issues = []
     for i, rule in enumerate(rules):
         if "block" in rule and not coupled:
             issues.append(
                 _invalid(
                     f"/rules/{i}/block",
-                    "the case is not coupled, so its results have no block",
+                    "the case has one physics block, so its results are not listed by block",
                     fix="leave `block` out",
                 )
             )
@@ -328,7 +329,7 @@ def _block_issues(rules: list[dict[str, Any]], case: Any) -> list[Issue]:
             issues.append(
                 _invalid(
                     f"/rules/{i}/block",
-                    "a rule on a coupled case must name the physics block it measures",
+                    "a rule on a case of several physics blocks must name the one it measures",
                     fix=f"use one of: {', '.join(blocks)}",
                 )
             )

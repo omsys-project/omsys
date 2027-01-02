@@ -99,6 +99,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `omsys study`, the MCP tool `study` and `omsys start study` estimate the error of a case's mesh: they solve it on coarser meshes too and give, for each quantity asked for, the observed order, the extrapolated value and the grid convergence index, or say why there is none. Benchmarks can check such a study with the rule `mesh_study` (ADR 0106).
 - Every run says what is known of its result: which checks passed, failed or gave a warning, and which were not done, in `run.json`, the report, the result of `omsys run` and `omsys query … checks`. `omsys study` and `omsys compare` add what they found to the runs they make. There is no score, and comparison with measured data is always listed as not done (ADR 0107).
 - `linear_elasticity` takes thermal expansion: a `temperature`, as a value or an expression, with a `reference_temperature` and the material's `thermal_expansion`. FEniCSx and MFEM solve it. A backend lists the optional parts of a physics it solves under `features`, and a case that uses another is refused with `backend.unsupported_feature` (ADR 0108).
+- `linear_elasticity` can take its temperature from a `heat_transfer` block of the same case: `temperature: {from: BLOCK}`. That block is solved first, then the elastic one on the same mesh, each with its own run directory and backend (ADR 0109).
 - A unit may start with `1/`, as in `12e-6 1/K` (ADR 0108).
 
 ### Changed

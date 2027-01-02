@@ -738,6 +738,7 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                 )
         for feature in entries[block["type"]][CATALOG_KEY].get("features", []):
             issues += _feature_issues(base, block, feature, materials.get(block["material"]))
+            issues += _source_issues(base, block, feature, data["physics"])
         material = block["material"]
         if material not in materials:
             close = tuple(difflib.get_close_matches(material, sorted(materials), n=3))
@@ -805,12 +806,17 @@ def _coupling_issues(data: dict[str, Any]) -> list[Issue]:
     """Check that two physics blocks are coupled, and that the coupling can be posed (ADR 0089)."""
     blocks = data["physics"]
     couplings = data.get("coupling", {})
-    if len(blocks) > 1 and not couplings:
+    taken = {name: set(blocks_taken_from(block).values()) for name, block in blocks.items()}
+    sources = {source for found in taken.values() for source in found}
+    linked = sources | {name for name, found in taken.items() if found}
+    unknown = sources - set(blocks)  # reported where the field is taken
+    if len(blocks) > 1 and not couplings and not unknown and not set(blocks) <= linked:
         return [
             Issue(
                 "coupling.required",
                 "/physics",
-                "two physics blocks need a `coupling` section: how they act on each other",
+                "physics blocks need a `coupling` section, or to take a field from each other: how "
+                "they act on each other",
                 expected="coupling",
                 found=", ".join(blocks),
                 fix="add `coupling`, or run each block as a case of its own",
@@ -947,6 +953,49 @@ def _exchange_issues(base: str, coupling: dict[str, Any], data: dict[str, Any]) 
                     )
                 )
     return issues
+
+
+def blocks_taken_from(block: dict[str, Any]) -> dict[str, str]:
+    """Return the fields a physics block takes from others: the other block's name by field."""
+    return {
+        key: str(value["from"])
+        for key, value in block.items()
+        if isinstance(value, dict) and set(value) == {"from"}
+    }
+
+
+def _source_issues(
+    base: str, block: dict[str, Any], feature: dict[str, Any], blocks: dict[str, Any]
+) -> list[Issue]:
+    """Check the physics block that an optional part takes its field from (ADR 0109)."""
+    name = feature["input"]
+    source = blocks_taken_from(block).get(name)
+    if source is None:
+        return []
+    pointer = f"{base}/{name}/from"
+    able = [n for n, b in blocks.items() if b["type"] in feature.get("from", [])]
+    if source not in able:
+        kinds = " or ".join(feature.get("from", []))
+        return [
+            Issue(
+                "reference.unknown_physics",
+                pointer,
+                f"{source!r} is not a {kinds} block, which computes the {name}",
+                found=source,
+                alternatives=tuple(able),
+            )
+        ]
+    if blocks[source]["region"] != block["region"]:
+        return [
+            Issue(
+                "reference.different_region",
+                pointer,
+                f"{source!r} computes the {name} on another region",
+                expected=block["region"],
+                found=blocks[source]["region"],
+            )
+        ]
+    return []
 
 
 def _feature_issues(

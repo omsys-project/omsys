@@ -261,6 +261,16 @@ register(
         "Add the other parameter, or remove this one.",
     ),
     _e(
+        "reference.unknown_physics",
+        "A field is taken from a physics block that does not exist, or that does not compute it.",
+        "Use the name of a physics block listed in `alternatives`.",
+    ),
+    _e(
+        "reference.different_region",
+        "A field is taken from a physics block on another region.",
+        "Give both blocks the same region.",
+    ),
+    _e(
         "model.unsupported_analysis",
         "The case asks for a transient run of a physics that has only a steady form, or the "
         "other way round.",

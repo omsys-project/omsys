@@ -872,9 +872,34 @@ def _post_solve(record: dict[str, Any]) -> list[Block]:
     return blocks
 
 
+IN_TURN = (
+    "The blocks are solved one after the other, each with the fields it takes from those "
+    "before it. Each has a run directory of its own, whose report holds its mesh, backend, "
+    "convergence and checks."
+)
+
+
+def _block_table(record: dict[str, Any]) -> Block:
+    return Table(
+        ("Physics", "Status", "Backend", "Cells", "Run directory"),
+        tuple(
+            (
+                (Code(name),),
+                (Code(block["status"]),),
+                (Code(block["backend"]),) if block["backend"] else ("—",),
+                _or_dash(block["mesh"] and number(block["mesh"]["cells"])),
+                (Code(block["directory"]),),
+            )
+            for name, block in record["blocks"].items()
+        ),
+    )
+
+
 def _coupling(record: dict[str, Any]) -> list[Block]:
-    """Show how the two blocks of a coupled case were solved, and where each one's run is."""
+    """Show how the blocks of the case were solved, and where each one's run is."""
     coupling = record["coupling"]
+    if coupling is None:
+        return [Heading(2, "Physics blocks"), Paragraph((IN_TURN,)), _block_table(record)]
     blocks: list[Block] = [
         Heading(2, "Coupling"),
         Paragraph(
@@ -885,19 +910,7 @@ def _coupling(record: dict[str, Any]) -> list[Block]:
                 "report holds its mesh, backend, convergence and checks.",
             )
         ),
-        Table(
-            ("Physics", "Status", "Backend", "Cells", "Run directory"),
-            tuple(
-                (
-                    (Code(name),),
-                    (Code(block["status"]),),
-                    (Code(block["backend"]),) if block["backend"] else ("—",),
-                    _or_dash(block["mesh"] and number(block["mesh"]["cells"])),
-                    (Code(block["directory"]),),
-                )
-                for name, block in record["blocks"].items()
-            ),
-        ),
+        _block_table(record),
         Table(
             ("Field", "From", "To"),
             tuple(

@@ -17,6 +17,7 @@ returns this list.
 | `backend.boundary_not_in_mesh` | error | A boundary condition's region has no facets in the mesh the engine read. | Check the region's selector and the mesh; the condition would have no effect. |
 | `backend.cannot_run` | error | The backend cannot run the case, for the reasons the other issues give; `alternatives` lists the installed backends that can. | Choose a backend from `alternatives`, or change the case. |
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
+| `backend.field_not_on_mesh` | error | A field of another physics block has no value at a node of this block's mesh. | Report this with the case: both blocks are meshed the same way. |
 | `backend.net_boundary_flow` | error | The velocities prescribed let more flow into the domain than out of it, or less, which no incompressible flow can. | Change the velocities so that as much flows in as out. |
 | `backend.non_finite_value` | error | A value the solver used or computed is not a finite number, so there is no result. | Check the expressions the case gives, such as a square root or a logarithm of a negative number, where they are evaluated. |
 | `backend.not_well_posed` | error | The problem as written has no unique solution, so it cannot be solved. | Add the condition the issue names. |
@@ -41,7 +42,7 @@ returns this list.
 | `cli.backend_unavailable` | warning | A backend or the mesher is installed but its environment could not be started; an error when the command needed it. | Install its environment, for example `pixi install -e <name>`. |
 | `cli.file_exists` | error | A file the command would write is there already. | Name another folder, or move the file. |
 | `cli.file_not_found` | error | The case or benchmark file does not exist or cannot be read. | Give the path of a case or benchmark file. |
-| `cli.invalid_backend` | error | The backends named for the blocks of a coupled case are not written as they must be. | Write BLOCK=BACKEND for each physics block, separated by commas. |
+| `cli.invalid_backend` | error | The backends named for the physics blocks of the case are not written as they must be. | Write BLOCK=BACKEND for each physics block, separated by commas. |
 | `cli.invalid_wall_time` | error | The wall time asked for is not a positive time. | Give a time with a unit, e.g. "2 h"; a plain number is seconds. |
 | `cli.mcp_unavailable` | error | The MCP server needs the mcp package, which is not installed. | Install omsys with its mcp extra: pip install 'omsys[mcp]'. |
 | `cli.unexpected_error` | error | The command stopped on an error omsys did not expect. | Report it as a fault in omsys, with the command line. |
@@ -137,18 +138,20 @@ returns this list.
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
-| `query.block_required` | error | The run is coupled, and the query does not say which physics block it is about. | Name one of the blocks listed; `contents` lists them too. |
+| `query.block_required` | error | The run has several physics blocks, and the query does not say which it is about. | Name one of the blocks listed; `contents` lists them too. |
 | `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, line, integral, convergence or checks, with the arguments each takes. |
 | `query.line_outside_mesh` | error | No sample of the line is inside the mesh. | Give a line through the geometry; a number without a unit is in metres. |
 | `query.no_results` | error | The run has no results to query, or no diagnostics, since it did not get that far. | Query a run that succeeded; a failed run still has its convergence history. |
 | `query.no_step_at_time` | error | The result file has no step at the time given. | Give one of the times listed, in seconds, or leave the time out for the last step. |
 | `query.point_outside_mesh` | error | The point is not inside the mesh. | Give a point inside the geometry; a number without a unit is in metres. |
 | `query.reader_unavailable` | error | Querying results needs numpy and h5py, which are not installed. | Install omsys with its verify extra: pip install 'omsys[verify]'. |
-| `query.unknown_block` | error | The run has no physics block of that name with results of its own. | Use one of the blocks listed, or none for a run that is not coupled. |
+| `query.unknown_block` | error | The run has no physics block of that name with results of its own. | Use one of the blocks listed, or none for a run of one physics. |
 | `query.unknown_field` | error | The run has no result field of that name. | Use one of the fields listed; `contents` lists them. |
 | `query.unknown_region` | error | The run's mesh has no region of that name. | Use one of the regions listed; `contents` lists them. |
 | `query.unsupported_result` | error | The result or mesh file is in a form a query does not read, so it is refused rather than read approximately. | Query a result on cells of order 1 or 2 (triangles, quadrilaterals, tetrahedra, hexahedra), in one piece; or query the whole mesh when its regions cannot be read. |
+| `reference.different_region` | error | A field is taken from a physics block on another region. | Give both blocks the same region. |
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |
+| `reference.unknown_physics` | error | A field is taken from a physics block that does not exist, or that does not compute it. | Use the name of a physics block listed in `alternatives`. |
 | `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |
 | `run.backend_for_each_block` | error | The backends were named block by block, and not one for each physics block. | Write `--backend BLOCK=NAME,BLOCK=NAME` with each block once, or one name for all. |
@@ -161,7 +164,7 @@ returns this list.
 | `run.no_backend_accepts` | error | `--backend auto` found no installed backend that accepts the case. | Read each backend's reasons in `selection` in run.json; change the case or install a backend that supports it. |
 | `run.no_coupled_retry` | error | A coupled run was asked to try alternatives after a failed solve. | Leave out `--retry-alternatives`. |
 | `run.not_counted` | error | A backend that offers dry runs finished one without counting any unknowns. | Report it as a fault in the backend. |
-| `run.other_block_stopped` | error | The solver of a block in a coupled run was stopped or not started, because of the other block. | Read the issues of the coupled run, which say what happened to the other. |
+| `run.other_block_stopped` | error | The solver of a physics block was stopped or not started, because of another block of the run. | Read the issues of the whole run, which say what happened to the other. |
 | `run.record_unreadable` | error | run.json is missing, unreadable or not an omsys-run/v1 record. | Give the directory of a run omsys wrote. |
 | `run.report_failed` | warning | The run report could not be written; run.json holds the full record. | Read run.json, or write the report again from it. |
 | `run.retried` | warning | With `--retry-alternatives`, an attempt failed and another was made; every attempt is in run.json's `attempts`. | Read the failed attempts in `attempts`; name the setting or backend that worked to make it the case's own. |

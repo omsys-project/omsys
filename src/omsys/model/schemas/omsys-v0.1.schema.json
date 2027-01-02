@@ -383,6 +383,16 @@
       "description": "A constant quantity, or an expression in space and time.",
       "oneOf": [{ "$ref": "#/$defs/quantity" }, { "$ref": "#/$defs/expression" }]
     },
+    "field_of_block": {
+      "title": "FieldOfBlock",
+      "description": "The field of the same name that another physics block of the case computes; that block is solved first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from"],
+      "properties": {
+        "from": { "description": "The name of the physics block.", "$ref": "#/$defs/name" }
+      }
+    },
     "vector_field": {
       "title": "VectorField",
       "description": "A vector by its components along the axes x, y and z, each a constant quantity or an expression. Components left out are 0. The property holding the vector names the dimension of its components.",
@@ -635,9 +645,9 @@
           "x-omsys-dimension": "force_density"
         },
         "temperature": {
-          "description": "The body's temperature T, which makes it expand or shrink: a value, or an expression in x, y and z. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.",
-          "$ref": "#/$defs/scalar_field",
-          "x-omsys-dimension": "temperature"
+          "description": "The body's temperature T, which makes it expand or shrink: a value, an expression in x, y and z, or `{from: BLOCK}` for the temperature that a `heat_transfer` block of the case on the same region computes. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.",
+          "x-omsys-dimension": "temperature",
+          "oneOf": [{ "$ref": "#/$defs/scalar_field" }, { "$ref": "#/$defs/field_of_block" }]
         },
         "reference_temperature": {
           "description": "The temperature T_ref at which the body, with no load and held nowhere, has no stress and the shape of the geometry. Given together with `temperature`.",
@@ -731,7 +741,7 @@
             "symbol": "T",
             "dimension": "temperature",
             "required_for": [],
-            "description": "Temperature of the body; without it, there is no thermal expansion."
+            "description": "Temperature of the body, which `{from: BLOCK}` takes from a `heat_transfer` block; without it, there is no thermal expansion."
           },
           {
             "name": "reference_temperature",
@@ -745,6 +755,7 @@
           {
             "name": "thermal_expansion",
             "input": "temperature",
+            "from": ["heat_transfer"],
             "needs": ["reference_temperature"],
             "material_properties": ["thermal_expansion"],
             "description": "Expansion with temperature, and the stress it gives where it is held back."

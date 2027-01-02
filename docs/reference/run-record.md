@@ -30,6 +30,8 @@ RUN/
   blocks/<block>/             the run directory of each physics block
 ```
 
+A case whose blocks are [solved one after the other](coupling.md#one-block-after-the-other) has the same folders, without `coupling/`.
+
 ## Results
 
 Results are VTKHDF files that ParaView opens directly. Fields carry the names of the [physics catalog](catalog/index.md), such as `temperature`, in SI units, and transient runs hold one time step per output time.
@@ -57,8 +59,8 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the energy or force balance of each physics block with every term ([ADR 0077](../adr/0077-checks-after-the-solve.md)); null when the run did not get that far |
 | `assumptions` | whether the assumptions of each physics that can be seen in the results hold, with the value, the limit and its source ([ADR 0105](../adr/0105-checking-the-models-assumptions.md)) |
 | `credibility` | what is known of the result: each check with its status and reason, those that were not done too ([below](#what-is-known-of-a-result)) |
-| `coupling` | for a coupled case: the settings applied and who chose each, the time steps, and how often they were repeated; null otherwise |
-| `blocks` | for a coupled case: each physics block's run directory, status, backend and mesh size; `mesh`, `backend`, `diagnostics` and `post_solve` are then null here and in the block's own `run.json`; null otherwise |
+| `coupling` | for a coupled case: the settings applied and who chose each, the time steps, and how often they were repeated; null otherwise, also when the blocks are solved one after the other |
+| `blocks` | for a case of several physics blocks: each physics block's run directory, status, backend and mesh size; `mesh`, `backend`, `diagnostics` and `post_solve` are then null here and in the block's own `run.json`; null otherwise |
 | `issues` | everything found, with [error codes](errors.md) |
 | `steps` | each step, the environment it ran in, its exit status and its log |
 | `volatile` | start and end times, timings, and result-file sizes and digests |

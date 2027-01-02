@@ -161,6 +161,18 @@ class Expression(BaseModel):
     """
 
 
+class FieldOfBlock(BaseModel):
+    """The field of the same name that another physics block of the case computes; that block is solved first."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    from_: Annotated[Name, Field(alias="from")]
+    """
+    The name of the physics block.
+    """
+
+
 class PlaneModel(RootModel[Literal["stress", "strain"]]):
     root: Annotated[Literal["stress", "strain"], Field(title="PlaneModel")]
     """
@@ -775,10 +787,11 @@ class LinearElasticity(BaseModel):
     Body force per unit volume f, such as density times gravity. Default 0.
     """
     temperature: Annotated[
-        ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})
+        ScalarField | FieldOfBlock | None,
+        Field(json_schema_extra={"x-omsys-dimension": "temperature"}),
     ] = None
     """
-    The body's temperature T, which makes it expand or shrink: a value, or an expression in x, y and z. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.
+    The body's temperature T, which makes it expand or shrink: a value, an expression in x, y and z, or `{from: BLOCK}` for the temperature that a `heat_transfer` block of the case on the same region computes. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.
     """
     reference_temperature: Annotated[
         Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})

@@ -94,6 +94,39 @@ omsys query runs/plates-1 contents
 omsys query runs/plates-1 stats temperature --block plate
 ```
 
+## One block after the other
+
+A block that only needs a result of another takes it with `from`, and needs no `coupling` section ([ADR 0109](../adr/0109-blocks-solved-in-turn.md)). So far `linear_elasticity` takes its `temperature` from a `heat_transfer` block on the same region, for thermal stress:
+
+```yaml
+materials:
+  steel:
+    conductivity: 45 W/(m*K)
+    youngs_modulus: 200 GPa
+    poisson_ratio: 0.3
+    thermal_expansion: 12e-6 1/K
+physics:
+  heat:
+    type: heat_transfer
+    region: wall
+    material: steel
+    boundary_conditions:
+      - { boundary: inside, type: temperature, value: 120 degC }
+      - { boundary: outside, type: temperature, value: 20 degC }
+  stress:
+    type: linear_elasticity
+    region: wall
+    material: steel
+    plane: strain
+    temperature: { from: heat }
+    reference_temperature: 20 degC
+    boundary_conditions:
+      - { boundary: bottom, type: displacement, y: 0 m }
+      - { boundary: left, type: displacement, x: 0 m }
+```
+
+The heat block is solved first and the stress after it, each on the same mesh and with the backend you name for it. Both are steady, and preCICE is not needed. Each block has its own run directory and is queried by its name, as above.
+
 ## preCICE
 
 omsys couples solvers with [preCICE](https://precice.org) and writes its configuration from this section ([ADR 0090](../adr/0090-precice-configuration.md)). There is nothing to write by hand.

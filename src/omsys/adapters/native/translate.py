@@ -266,8 +266,11 @@ def _thermal(
     """Translate the temperature that makes an elastic body expand (ADR 0108)."""
     if physics.temperature is None:
         return {}
+    pointer = f"{base}/temperature"
+    given = case.given.get(pointer)
     return {
-        "temperature": value(case, f"{base}/temperature", physics.temperature),
+        "temperature": None if given else value(case, pointer, physics.temperature),
+        "temperature_file": given.file if given else None,
         "reference_temperature": float(plain(physics.reference_temperature)),
         "thermal_expansion": float(plain(material["thermal_expansion"])),
     }

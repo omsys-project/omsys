@@ -17,7 +17,7 @@ omsys is an open-source simulation tool for AI agents, and an orchestrator for e
 - [OpenFOAM backend](reference/backends/openfoam.md): laminar, incompressible flow in 2D, steady or carrying heat in time, on OpenFOAM, in its official container.
 - [Run directory, run.json and report](reference/run-record.md): what a run writes, records and reports.
 - [Verification benchmarks](reference/verification.md): benchmark files, their rules, `omsys verify` and `omsys compare`; [every benchmark](reference/benchmarks/index.md), with its problem, inputs, reference and rules.
-- [Coupling](reference/coupling.md): two physics blocks that act on each other across a boundary (heat conduction on both sides so far).
+- [Coupling](reference/coupling.md): two physics blocks that act on each other across a boundary (heat conduction on both sides so far), and a block that takes the result of another, for thermal stress.
 - [Expressions](reference/expressions.md): formulas in space and time, and the tree backends receive.
 - [Parameters](reference/parameters.md): named values and `${name}` placeholders in case files.
 - [Materials](reference/materials.md): materials inline or read from files by `$ref`.

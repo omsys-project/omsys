@@ -95,6 +95,7 @@ nav:
           - reference/benchmarks/linear_elasticity/constant_expressions.md
           - reference/benchmarks/linear_elasticity/cube_tension.md
           - reference/benchmarks/linear_elasticity/cylinder_mesh_study.md
+          - reference/benchmarks/linear_elasticity/cylinder_heat.md
           - reference/benchmarks/linear_elasticity/heated_box_free.md
           - reference/benchmarks/linear_elasticity/heated_plate_held.md
           - reference/benchmarks/linear_elasticity/hot_cylinder.md

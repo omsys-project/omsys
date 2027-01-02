@@ -92,8 +92,8 @@ BACKEND = Annotated[
     str | None,
     _shown(
         'An installed backend\'s name, as `backends` lists them, or "auto" to have omsys '
-        "choose by its recorded rules. Needed when several are installed. For a coupled "
-        'case, one for both physics blocks, or one each: "BLOCK=NAME,BLOCK=NAME".'
+        "choose by its recorded rules. Needed when several are installed. For a case of "
+        'several physics blocks, one for all of them, or one each: "BLOCK=NAME,BLOCK=NAME".'
     ),
 ]
 WALL_TIME = Annotated[
@@ -401,7 +401,7 @@ def build_server() -> MCPServer:
             "balance, each passed, failed or not checked, with its terms). "
             "`field` names a result field; `region` a region or boundary of the mesh "
             "(default: the whole mesh); `time` a step's time in seconds (default: the last). "
-            "A coupled run has results for each physics block: `contents` lists the blocks, "
+            "A run of several physics blocks has results for each: `contents` lists them, "
             "and every other question needs one as `block`."
         ),
         annotations=_READ_ONLY,
@@ -410,7 +410,8 @@ def build_server() -> MCPServer:
         run: Annotated[str, _shown("Absolute path of a run directory.")],
         kind: Annotated[str, _shown("What to ask.", choices=KINDS)],
         block: Annotated[
-            str | None, _shown("For a coupled run: the physics block, as `contents` lists them.")
+            str | None,
+            _shown("Which block, for a run of several physics blocks; see `contents`."),
         ] = None,
         field: Annotated[str | None, _shown("A result field, as `contents` lists them.")] = None,
         region: Annotated[

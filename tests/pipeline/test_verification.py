@@ -393,9 +393,9 @@ def test_invalid_benchmarks_are_reported(
 @pytest.mark.parametrize(
     ("case", "block", "words"),
     [
-        ("coupled_plates.yaml", {}, "must name the physics block"),
-        ("coupled_plates.yaml", {"block": "middle"}, "must name the physics block"),
-        ("unit_square.yaml", {"block": "plate"}, "is not coupled"),
+        ("coupled_plates.yaml", {}, "must name the one it measures"),
+        ("coupled_plates.yaml", {"block": "middle"}, "must name the one it measures"),
+        ("unit_square.yaml", {"block": "plate"}, "has one physics block"),
     ],
 )
 def test_a_rule_names_a_block_of_a_coupled_case_only(

@@ -1,0 +1,22 @@
+# issue: reference.different_region "/physics/plate/temperature/from"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: two.geo}
+mesh: {generator: gmsh, size: 0.25}
+materials: {steel: {youngs_modulus: 200 GPa, conductivity: 45 W/(m*K), poisson_ratio: 0.3, thermal_expansion: 1e-2 1/K}}
+physics:
+  plate:
+    type: linear_elasticity
+    region: a
+    material: steel
+    plane: stress
+    temperature: {from: heat}
+    reference_temperature: 0 K
+    boundary_conditions:
+      - {boundary: left, type: displacement, x: 0 m, y: 0 m}
+  heat:
+    type: heat_transfer
+    region: b
+    material: steel
+    boundary_conditions:
+      - {boundary: left, type: temperature, value: 0 K}

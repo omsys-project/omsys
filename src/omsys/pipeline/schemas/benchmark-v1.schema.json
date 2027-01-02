@@ -234,7 +234,7 @@
           "const": "convergence_rate"
         },
         "block": {
-          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "description": "For a case of several physics blocks, and only there: the block whose result is measured (ADR 0092).",
           "type": "string",
           "minLength": 1
         },
@@ -280,7 +280,7 @@
           "const": "temporal_rate"
         },
         "block": {
-          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "description": "For a case of several physics blocks, and only there: the block whose result is measured (ADR 0092).",
           "type": "string",
           "minLength": 1
         },
@@ -325,7 +325,7 @@
           "const": "max_error"
         },
         "block": {
-          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "description": "For a case of several physics blocks, and only there: the block whose result is measured (ADR 0092).",
           "type": "string",
           "minLength": 1
         },
@@ -636,7 +636,7 @@
           "const": "point_value"
         },
         "block": {
-          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "description": "For a case of several physics blocks, and only there: the block whose result is measured (ADR 0092).",
           "type": "string",
           "minLength": 1
         },
@@ -677,7 +677,7 @@
           "const": "profile"
         },
         "block": {
-          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "description": "For a case of several physics blocks, and only there: the block whose result is measured (ADR 0092).",
           "type": "string",
           "minLength": 1
         },
@@ -720,7 +720,7 @@
           "const": "mesh_study"
         },
         "block": {
-          "description": "For a coupled case, and only there: the physics block whose result is measured (ADR 0092).",
+          "description": "For a case of several physics blocks, and only there: the block whose result is measured (ADR 0092).",
           "type": "string",
           "minLength": 1
         },

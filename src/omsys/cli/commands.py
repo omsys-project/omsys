@@ -28,7 +28,7 @@ from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case, validate_case_text
 from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
-from omsys.pipeline.internal import coupling
+from omsys.pipeline.internal import coupling, sequence
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.credibility import brief
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
@@ -410,7 +410,7 @@ def check(
     limits = _limits(outcome)
     if limits is None or not outcome.ok:
         return outcome
-    if not si.case.coupling:
+    if len(si.case.physics) == 1:
         if isinstance(component, PerBlock):
             outcome.issues.append(wrong_blocks(component, si))
             return outcome
@@ -418,7 +418,7 @@ def check(
         outcome.issues += answer.issues
         result["backend"], result["selection"] = answer.result
         return outcome
-    parts = coupling.parts(si)
+    parts = coupling.parts(si) if si.case.coupling else sequence.parts(si)
     if not isinstance(component, PerBlock):
         component = PerBlock(dict.fromkeys(parts, component))
     elif set(component.backends) != set(parts):
@@ -1239,7 +1239,7 @@ register(
     ErrorCode(
         "cli.invalid_backend",
         "error",
-        "The backends named for the blocks of a coupled case are not written as they must be.",
+        "The backends named for the physics blocks of the case are not written as they must be.",
         "Write BLOCK=BACKEND for each physics block, separated by commas.",
     ),
     ErrorCode(

@@ -16,6 +16,14 @@
         "coupled/two_blocks",
         "coupled/two_way_slabs"
       ]
+    },
+    "steady": {
+      "heat_transfer on fenicsx with linear_elasticity on fenicsx": [
+        "linear_elasticity/cylinder_heat"
+      ],
+      "heat_transfer on mfem with linear_elasticity on mfem": [
+        "linear_elasticity/cylinder_heat"
+      ]
     }
   },
   "heat_transfer": {

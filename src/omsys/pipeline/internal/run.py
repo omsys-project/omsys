@@ -57,7 +57,7 @@ from omsys.model.generated import plain
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
-from omsys.pipeline.internal import coupling, statement
+from omsys.pipeline.internal import coupling, sequence, statement
 from omsys.pipeline.internal.assumptions import assumptions
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.credibility import summary
@@ -391,6 +391,9 @@ class _Record:
         if self.si.case.coupling:
             self.run_coupled(mesher, backend, requested_wall_time, jobs_directory, alternatives)
             return
+        if len(self.si.case.physics) > 1:
+            self.run_in_turn(mesher, backend, requested_wall_time, jobs_directory, alternatives)
+            return
         if isinstance(backend, PerBlock):
             self.add([wrong_blocks(backend, self.si)])
             self.status = "refused"
@@ -494,35 +497,20 @@ class _Record:
         if self.retry:
             self.add([_no_coupled_retry()])
             return
-        names = [plain(name) for name in self.si.case.physics]
-        if not isinstance(backend, PerBlock):
-            same = {} if alternatives is None else dict.fromkeys(names, alternatives)
-            backend = PerBlock(dict.fromkeys(names, backend), same)
-        elif set(backend.backends) != set(names):
-            self.add([wrong_blocks(backend, self.si)])
+        named = self.for_each_block(backend, alternatives)
+        if named is None:
             return
+        names = list(named.backends)
         stop = threading.Event()
         try:
-            for name, si in coupling.parts(self.si).items():
-                self.blocks[name] = self.block(name, si, stop)
-            accepted = {}
-            for name, block in self.blocks.items():
-                others = backend.alternatives.get(name)
-                candidates = backend.backends[name]
-                with block.contained():
-                    answer = block.accept(mesher, candidates, requested_wall_time, others)
-                    if answer is not None:
-                        accepted[name] = answer
+            accepted = self.accept_blocks(
+                coupling.parts(self.si), mesher, named, requested_wall_time, stop
+            )
             listener = self.listener(accepted)
             if len(accepted) < len(names) or not self.ok_so_far():
                 return
             with self.slot(jobs_directory):
-                meshes = {}
-                for name, block in self.blocks.items():
-                    with block.contained():
-                        mesh = block.prepare(mesher, accepted[name][1])
-                        if mesh is not None:
-                            meshes[name] = mesh
+                meshes = self.prepare_blocks(mesher, accepted)
                 if len(meshes) < len(names):
                     return
                 if self.counting:
@@ -537,6 +525,98 @@ class _Record:
         finally:
             self.gather()
 
+    def run_in_turn(
+        self,
+        mesher: Component,
+        backend: Backends,
+        requested_wall_time: float | None,
+        jobs_directory: Path | None,
+        alternatives: Alternatives | None,
+    ) -> None:
+        """Run the physics blocks one after the other, each with the fields of those before it.
+
+        Every block is checked and meshed before the first is solved (ADR 0109).
+        """
+        assert self.si is not None
+        self.status = "refused"
+        named = self.for_each_block(backend, alternatives)
+        if named is None:
+            return
+        parts = sequence.parts(self.si)
+        try:
+            accepted = self.accept_blocks(
+                parts, mesher, named, requested_wall_time, threading.Event()
+            )
+            if len(accepted) < len(parts):
+                return
+            with self.slot(jobs_directory):
+                meshes = self.prepare_blocks(mesher, accepted)
+                if len(meshes) < len(parts):
+                    return
+                files: dict[tuple[str, str], Path] = {}
+                for name, block in self.blocks.items():
+                    assert block.si is not None
+                    if not self.counting:
+                        block.si = sequence.with_results(block.si, files)
+                    with block.contained():
+                        block.solve(*accepted[name], meshes[name])
+                    if block.status != "succeeded":
+                        return
+                    for result in block.results:
+                        for item in result["fields"]:
+                            files[name, item["name"]] = block.directory / result["file"]
+        except TooManyJobs as err:
+            self.add([err.issue])
+        finally:
+            self.gather()
+
+    def for_each_block(
+        self, backend: Backends, alternatives: Alternatives | None
+    ) -> PerBlock | None:
+        """Return the backend of each physics block; None when they name other blocks."""
+        assert self.si is not None
+        names = [plain(name) for name in self.si.case.physics]
+        if not isinstance(backend, PerBlock):
+            same = {} if alternatives is None else dict.fromkeys(names, alternatives)
+            return PerBlock(dict.fromkeys(names, backend), same)
+        if set(backend.backends) != set(names):
+            self.add([wrong_blocks(backend, self.si)])
+            return None
+        return backend
+
+    def accept_blocks(
+        self,
+        parts: Mapping[str, SICase],
+        mesher: Component,
+        backend: PerBlock,
+        requested_wall_time: float | None,
+        stop: threading.Event,
+    ) -> dict[str, tuple[RemoteBackend, Preflight]]:
+        """Make the record of each block, and the checks before any of them runs."""
+        for name, si in parts.items():
+            self.blocks[name] = self.block(name, si, stop)
+        accepted = {}
+        for name, block in self.blocks.items():
+            others = backend.alternatives.get(name)
+            candidates = backend.backends[name]
+            with block.contained():
+                answer = block.accept(mesher, candidates, requested_wall_time, others)
+                if answer is not None:
+                    accepted[name] = answer
+        return accepted
+
+    def prepare_blocks(
+        self, mesher: Component, accepted: Mapping[str, tuple[RemoteBackend, Preflight]]
+    ) -> dict[str, Mesh]:
+        """Mesh each block and check its mesh; return the meshes that can be used."""
+        meshes = {}
+        for name, block in self.blocks.items():
+            with block.contained():
+                mesh = block.prepare(mesher, accepted[name][1])
+                if mesh is not None:
+                    meshes[name] = mesh
+        return meshes
+
     def block(self, name: str, si: SICase, stop: threading.Event) -> _Record:
         """Return the record of one physics block's run, in a run directory of its own."""
         directory = self.directory / "blocks" / name
@@ -546,7 +626,7 @@ class _Record:
         block.case_bytes, block.data = self.case_bytes, self.data
         block.validation, block.input_files = self.validation, self.input_files
         block.si, block.stop, block.whole = si, stop, self.directory
-        block.limits, block.deadline = self.limits, self.deadline
+        block.limits, block.deadline, block.retry = self.limits, self.deadline, self.retry
         block.checks, block.status = ["case"], "refused"
         block.environment(Environment("omsys", python=(sys.executable,)))
         return block
@@ -638,9 +718,10 @@ class _Record:
                 file = f"blocks/{name}/{result['file']}"
                 self.results.append({**result, "file": file, "block": name})
         broken = [block.status for block in self.blocks.values() if not block.ok_so_far()]
-        natives = {name: block.directory / "native" for name, block in self.blocks.items()}
-        self.coupling, issues = coupling.outcome(self.si, natives)
-        self.add(issues)
+        if self.si.case.coupling:
+            natives = {name: block.directory / "native" for name, block in self.blocks.items()}
+            self.coupling, issues = coupling.outcome(self.si, natives)
+            self.add(issues)
         if broken:
             self.status = "failed" if "failed" in broken else "refused"
         elif all(block.status == "succeeded" for block in self.blocks.values()):
@@ -1266,8 +1347,8 @@ def _other_block(what: str) -> Issue:
     return Issue(
         "run.other_block_stopped",
         "",
-        f"{what}, because the other block of the coupled run was refused or gave up",
-        fix="read the issues of the coupled run",
+        f"{what}, because another block of the run was refused or gave up",
+        fix="read the issues of the whole run",
     )
 
 
@@ -1299,13 +1380,13 @@ def _unexpected(what: str, err: Exception) -> Issue:
 def wrong_blocks(backend: PerBlock, si: SICase) -> Issue:
     """Return the refusal of backends named for other blocks than the case's own."""
     blocks = [plain(name) for name in si.case.physics]
-    coupled = bool(si.case.coupling)
+    coupled = len(blocks) > 1
     return Issue(
         "run.backend_for_each_block",
         "/physics",
         "the backends must name each physics block of the case once"
         if coupled
-        else "backends are named block by block only for a coupled case",
+        else "backends are named block by block only for a case of several physics blocks",
         expected=", ".join(f"{b}=BACKEND" for b in blocks) if coupled else "one backend",
         found=", ".join(sorted(backend.backends)),
         alternatives=tuple(blocks) if coupled else (),
@@ -1458,9 +1539,9 @@ register(
     ErrorCode(
         "run.other_block_stopped",
         "error",
-        "The solver of a block in a coupled run was stopped or not started, because of the "
-        "other block.",
-        "Read the issues of the coupled run, which say what happened to the other.",
+        "The solver of a physics block was stopped or not started, because of another block "
+        "of the run.",
+        "Read the issues of the whole run, which say what happened to the other.",
     ),
     ErrorCode(
         "run.missing_result",

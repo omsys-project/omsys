@@ -173,7 +173,7 @@ When the backend's capability manifest refuses the case, `check` and `run` add a
 
 When `--backend` is left out and only one backend is installed, that backend is used. When several are registered, as FEniCSx, MFEM and OpenFOAM are, name one, even if only one of them is installed: otherwise the command stops with `cli.backend_required`, listing them.
 
-For a [coupled case](coupling.md), `--backend` names one backend for both physics blocks, or one for each: `--backend plate=fenicsx,block=auto`. A query of a coupled run needs `--block`, except `contents`, which lists the blocks.
+For a [case of several physics blocks](coupling.md), `--backend` names one backend for all physics blocks, or one for each: `--backend plate=fenicsx,block=auto`. A query of its run needs `--block`, except `contents`, which lists the blocks.
 
 ## Trusted input
 

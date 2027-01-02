@@ -183,6 +183,18 @@ class CouplingPart(Message):
     ``listens``."""
 
 
+class GivenField(Message):
+    """A field another physics block of the case computed on the same mesh (ADR 0109)."""
+
+    block: str
+    """The physics block that computed it."""
+    field: str
+    """The name of the result field."""
+    file: Path
+    """Its result file, in the VTKHDF form every backend writes. In a dry run nothing is
+    computed, and the file does not exist."""
+
+
 class SICase(Message):
     """The case as backends receive it: every number in SI (ADR 0013, ADR 0051).
 
@@ -204,6 +216,9 @@ class SICase(Message):
     coupling: CouplingPart | None = None
     """This block's part in a coupled run. ``case`` then holds this block only, and no
     ``coupling`` section: each backend gets one physics block, as in any other run."""
+    given: dict[str, GivenField] = Field(default_factory=dict)
+    """The fields this block takes from blocks solved before it, by the JSON pointer of the
+    input that says ``from``. ``case`` then holds this block only."""
 
     @property
     def analysis(self) -> Analysis:
@@ -793,6 +808,12 @@ register(
         "A value the solver used or computed is not a finite number, so there is no result.",
         "Check the expressions the case gives, such as a square root or a logarithm of a "
         "negative number, where they are evaluated.",
+    ),
+    ErrorCode(
+        "backend.field_not_on_mesh",
+        "error",
+        "A field of another physics block has no value at a node of this block's mesh.",
+        "Report this with the case: both blocks are meshed the same way.",
     ),
     ErrorCode(
         "backend.boundary_not_in_mesh",
