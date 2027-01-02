@@ -587,8 +587,14 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
         held = [f"{pointer}/boundary_conditions/{i}" for i, c in conditions if c["type"] in HELD]
         return [Term("support", b.reaction(at, width), at) for at in held]
 
+    def in_order(terms: list[Term]) -> list[Term]:
+        """Return the terms as the case lists their conditions, after the body force."""
+        count = len(block.get("boundary_conditions") or [])
+        places = {f"{pointer}/boundary_conditions/{i}": i for i in range(count)}
+        return sorted(terms, key=lambda t: places.get(t.condition or "", -1))
+
     if (b.case.get("solver") or {}).get("time") is None:
-        return [*loads(0.0), *supports()]
+        return in_order([*loads(0.0), *supports()])
 
     velocity = fields_of(b.directory, b.record).get("velocity")
     if velocity is None:
@@ -615,7 +621,7 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
 
         varies = b.si.property_form(material, "density") != "constant"
         parts.append(b.term("inertia", None, region, inertia, load=inertia if varies else None))
-    return [*terms, *supports(), _together(parts)]
+    return [*in_order([*terms, *supports()]), _together(parts)]
 
 
 HELD = ("displacement", "symmetry")
