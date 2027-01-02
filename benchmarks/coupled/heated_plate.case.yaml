@@ -1,0 +1,43 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: heated_plate.geo}
+mesh: {generator: gmsh, size: 0.08 m}
+materials:
+  fluid:
+    density: 1 kg/m^3
+    dynamic_viscosity: 0.0002 Pa*s
+    conductivity: 100 W/(m*K)
+    specific_heat: 5000 J/(kg*K)
+  metal: {conductivity: 100 W/(m*K), density: 1 kg/m^3, specific_heat: 100 J/(kg*K)}
+physics:
+  flow:
+    type: thermal_flow
+    region: channel
+    material: fluid
+    initial_velocity: {x: 0.1 m/s}
+    initial_temperature: 300 K
+    boundary_conditions:
+      - {boundary: inlet, type: velocity, value: {x: 0.1 m/s}}
+      - {boundary: inlet, type: temperature, value: 300 K}
+      - {boundary: outlet, type: pressure, value: 0 Pa}
+      - {boundary: top, type: slip}
+      - {boundary: upstream, type: slip}
+      - {boundary: plate, type: velocity, value: {x: 0 m/s}}
+      - {boundary: downstream, type: velocity, value: {x: 0 m/s}}
+  heated_plate:
+    type: heat_transfer
+    region: solid
+    material: metal
+    initial_temperature: 310 K
+    boundary_conditions:
+      - {boundary: bottom, type: temperature, value: 310 K}
+coupling:
+  plate_surface:
+    between: [flow, heated_plate]
+    interface: plate
+    exchange:
+      - {field: temperature, from: flow}
+      - {field: heat_flux, from: heated_plate}
+    strength: strong
+solver:
+  time: {end: 1 s, step: 0.01 s}

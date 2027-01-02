@@ -31,6 +31,7 @@ MIXED = {
     "coupled/channel_on_slab": {"flow": "openfoam", "plate": "fenicsx"},
     "coupled/cooling_layers_bdf2": {"fluid_layer": "openfoam", "solid_layer": "fenicsx"},
     "coupled/cooling_layers_implicit_euler": {"fluid_layer": "openfoam", "solid_layer": "fenicsx"},
+    "coupled/heated_plate": {"flow": "openfoam", "heated_plate": "fenicsx"},
     "coupled/one_way_heat_flux": {"flow": "openfoam", "plate": "fenicsx"},
     "coupled/one_way_temperature": {"flow": "openfoam", "plate": "fenicsx"},
 }

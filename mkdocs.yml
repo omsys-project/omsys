@@ -59,6 +59,7 @@ nav:
           - reference/benchmarks/coupled/cooling_layers_bdf2.md
           - reference/benchmarks/coupled/cooling_layers_implicit_euler.md
           - reference/benchmarks/coupled/curved_slabs.md
+          - reference/benchmarks/coupled/heated_plate.md
           - reference/benchmarks/coupled/one_way_heat_flux.md
           - reference/benchmarks/coupled/one_way_slabs.md
           - reference/benchmarks/coupled/one_way_temperature.md
