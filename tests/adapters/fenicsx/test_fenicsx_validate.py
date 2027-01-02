@@ -48,27 +48,28 @@ def test_steady_run_with_heat_flux_only_is_rejected() -> None:
     assert codes(case(FLUX, "solver: {time: {end: 1 s, step: 1 s}}")) == []
 
 
-def coupled_part(scheme: str) -> SICase:
+def coupled_part(scheme: str, file: str = "strong_slabs", block: str = "a") -> SICase:
     from omsys.pipeline.internal.coupling import parts
 
-    path = Path(__file__).parents[3] / "benchmarks" / "coupled" / "strong_slabs.case.yaml"
+    path = Path(__file__).parents[3] / "benchmarks" / "coupled" / f"{file}.case.yaml"
     data = parse_case_text(path.read_text("utf-8"))
     data["solver"]["time"]["scheme"] = scheme
     result = validate_case(data, directory=path.parent)
     assert result.ok, result.issues
-    return parts(SICase.from_validation(result))["a"]
+    return parts(SICase.from_validation(result))[block]
 
 
+@pytest.mark.parametrize("solid", [("strong_slabs", "a"), ("elastic_flag", "flag")])
 @pytest.mark.parametrize("scheme", ["implicit_euler", "bdf2", "crank_nicolson"])
 def test_a_coupled_block_needs_precice_and_a_scheme_it_can_couple(
-    scheme: str, monkeypatch: pytest.MonkeyPatch
+    scheme: str, solid: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     refused = [("backend.unsupported_coupling", "/solver/time/scheme")]
     expected = refused if scheme == "crank_nicolson" else []
     monkeypatch.setattr("importlib.util.find_spec", lambda name: name)
-    assert codes(coupled_part(scheme)) == expected
+    assert codes(coupled_part(scheme, *solid)) == expected
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
-    assert codes(coupled_part(scheme)) == [
+    assert codes(coupled_part(scheme, *solid)) == [
         *expected,
         ("backend.precice_missing", "/coupling/contact"),
     ]

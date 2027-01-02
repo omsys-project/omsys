@@ -621,7 +621,11 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
     def supports() -> list[Term]:
         conditions = enumerate(block.get("boundary_conditions") or [])
         held = [f"{pointer}/boundary_conditions/{i}" for i, c in conditions if c["type"] in HELD]
-        return [Term("support", b.reaction(at, width), at) for at in held]
+        found = [Term("support", b.reaction(at, width), at) for at in held]
+        part = b.si.coupling
+        if part is not None and part.takes:  # the force of the flow, as the backend used it
+            found.append(Term("interface", b.reaction(part.pointer, width), part.pointer))
+        return found
 
     def in_order(terms: list[Term]) -> list[Term]:
         """Return the terms as the case lists their conditions, after the body force."""

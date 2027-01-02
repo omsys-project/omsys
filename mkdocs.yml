@@ -62,13 +62,16 @@ nav:
           - reference/benchmarks/coupled/cooling_layers_bdf2.md
           - reference/benchmarks/coupled/cooling_layers_implicit_euler.md
           - reference/benchmarks/coupled/curved_slabs.md
+          - reference/benchmarks/coupled/elastic_flag.md
           - reference/benchmarks/coupled/heated_plate.md
           - reference/benchmarks/coupled/joined_curved_slabs.md
           - reference/benchmarks/coupled/joined_slabs.md
           - reference/benchmarks/coupled/joined_steady.md
+          - reference/benchmarks/coupled/one_way_force.md
           - reference/benchmarks/coupled/one_way_heat_flux.md
           - reference/benchmarks/coupled/one_way_slabs.md
           - reference/benchmarks/coupled/one_way_temperature.md
+          - reference/benchmarks/coupled/sheared_layers.md
           - reference/benchmarks/coupled/strong_slabs.md
           - reference/benchmarks/coupled/two_blocks.md
           - reference/benchmarks/coupled/two_way_slabs.md

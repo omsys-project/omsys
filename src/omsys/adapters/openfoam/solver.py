@@ -379,6 +379,8 @@ class FlowSolver:
         ``start`` is the velocity at the start of a run in time, points x 3.
         """
         parts = [*([] if start is None else [start]), *self.velocities.values()]
+        if self.problem.moving:
+            parts.append(np.zeros((1, 3)))  # the solid is at rest where the run starts
         given = np.concatenate(parts) if parts else np.zeros((1, 3))
         largest = float(np.abs(given).max())
         if largest == 0 or float(np.ptp(given, axis=0).max()) > UNIFORM * largest:
@@ -411,6 +413,10 @@ class FlowSolver:
         for condition in self.problem.conditions:
             tag, name = condition.tag, patch(condition.tag)
             flow = f"type {self.wall_pressure};"
+            if condition.type == "moving":
+                velocity += f"{name}\n{{\ntype movingWallVelocity;\nvalue uniform (0 0 0);\n}}\n"
+                pressure += f"{name}\n{{\n{flow}\n}}\n"
+                continue
             if tag in self.velocities:
                 speed = f"type fixedValue;\nvalue {listed_vectors(self.velocities[tag])};"
             elif tag in self.pressures:

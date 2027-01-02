@@ -1,0 +1,41 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: elastic_flag.geo}
+mesh:
+  generator: gmsh
+  size: 30 mm
+  refine:
+    - {near: surface, size: 5 mm, distance: 200 mm}
+    - {near: walls, size: 20 mm, distance: 100 mm}
+materials:
+  fluid: {density: 1000 kg/m^3, dynamic_viscosity: 1 Pa*s}
+  rubber: {density: 1000 kg/m^3, youngs_modulus: 1.4 MPa, poisson_ratio: 0.4}
+physics:
+  flow:
+    type: incompressible_flow
+    region: channel
+    material: fluid
+    initial_velocity: {x: 0 m/s}
+    boundary_conditions:
+      - {boundary: inlet, type: velocity, value: {x: {expression: "1.5*0.2*4*y*(0.41 - y)/0.41^2", unit: m/s}}}
+      - {boundary: outlet, type: pressure, value: 0 Pa}
+      - {boundary: walls, type: velocity, value: {x: 0 m/s}}
+  flag:
+    type: linear_elasticity
+    region: flag
+    material: rubber
+    plane: strain
+    initial_displacement: {x: 0 m}
+    initial_velocity: {x: 0 m/s}
+    boundary_conditions:
+      - {boundary: root, type: displacement, x: 0 m, y: 0 m}
+coupling:
+  contact:
+    between: [flow, flag]
+    interface: surface
+    exchange:
+      - {field: force, from: flow}
+      - {field: displacement, from: flag}
+    strength: strong
+solver:
+  time: {end: 100 s, step: 10 s, scheme: implicit_euler}

@@ -33,15 +33,15 @@ The container has no network and sees only the run's OpenFOAM case, `native/open
 | Mesh | Gmsh `.msh` 4.1 with physical groups; triangles and quadrilaterals of order 1, also in one mesh, in the x-y plane, or tetrahedra of order 1 ([ADR 0116](../../adr/0116-flow-in-three-dimensions.md)); in one piece. A coupled flow is solved in 2D only |
 | Schemes | second-order central differences, corrected for skewed and non-orthogonal faces |
 | Ranks | one: `parallel: false` |
-| Coupled runs | `thermal_flow`: takes a heat flux, gives a temperature |
+| Coupled runs | `thermal_flow`: takes a heat flux, gives a temperature. `incompressible_flow`: takes a displacement, with `implicit_euler`, and gives a force |
 | Dry runs | yes: `omsys dry-run` counts the unknowns, two of `velocity` and one each of `pressure` and `temperature` per cell; it needs Docker's image to be present, as `omsys check` does |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
 | Characters | nonlinear; elliptic and parabolic |
-| Results | `velocity.vtkhdf`, `pressure.vtkhdf` and, for `thermal_flow`, `temperature.vtkhdf`, at the mesh nodes. In time, at the start and every step; the pressure has no value at the start |
+| Results | `velocity.vtkhdf`, `pressure.vtkhdf` and, for `thermal_flow`, `temperature.vtkhdf`; beside a solid that moves, `mesh_displacement.vtkhdf`; at the mesh nodes. In time, at the start and every step; the pressure has no value at the start |
 
 ## Coupled runs
 
-In a [coupled case](../coupling.md), a `thermal_flow` block exchanges heat with another block, such as a solid on FEniCSx ([ADR 0094](../../adr/0094-openfoam-in-a-coupled-run.md)). This needs preCICE and its OpenFOAM adapter as libraries the container can load:
+In a [coupled case](../coupling.md), a `thermal_flow` block exchanges heat with another block, such as a solid on FEniCSx ([ADR 0094](../../adr/0094-openfoam-in-a-coupled-run.md)). An `incompressible_flow` block exchanges its force for the displacement of an elastic solid, and OpenFOAM moves its mesh with it ([ADR 0125](../../adr/0125-flow-with-a-deforming-solid.md)). Both need preCICE and its OpenFOAM adapter as libraries the container can load:
 
 ```bash
 pixi run openfoam-precice

@@ -37,9 +37,12 @@ MIXED = {
     "coupled/channel_on_slab": {"flow": "openfoam", "plate": "fenicsx"},
     "coupled/cooling_layers_bdf2": {"fluid_layer": "openfoam", "solid_layer": "fenicsx"},
     "coupled/cooling_layers_implicit_euler": {"fluid_layer": "openfoam", "solid_layer": "fenicsx"},
+    "coupled/elastic_flag": {"flow": "openfoam", "flag": "fenicsx"},
     "coupled/heated_plate": {"flow": "openfoam", "heated_plate": "fenicsx"},
+    "coupled/one_way_force": {"flow": "openfoam", "layer": "fenicsx"},
     "coupled/one_way_heat_flux": {"flow": "openfoam", "plate": "fenicsx"},
     "coupled/one_way_temperature": {"flow": "openfoam", "plate": "fenicsx"},
+    "coupled/sheared_layers": {"flow": "openfoam", "layer": "fenicsx"},
 }
 FLOWS = [name for name in NAMES if name.startswith(("incompressible_flow/", "thermal_flow/"))]
 REFUSED = {

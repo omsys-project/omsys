@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from omsys.model.domains import domains_of
@@ -73,6 +73,7 @@ class _Flow:
         np, _ = modules()
         self.b, self.block, self.fields = b, block, fields
         self.pointer = f"/physics/{name}"
+        self.moving = "mesh_displacement" in fields
         self.time = (b.case.get("solver") or {}).get("time")
         self.now = float(b.last.time) if self.time else 0.0
         self.width = b.last.dimension
@@ -85,6 +86,11 @@ class _Flow:
             for p in b.case["materials"][material]
             if b.si.property_form(material, p) == "constant"
         }
+        if self.moving:  # the laws hold where the fluid is, not where the case draws it
+            for region in (self.domain, *(c["boundary"] for _, c in self.sides())):
+                b.region(region)  # found on the mesh as drawn
+            points = b.last.points + self.newest("mesh_displacement")[:, :3]
+            self.b = replace(b, last=replace(b.last, points=points), cache={}, facets=None)
 
     def newest(self, field: str) -> Any:
         from .checks import NotChecked
@@ -94,13 +100,20 @@ class _Flow:
         return read(self.fields[field], None).values
 
     def sides(self) -> list[tuple[str, dict[str, Any]]]:
-        """Return the conditions on the flow: every boundary has one."""
+        """Return the conditions on the flow: every boundary has one.
+
+        The boundary that a solid moves has that of the coupling.
+        """
         kinds = ("velocity", "slip", "pressure")
-        return [
+        found = [
             (f"{self.pointer}/boundary_conditions/{i}", c)
             for i, c in self.conditions
             if c["type"] in kinds
         ]
+        part = self.b.si.coupling
+        if self.moving and part is not None:
+            found.append((part.pointer, {"type": "moving", "boundary": part.interface}))
+        return found
 
     def speed(self, at: str, condition: dict[str, Any]) -> Callable[[Points], Any]:
         """Return the velocity on a boundary: what the case prescribes, or the result."""
@@ -295,6 +308,7 @@ class _Flow:
         pressure = self.newest("pressure")[:, 0]
         pressure = pressure - self.mean(pressure[:, None])  # a level of it pushes nowhere
         rate = self.rate("velocity")[:, : self.width] if self.time else None
+        carrier = self.rate("mesh_displacement")[:, : self.width] if self.moving else None
         gravity = self.block.get("gravity")
         if gravity is not None:
             pull = np.array([gravity.get(a) or 0.0 for a in "xyz"[: self.width]])
@@ -317,6 +331,9 @@ class _Flow:
                 found["buoyancy"] = lift * (above * here)[:, :, None] * pull
             if rate is not None:
                 change = np.einsum("qn,cnk->cqk", n, rate[nodes])
+                if carrier is not None:  # the rate at a node is that of a place that moves
+                    speeding = np.einsum("qn,cnk->cqk", n, carrier[nodes])
+                    change = change - np.einsum("cqki,cqi->cqk", slope, speeding)
                 found["storage"] = -density * change * here[:, :, None]
             error = np.einsum("qn,cnki->cqki", n, smooth[nodes]) - slope
             return found, viscosity * np.einsum("cqki,cqi->cqk", error, steep)

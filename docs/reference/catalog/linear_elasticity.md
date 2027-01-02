@@ -99,7 +99,7 @@ A backend lists those it solves under `features` in its manifest, and refuses a 
 
 ## Coupling fields
 
-`displacement`, `stress`
+`force`, `displacement`
 
 ## Mathematical character
 

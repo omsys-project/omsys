@@ -1,0 +1,41 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: sheared_layers.geo}
+mesh: {generator: gmsh, size: 0.025 m}
+materials:
+  fluid: {density: 1 kg/m^3, dynamic_viscosity: 1 Pa*s}
+  gel: {density: 1 kg/m^3, youngs_modulus: 12.5 Pa, poisson_ratio: 0.25}
+physics:
+  flow:
+    type: incompressible_flow
+    region: fluid
+    material: fluid
+    initial_velocity:
+      x: {expression: "0.00803221699174267*cos(2.25983920219547*(1 - y)) + 0.0374886852682495*cos(5.92215753270256*(1 - y))", unit: m/s}
+    boundary_conditions:
+      - {boundary: left, type: pressure, value: 0 Pa}
+      - {boundary: right, type: pressure, value: 0 Pa}
+      - {boundary: top, type: slip}
+  layer:
+    type: linear_elasticity
+    region: solid
+    material: gel
+    plane: strain
+    initial_displacement:
+      x: {expression: "0.000710830090236129*sinh(2.28386313438001*(y + 0.5)) - 7.85508671994883e-07*sinh(15.6846527901002*(y + 0.5))", unit: m}
+    initial_velocity:
+      x: {expression: "-0.0036301191516403*sinh(2.28386313438001*(y + 0.5)) + 2.7549320744775e-05*sinh(15.6846527901002*(y + 0.5))", unit: m/s}
+    boundary_conditions:
+      - {boundary: bed, type: displacement, x: 0 m, y: 0 m}
+      - {boundary: solid_left, type: displacement, y: 0 m}
+      - {boundary: solid_right, type: displacement, y: 0 m}
+coupling:
+  contact:
+    between: [flow, layer]
+    interface: wet
+    exchange:
+      - {field: force, from: flow}
+      - {field: displacement, from: layer}
+    strength: strong
+solver:
+  time: {end: 0.1 s, step: 0.002 s, scheme: implicit_euler}

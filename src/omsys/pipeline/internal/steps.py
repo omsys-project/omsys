@@ -19,9 +19,9 @@ from omsys.model.generated import plain
 from omsys.model.pointers import escape
 from omsys.model.validation import (
     SOLIDS,
-    THERMAL_CONDITIONS,
     conflicting_condition_issues,
     mesh_dimension_issues,
+    replaced_by,
 )
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
@@ -281,10 +281,15 @@ def _property_issues(manifest: Manifest, case: SICase, physics: str, material: s
     return issues
 
 
+def _moving(part: CouplingPart | None) -> str | None:
+    """Return the boundary that the other block of a coupled run moves, if it does."""
+    return part.interface if part is not None and "displacement" in part.takes else None
+
+
 def _own_condition_issues(
     data: dict[str, Any], part: CouplingPart | None, mesh: Mesh
 ) -> list[Issue]:
-    """Refuse a thermal condition on the interface under another name of the same boundary."""
+    """Refuse a condition on the interface under another name of the same boundary."""
     if part is None or part.interface not in mesh.regions:
         return []
     (block,) = data["physics"].values()
@@ -294,13 +299,13 @@ def _own_condition_issues(
             "coupling.condition_on_interface",
             f"/physics/{escape(part.participant)}/boundary_conditions/{n}",
             f"{condition['boundary']!r} is the interface {part.interface!r} by another name, "
-            f"where the coupling gives {part.participant!r} its thermal condition",
+            f"where the coupling gives {part.participant!r} its condition",
             found=condition["type"],
             fix="remove the condition",
         )
         for n, condition in enumerate(block.get("boundary_conditions", []))
         if part.takes
-        and condition["type"] in THERMAL_CONDITIONS
+        and replaced_by(part.takes, condition["type"])
         and mesh.regions.get(condition["boundary"]) == interface
     ]
 
@@ -349,7 +354,7 @@ def check_mesh(manifest: Manifest, case: SICase, mesh: Mesh) -> list[Issue]:
                 data, lambda name: mesh.regions[name].tag if name in mesh.regions else name
             )
             + support_issues(data, mesh)
-            + uncovered_boundary_issues(data, mesh)
+            + uncovered_boundary_issues(data, mesh, _moving(case.coupling))
             + inner_boundary_issues(data, mesh)
             + joined_block_issues(data, mesh)
             + _own_condition_issues(data, case.coupling, mesh)

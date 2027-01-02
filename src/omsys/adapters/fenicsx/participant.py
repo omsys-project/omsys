@@ -15,14 +15,14 @@ from dolfinx.fem.petsc import assemble_matrix
 from mpi4py import MPI
 from petsc4py import PETSc
 
-from omsys.pipeline.interfaces import CouplingPart
+from omsys.pipeline.interfaces import CouplingField, CouplingPart
 
 
 class Participant:
-    """Exchanges the temperature and the heat flux on the interface with the other solver.
+    """Exchanges fields on the interface with the other solver: of heat, or of motion (ADR 0125).
 
-    The points are the degrees of freedom of the temperature there, each given once, by the
-    rank that owns it.
+    The points are those the temperature or the displacement is known at there, each given once,
+    by the rank that owns it.
     """
 
     def __init__(
@@ -31,7 +31,7 @@ class Participant:
         V: fem.FunctionSpace,
         facets: np.ndarray,
         ds: Any,
-        conductivity: float,
+        conductivity: float = 0.0,
     ) -> None:
         """Connect nothing yet: ``start`` does, once there is a first state to give."""
         import precice
@@ -46,15 +46,29 @@ class Participant:
         owned = V.dofmap.index_map.size_local
         self.mine = self.dofs[self.dofs < owned]
         self.received = fem.Function(V)
-        """What the other solver gives, at the interface."""
+        """What the other solver gives, at the interface; of a force, the traction that has the
+        same effect."""
+        self.width = V.dofmap.index_map_bs
         assert part.configuration is not None
         self.precice = precice.Participant(
             part.participant, str(part.configuration), self.comm.rank, self.comm.size
         )
-        width = self.precice.get_mesh_dimensions(part.mesh)
-        points = V.tabulate_dof_coordinates()[self.mine, :width]
-        self.ids = self.precice.set_mesh_vertices(part.mesh, points)
+        self.ids: dict[str, Any] = {}
+        for field in (*part.takes, *part.gives):
+            mesh = self.mesh_of(field)
+            if mesh not in self.ids:
+                axes = self.precice.get_mesh_dimensions(mesh)
+                points = V.tabulate_dof_coordinates()[self.mine, :axes]
+                self.ids[mesh] = self.precice.set_mesh_vertices(mesh, points)
         self.mass: PETSc.KSP | None = None
+
+    def mesh_of(self, field: CouplingField) -> str:
+        """Return what preCICE calls the points a field is exchanged at."""
+        return self.part.meshes.get(field, self.part.mesh)
+
+    def unrolled(self, blocks: np.ndarray) -> np.ndarray:
+        """Return the places in an array of values of points' components."""
+        return (blocks[:, None] * self.width + np.arange(self.width)).ravel()
 
     # --- the exchange -------------------------------------------------------------------
 
@@ -70,9 +84,13 @@ class Participant:
         # there is nothing to keep.
         self.precice.requires_writing_checkpoint()
         dt = self.precice.get_max_time_step_size()
-        for name in self.part.takes.values():
-            values = self.precice.read_data(self.part.mesh, name, self.ids, dt)
-            self.received.x.array[self.mine] = values
+        for field, name in self.part.takes.items():
+            mesh = self.mesh_of(field)
+            values = np.ravel(self.precice.read_data(mesh, name, self.ids[mesh], dt))
+            if field == "force":
+                self.spread(values)
+                continue
+            self.received.x.array[self.unrolled(self.mine)] = values
             self.received.x.scatter_forward()
 
     def give(self, u: fem.Function, residual: Any, others: np.ndarray) -> bool:
@@ -91,9 +109,37 @@ class Participant:
 
     def _write(self, u: fem.Function, residual: Any, others: np.ndarray) -> None:
         for field, name in self.part.gives.items():
-            found = u if field == "temperature" else self.outflow(u, residual, others)
-            values = found.x.array[self.mine]
-            self.precice.write_data(self.part.mesh, name, self.ids, values)
+            found = self.outflow(u, residual, others) if field == "heat_flux" else u
+            values = found.x.array[self.unrolled(self.mine)]
+            mesh = self.mesh_of(field)
+            if self.width > 1:
+                values = values.reshape(-1, self.width)
+            self.precice.write_data(mesh, name, self.ids[mesh], values)
+
+    # --- the force ----------------------------------------------------------------------
+
+    def spread(self, forces: np.ndarray) -> None:
+        """Find the traction whose integral with each basis function is the force at its point.
+
+        The body then feels exactly the forces given, and the case's balance can hold them as
+        it does any other load.
+        """
+        index_map = self.V.dofmap.index_map
+        b = la.vector(index_map, self.width, dtype=PETSc.ScalarType)
+        b.array[:] = 0.0
+        b.array[self.unrolled(self.mine)] = forces
+        self.solve_mass(b, self.received, "the force")
+
+    def solve_mass(self, b: Any, into: fem.Function, what: str) -> None:
+        """Find the values on the interface whose integrals with the basis functions are ``b``."""
+        if self.mass is None:
+            count = len(b.array) // self.width
+            elsewhere = np.setdiff1d(np.arange(count, dtype=np.int32), self.dofs)
+            self.mass = self._mass(elsewhere)
+        self.mass.solve(b.petsc_vec, into.x.petsc_vec)
+        if self.mass.getConvergedReason() <= 0:
+            raise RuntimeError(f"{what} on the interface could not be solved for")
+        into.x.scatter_forward()
 
     # --- the heat flux ------------------------------------------------------------------
 
@@ -126,20 +172,16 @@ class Participant:
         elsewhere[self.dofs] = False
         b.array[elsewhere] = 0.0
         flux = fem.Function(self.V)
-        if self.mass is None:
-            self.mass = self._mass(np.flatnonzero(elsewhere).astype(np.int32))
-        self.mass.solve(b.petsc_vec, flux.x.petsc_vec)
-        if self.mass.getConvergedReason() <= 0:
-            raise RuntimeError("the heat flux on the interface could not be solved for")
-        flux.x.scatter_forward()
+        self.solve_mass(b, flux, "the heat flux")
         return flux
 
     def _mass(self, elsewhere: np.ndarray) -> PETSc.KSP:
         """Return a solver with the interface's mass matrix, and the identity elsewhere."""
         p, q = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
         nothing = fem.Constant(self.V.mesh, PETSc.ScalarType(0))  # its entries are the diagonal
-        form = fem.form(p * q * self.ds + nothing * p * q * ufl.dx(domain=self.V.mesh))
-        fixed = fem.dirichletbc(PETSc.ScalarType(0), elsewhere, self.V)
+        both = ufl.inner(p, q)
+        form = fem.form(both * self.ds + nothing * both * ufl.dx(domain=self.V.mesh))
+        fixed = fem.dirichletbc(fem.Function(self.V), elsewhere)
         matrix = assemble_matrix(form, bcs=[fixed])
         matrix.assemble()
         solver = PETSc.KSP().create(self.comm)

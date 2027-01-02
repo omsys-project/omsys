@@ -10,6 +10,8 @@ from omsys.adapters.native.problem import Axis, TimeSettings, Value
 from omsys.pipeline.interfaces import CouplingPart, Message
 
 FLOW_FIELDS = ("velocity", "pressure")
+MOVING_FIELDS = (*FLOW_FIELDS, "mesh_displacement")
+"""Those of a flow whose boundary a solid moves (ADR 0125)."""
 THERMAL_FIELDS = ("velocity", "pressure", "temperature")
 """The result fields the solver writes, one VTKHDF file each."""
 
@@ -21,7 +23,8 @@ class FlowBoundary(Message):
     """JSON pointer of the condition in the case, for error messages."""
     region: str
     tag: int
-    type: Literal["velocity", "slip", "pressure"]
+    type: Literal["velocity", "slip", "pressure", "moving"]
+    """``moving``: the other solver of a coupled run moves the boundary, and the fluid on it."""
     components: dict[Axis, Value] = Field(default_factory=dict)
     """Velocity (m/s) by axis, for ``velocity``; components left out are 0."""
     pressure: Value | None = None
@@ -53,6 +56,14 @@ class FlowProblem(Message):
     time: TimeSettings | None = None
     """None for a steady flow, which has no start either."""
     nonlinear: NonlinearSettings
+    coupling: CouplingPart | None = None
+    interface_tag: int | None = None
+    """The physical group of the interface, in a coupled run."""
+
+    @property
+    def moving(self) -> bool:
+        """Return whether the other solver of a coupled run moves the interface."""
+        return self.coupling is not None and "displacement" in self.coupling.takes
 
 
 class HeatBoundary(Message):
@@ -79,6 +90,3 @@ class ThermalFlowProblem(FlowProblem):
     """The coefficient of volumetric thermal expansion, 1/K."""
     reference_temperature: float = 0.0
     """The temperature (K) without buoyancy."""
-    coupling: CouplingPart | None = None
-    interface_tag: int | None = None
-    """The physical group of the interface, in a coupled run."""

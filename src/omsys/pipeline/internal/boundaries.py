@@ -139,8 +139,12 @@ def joined_block_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
     return issues
 
 
-def uncovered_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
+def uncovered_boundary_issues(
+    data: dict[str, Any], mesh: Mesh, moving: str | None = None
+) -> list[Issue]:
     """Return an issue for each flow of a schema-valid case with a boundary left open.
+
+    ``moving`` is the boundary that the solid of a coupled run moves, if there is one.
 
     A mesh this cannot read is left to the backend, which has to read it too.
     """
@@ -164,7 +168,7 @@ def uncovered_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
             for kind, nodes in cells.elements
             for facet in BY_GMSH[kind].facets
         )
-        for boundary in sorted(flow_boundaries(block)):
+        for boundary in sorted(flow_boundaries(block) | ({moving} if moving else set())):
             region = mesh.regions.get(boundary)
             group = read.groups.get((size - 1, region.tag)) if region is not None else None
             for kind, nodes in group.elements if group is not None else []:

@@ -266,9 +266,9 @@ class Exchange(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    field: Literal["temperature", "heat_flux"]
+    field: Literal["temperature", "heat_flux", "force", "displacement"]
     """
-    `temperature`: that of the block it comes from. `heat_flux`: the heat leaving that block, which enters the other, per unit area.
+    `temperature`: that of the block it comes from. `heat_flux`: the heat leaving that block, which enters the other, per unit area. `force`: what a flow exerts on a solid, with its pressure and its viscosity. `displacement`: that of a solid, which moves the boundary of the flow and the fluid on it.
     """
     from_: Annotated[Name, Field(alias="from")]
     """
@@ -288,7 +288,7 @@ class CouplingAdvanced(BaseModel):
     """
     relative_tolerance: Annotated[StrictFloat | None, Field(gt=0.0, lt=1.0)] = None
     """
-    `strong` only: a time step is done when the temperature exchanged changes by no more than this from one repeat to the next, relative to its norm in kelvin.
+    `strong` only: a time step is done when the temperature or the displacement exchanged changes by no more than this from one repeat to the next, relative to its norm in kelvin or in metres.
     """
     max_iterations: Annotated[StrictInt | None, Field(ge=1)] = None
     """

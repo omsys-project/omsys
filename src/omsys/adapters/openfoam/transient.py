@@ -10,7 +10,8 @@ a residual against how much the field varies, so round-off in a constant would n
 
 In a coupled run, preCICE's OpenFOAM adapter exchanges the fields on the interface from
 inside the solver (ADR 0094). It gives the other solver OpenFOAM's temperature as it is, so
-that is then not shifted.
+that is then not shifted. Nor is the pressure beside a solid that takes the force of the flow.
+Where the solid moves the interface, OpenFOAM moves its mesh with it (ADR 0125).
 """
 
 from __future__ import annotations
@@ -27,8 +28,10 @@ import numpy as np
 from omsys.adapters.native.outputs import CaseIssue
 from omsys.adapters.native.problem import not_finite
 from omsys.adapters.native.vtkhdf import write_field
+from omsys.adapters.openfoam.cells import measure
 from omsys.adapters.openfoam.container import PRECICE_LIBRARY
 from omsys.adapters.openfoam.foam import (
+    PlaneMesh,
     empty_planes,
     judged,
     largest,
@@ -36,6 +39,8 @@ from omsys.adapters.openfoam.foam import (
     listed_vectors,
     patch,
     read_internal,
+    read_patch,
+    read_points,
     read_steps,
     times_written,
     vectors,
@@ -43,12 +48,14 @@ from omsys.adapters.openfoam.foam import (
 )
 from omsys.adapters.openfoam.problem import (
     FLOW_FIELDS,
+    MOVING_FIELDS,
     THERMAL_FIELDS,
     FlowProblem,
     HeatBoundary,
     ThermalFlowProblem,
 )
 from omsys.adapters.openfoam.solver import (
+    FLAT,
     FOLDER,
     FlowSolver,
     _inside,
@@ -56,7 +63,7 @@ from omsys.adapters.openfoam.solver import (
     vector_at,
 )
 from omsys.model.errors import Issue
-from omsys.pipeline.interfaces import ConvergenceRecord, CouplingPart
+from omsys.pipeline.interfaces import ConvergenceRecord, CouplingPart, EngineMessage
 
 MARGIN = 0.5
 """The share of the tolerance OpenFOAM stops at."""
@@ -77,6 +84,8 @@ class TransientSolver(FlowSolver):
     def __init__(self, directory: Path, problem: FlowProblem) -> None:
         """Read the problem's mesh."""
         super().__init__(directory, problem)
+        if problem.moving:
+            self.fields = MOVING_FIELDS
         cells = self.mesh.count
         self.dofs = {"velocity": problem.dimension * cells, "pressure": cells}
         assert problem.time is not None
@@ -90,6 +99,9 @@ class TransientSolver(FlowSolver):
     def prepare(self) -> None:
         """Work out the values OpenFOAM is given, and refuse what it cannot be."""
         super().prepare()
+        part = self.problem.coupling
+        if part is not None and "force" in part.gives:
+            self.pressure_level = 0.0
         self.start_velocity = self.initial_velocity(self.mesh.centres)
         self.check_varies(self.start_velocity)
 
@@ -105,10 +117,18 @@ class TransientSolver(FlowSolver):
         """Return each field's name, class, dimensions, start and conditions by patch."""
         velocity, pressure = self.flow_patches()
         start = listed_vectors(self.start_velocity)
-        return [
+        found = [
             ("U", "volVectorField", "0 1 -1 0 0 0 0", start, velocity),
             (self.pressure_name, "volScalarField", "0 2 -2 0 0 0 0", "uniform 0", pressure),
         ]
+        if self.problem.moving:
+            held = ""
+            for condition in self.problem.conditions:  # along a line of symmetry the mesh slides
+                kind = "slip" if condition.type == "slip" else "fixedValue"
+                held += f"{patch(condition.tag)}\n{{\ntype {kind};\nvalue uniform (0 0 0);\n}}\n"
+            nothing = "uniform (0 0 0)"
+            found.append(("pointDisplacement", "pointVectorField", "0 1 0 0 0 0 0", nothing, held))
+        return found
 
     def properties(self) -> str:
         """Return the fluid's properties, for ``transportProperties``."""
@@ -146,14 +166,57 @@ class TransientSolver(FlowSolver):
             ("ITERATIONS", str(problem.nonlinear.max_iterations)),
             ("PRESSURE_SHARE", f"{of_pressure:.6g}"),
             ("VELOCITY_SHARE", f"{of_velocity:.6g}"),
+            ("MOTION", _MOTION if problem.moving else ""),
+            ("PIMPLE\n{", "PIMPLE\n{\n    correctPhi yes;" if problem.moving else "PIMPLE\n{"),
             ("PRESSURE", self.pressure_name),
         ):
             settings = settings.replace(name, number)
         write(case / "system" / "fvSolution", "dictionary", settings)
 
     def write_coupling(self, case: Path) -> str:
-        """Return what loads preCICE, for ``controlDict``: nothing without a coupling."""
-        return ""
+        """Write what preCICE's adapter reads; return what loads it, for ``controlDict``."""
+        problem, part = self.problem, self.problem.coupling
+        if part is None or problem.interface_tag is None:
+            return ""
+        name = patch(problem.interface_tag)
+        interfaces = ""
+        for field, data in (*part.gives.items(), *part.takes.items()):
+            places = "faceNodes" if field == "displacement" else "faceCenters"
+            reads, writes = (data, "") if field in part.takes else ("", data)
+            interfaces += (
+                f"{field}\n{{\nmesh {part.meshes.get(field, part.mesh)};\npatches ({name});\n"
+                f"locations {places};\nreadData ({reads});\nwriteData ({writes});\n}}\n"
+            )
+        if problem.moving:
+            write(
+                case / "constant" / "dynamicMeshDict",
+                "dictionary",
+                "dynamicFvMesh dynamicMotionSolverFvMesh;\nmotionSolverLibs (fvMotionSolvers);\n"
+                "solver displacementLaplacian;\ndisplacementLaplacianCoeffs\n{\n"
+                f"diffusivity quadratic inverseDistance ({name});\n}}",
+            )
+        viscosity = problem.dynamic_viscosity / problem.density
+        return self.load_precice(
+            case,
+            "FSI",
+            interfaces,
+            f"rho rho [1 -3 0 0 0 0 0] {problem.density:.17g}; "
+            f"nu nu [0 2 -1 0 0 0 0] {viscosity:.17g};",
+        )
+
+    def load_precice(self, case: Path, module: str, interfaces: str, properties: str) -> str:
+        """Write ``preciceDict`` for a module of preCICE's adapter; return what loads it."""
+        part = self.problem.coupling
+        assert part is not None
+        write(
+            case / "system" / "preciceDict",
+            "dictionary",
+            f'preciceConfig "{part.configuration}";\nparticipant {part.participant};\n'
+            f"modules ({module});\ninterfaces\n{{\n{interfaces}}}\n"
+            f"{module} {{ solverType incompressible; {properties} }}",
+        )
+        load = f'type preciceAdapterFunctionObject; libs ("{PRECICE_LIBRARY}"); errors strict;'
+        return f"\nfunctions {{ precice {{ {load} }} }}"
 
     def relaxation(self) -> tuple[float, float]:
         """Return how much of a new velocity and of a new pressure an iteration takes.
@@ -181,7 +244,10 @@ class TransientSolver(FlowSolver):
         start = time.monotonic()
         self.prepare()
         case = self.directory / FOLDER
-        self.mesh.write(case)
+        if isinstance(self.mesh, PlaneMesh) and self.problem.coupling is not None:
+            self.mesh.write(case, thickness=1.0)  # so that a force is that on each metre
+        else:
+            self.mesh.write(case)
         self.write_case(case)
         self.timings["write_case"] = time.monotonic() - start
         done = self.run(case, self.application, wall_time, self.part())
@@ -194,7 +260,7 @@ class TransientSolver(FlowSolver):
 
     def part(self) -> CouplingPart | None:
         """Return this run's part in a coupled one."""
-        return None
+        return self.problem.coupling
 
     def check(self, status: int, log: str) -> None:
         """Read the log: record the residuals, and stop unless every time step converged."""
@@ -254,6 +320,7 @@ class TransientSolver(FlowSolver):
         if len(folders) != self.steps:
             raise FileNotFoundError(f"{len(folders)} times written in {case}, not {self.steps}")
         inner = self.inner_cells()
+        self.warn_moved_ends(folders)
         found = self.at_start()
         for folder in folders:
             for field, values in self.at_step(folder, inner).items():
@@ -265,7 +332,10 @@ class TransientSolver(FlowSolver):
 
     def at_start(self) -> dict[str, list[np.ndarray]]:
         """Return the values at the nodes the case gives at the start, by field."""
-        return {"velocity": [self.initial_velocity(self.mesh.points)], "pressure": []}
+        found = {"velocity": [self.initial_velocity(self.mesh.points)], "pressure": []}
+        if self.problem.moving:
+            found["mesh_displacement"] = [np.zeros((len(self.mesh.points), 3))]
+        return found
 
     def at_step(self, folder: Path, inner: np.ndarray) -> dict[str, np.ndarray]:
         """Return the values at the nodes after one time step, by field."""
@@ -273,7 +343,85 @@ class TransientSolver(FlowSolver):
         velocity = self.finite(read_internal(folder / "U", cells, 3), folder)
         pressure = self.cell_pressure(folder)
         speeds, level = self.flow_at_nodes(velocity, self.problem.density * pressure, inner)
-        return {"velocity": speeds, "pressure": level}
+        found = {"velocity": speeds, "pressure": level}
+        if self.problem.moving:
+            self.move_with_solid(folder, speeds)
+            found["mesh_displacement"] = self.moved_nodes(self.corner_shifts(folder))
+        return found
+
+    # --- a mesh that moves (ADR 0125) ---------------------------------------------------------
+
+    def corner_shifts(self, folder: Path) -> np.ndarray:
+        """Return how far OpenFOAM has moved each corner of the cells, corners x 3."""
+        mesh = self.mesh
+        assert isinstance(mesh, PlaneMesh)
+        return read_points(folder / "polyMesh" / "points", len(mesh.corners)) - mesh.corners
+
+    def move_with_solid(self, folder: Path, speeds: np.ndarray) -> None:
+        """Give the nodes on the interface the velocity OpenFOAM has on the face around each."""
+        tag = self.problem.interface_tag
+        assert tag is not None
+        owners = self.mesh.owners[tag]
+        on_faces = read_patch(folder / "U", patch(tag), len(owners))
+        nodes = self.mesh.nodes[owners]
+        fixed = [c.tag for c in self.problem.conditions if c.type == "velocity"]
+        ends = [self.mesh.edges[t].ravel() for t in fixed]
+        held = np.unique(np.concatenate([np.zeros(0, dtype=np.int64), *ends]))
+        count = np.bincount(nodes, minlength=len(speeds))
+        mine = np.setdiff1d(nodes, held)
+        for axis in range(3):
+            total = np.bincount(nodes, on_faces[:, axis], len(speeds))
+            speeds[mine, axis] = total[mine] / count[mine]
+
+    def moved_nodes(self, shifts: np.ndarray) -> np.ndarray:
+        """Return how far each mesh node has moved, from how far the corners of the cells have.
+
+        A node on the boundary lies on a face of its own cell, between two corners. Inside, the
+        displacement of the cells is carried to the nodes as any other field is.
+        """
+        mesh = self.mesh
+        assert isinstance(mesh, PlaneMesh)
+        centres = measure(mesh.corners + shifts, mesh.cells)[1]
+        found = self.at_nodes(centres - mesh.centres, np.arange(mesh.count))
+        total, count = np.zeros_like(found), np.zeros(len(found))
+        for tag, faces in mesh.boundaries.items():
+            nodes = mesh.nodes[mesh.owners[tag]]
+            a, b = mesh.corners[faces[:, 0]], mesh.corners[faces[:, 1]]
+            along = b - a
+            share = np.einsum("fk,fk->f", mesh.points[nodes] - a, along)
+            share = np.clip(share / np.einsum("fk,fk->f", along, along), 0, 1)[:, None]
+            np.add.at(total, nodes, (1 - share) * shifts[faces[:, 0]] + share * shifts[faces[:, 1]])
+            np.add.at(count, nodes, 1)
+        outer = count > 0
+        found[outer] = total[outer] / count[outer, None]
+        return found
+
+    def warn_moved_ends(self, folders: list[Path]) -> None:
+        """Say where the solid has drawn the end of another boundary out of its line."""
+        mesh = self.mesh
+        if not self.problem.moving or not isinstance(mesh, PlaneMesh):
+            return
+        shifts = [self.corner_shifts(folder) for folder in folders]
+        for condition in self.problem.conditions:
+            if condition.type == "moving":
+                continue
+            faces = mesh.boundaries[condition.tag]
+            across = mesh.rule(condition.tag)[3]
+            sizes = np.linalg.norm(across, axis=1)
+            away = max(
+                float(np.max(np.abs(np.einsum("fk,fk->f", s[faces[:, end]], across)) / sizes))
+                for s in shifts
+                for end in (0, 1)
+            )
+            if away > FLAT * float(np.ptp(mesh.points, axis=0).max()):
+                self.messages.append(
+                    EngineMessage(
+                        severity="warning",
+                        text=f"the solid moves the end of {condition.region!r} that it shares by "
+                        f"up to {away:.3g} m out of its line, so the flow is solved in a domain "
+                        "that differs by that much there",
+                    )
+                )
 
     def cell_pressure(self, folder: Path) -> np.ndarray:
         """Return the pressure over the density in each cell, cells x 1."""
@@ -411,22 +559,12 @@ class ThermalSolver(TransientSolver):
             ),
         )
         properties = " ".join(f"{n} {n} [{d}] {v:.17g};" for n, d, v in material)
-        write(
-            case / "system" / "preciceDict",
-            "dictionary",
-            f'preciceConfig "{part.configuration}";\nparticipant {part.participant};\n'
-            "modules (CHT);\ninterfaces\n{\ninterface\n{\n"
-            f"mesh {part.mesh};\npatches ({patch(problem.interface_tag)});\n"
+        interface = (
+            f"interface\n{{\nmesh {part.mesh};\npatches ({patch(problem.interface_tag)});\n"
             f"locations faceCenters;\nreadData ({' '.join(part.takes.values())});\n"
-            f"writeData ({' '.join(part.gives.values())});\n}}\n}}\n"
-            f"CHT {{ solverType incompressible; {properties} }}",
+            f"writeData ({' '.join(part.gives.values())});\n}}\n"
         )
-        load = f'type preciceAdapterFunctionObject; libs ("{PRECICE_LIBRARY}"); errors strict;'
-        return f"\nfunctions {{ precice {{ {load} }} }}"
-
-    def part(self) -> CouplingPart | None:
-        """Return this run's part in a coupled one."""
-        return self.problem.coupling
+        return self.load_precice(case, "CHT", interface, properties)
 
     # --- the weight of the fluid (ADR 0113) ---------------------------------------------------
 
@@ -490,8 +628,13 @@ laplacianSchemes { default Gauss linear corrected; }
 interpolationSchemes { default skewCorrected linear; }
 snGradSchemes { default corrected; }"""
 
+_MOTION = """"cellDisplacement.*"
+    { solver PCG; preconditioner DIC; tolerance 1e-14; relTol 1e-8; }"""
+"""What finds how each cell moves, in a run that moves the mesh."""
+
 _SOLUTION = """solvers
 {
+    MOTION
     "PRESSURE.*" { solver GAMG; smoother GaussSeidel; tolerance 1e-14; relTol 0.01; }
     "(U|T).*" { solver PBiCGStab; preconditioner DILU; tolerance 1e-14; relTol 0.01; }
 }

@@ -16,6 +16,11 @@
         "coupled/two_blocks",
         "coupled/two_way_slabs"
       ],
+      "incompressible_flow on openfoam with linear_elasticity on fenicsx": [
+        "coupled/elastic_flag",
+        "coupled/one_way_force",
+        "coupled/sheared_layers"
+      ],
       "heat_transfer on fenicsx with heat_transfer on fenicsx, as one system": [
         "coupled/joined_curved_slabs",
         "coupled/joined_slabs"

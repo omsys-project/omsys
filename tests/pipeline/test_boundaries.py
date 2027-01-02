@@ -30,6 +30,12 @@ def test_a_side_without_a_condition_is_found_from_the_cells(tmp_path: Path) -> N
     assert "at (0.5, 1) m" in issue.message
 
 
+def test_the_side_a_solid_moves_needs_no_condition(tmp_path: Path) -> None:
+    data, mesh = flow(*SIDES[:3]), square(tmp_path)
+    assert uncovered_boundary_issues(data, mesh, SIDES[3]) == []
+    assert len(uncovered_boundary_issues(data, mesh, SIDES[0])) == 1
+
+
 def test_other_physics_and_unreadable_meshes_are_left_alone(tmp_path: Path) -> None:
     solid = flow("xmin", type="heat_transfer")
     assert uncovered_boundary_issues(solid, square(tmp_path)) == []

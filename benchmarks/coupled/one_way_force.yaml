@@ -1,0 +1,39 @@
+benchmark: omsys-benchmark/v1
+title: A viscous layer that drags an elastic one along, coupled one way
+problem: |
+  A layer of fluid, $0 < y < H = 1$ m, flows along an elastic layer, $-h < y < 0$ with
+  $h = 0.5$ m, which is fixed at its lower side. Both move along $x$ only, and nothing varies
+  along $x$, so the case models a length of 0.5 m. The fluid has density $\rho_f = 1$ kg/m³ and
+  viscosity $\mu = 1$ Pa·s, the solid density $\rho_s = 1$ kg/m³ and shear modulus $G = 5$ Pa
+  ($E = 12.5$ Pa, $\nu = 0.25$). The flow gives its force to the solid and takes nothing from
+  it: to the fluid, the interface is a wall at rest. OpenFOAM solves the fluid and FEniCSx the
+  solid.
+
+  The exact solution of that problem decays with $s = \mu \kappa^2/\rho_f$, $\kappa = \pi/(2H)$:
+
+  $$u = A \sin(\kappa y)\, e^{-st}, \qquad d = \frac{\mu \kappa A}{G q \cosh(q h)}\,
+  \sinh\!\left(q (y + h)\right) e^{-st}, \qquad q = s\sqrt{\rho_s/G},$$
+
+  with $A = 0.01$ m/s. It satisfies $\rho_f\, \partial u/\partial t = \mu\, \partial^2 u/\partial y^2$
+  and $\rho_s\, \partial^2 d/\partial t^2 = G\, \partial^2 d/\partial y^2$, and the shear stress is the
+  same on both sides of the interface. The solid would stay at rest without the force.
+source: Exact solution by separation of variables, given above.
+case: one_way_force.case.yaml
+exact:
+  velocity: ["0.01*sin(pi/2*y)*exp(-2.46740110027234*t)", "0", "0"]
+  displacement: ["0.00246262890747246*sinh(1.10345531759335*(y + 0.5))*exp(-2.46740110027234*t)", "0", "0"]
+rules:
+  - rule: max_error
+    block: flow
+    field: velocity
+    norm: nodal
+    tolerance: 1.0e-4
+    time: 0.1
+    reason: 1 % of the largest velocity at the start
+  - rule: max_error
+    block: layer
+    field: displacement
+    norm: nodal
+    tolerance: 1.5e-5
+    time: 0.1
+    reason: 1 % of the largest displacement at the start

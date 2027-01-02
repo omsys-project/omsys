@@ -3,7 +3,7 @@
 A case can hold two physics blocks that act on each other across a boundary they share, each solved by an engine of its own ([ADR 0089](../adr/0089-coupling-section.md)).
 
 !!! note "What is solved so far"
-    FEniCSx takes part in a coupled run with `heat_transfer`, in one block or both ([ADR 0092](../adr/0092-fenicsx-in-a-coupled-run.md)), and OpenFOAM with `thermal_flow` ([ADR 0094](../adr/0094-openfoam-in-a-coupled-run.md)). MFEM refuses a coupled case with `backend.unsupported_coupling`.
+    Heat: FEniCSx takes part with `heat_transfer`, in one block or both ([ADR 0092](../adr/0092-fenicsx-in-a-coupled-run.md)), and OpenFOAM with `thermal_flow` ([ADR 0094](../adr/0094-openfoam-in-a-coupled-run.md)). [A flow and a solid that deforms](#a-flow-and-a-solid-that-deforms): OpenFOAM with `incompressible_flow` and FEniCSx with `linear_elasticity` ([ADR 0125](../adr/0125-flow-with-a-deforming-solid.md)). MFEM refuses a coupled case with `backend.unsupported_coupling`.
 
 ```yaml
 physics:
@@ -39,7 +39,7 @@ solver:
 |---|---|
 | `between` | The two physics blocks. Each has a `region` of its own. |
 | `interface` | The boundary region the two domains share. |
-| `exchange` | One or two fields, each with the block it comes from. The other block takes the field as its condition on the interface, so it gives no temperature, heat flux or convection of its own there. Conditions on the velocity of a flow stay. |
+| `exchange` | One or two fields, each with the block it comes from. The other block takes the field as its condition on the interface, so it gives none of its own there. Where the blocks exchange heat, that is no temperature, heat flux or convection; conditions on the velocity of a flow stay. |
 | `strength` | `one_way`, `two_way` or `strong`, below. |
 | `strategy` | `partitioned` (the default): each block has a solver of its own. `monolithic`: [one solver for both](#both-blocks-as-one-system). |
 | `advanced` | Settings omsys otherwise chooses, below. |
@@ -48,6 +48,8 @@ The fields are those both blocks have as coupling fields in the [catalog](catalo
 
 - `temperature`: the temperature of the block it comes from.
 - `heat_flux`: the heat leaving that block per unit area. It enters the other block, as a `heat_flux` condition does.
+- `force`: what a flow exerts on a solid, with its pressure and its viscosity.
+- `displacement`: that of a solid. It moves the boundary of the flow, and the fluid on it.
 
 Which block gives which field does not change what a `strong` coupling solves, but it can change whether its steps converge. FEniCSx can take and give either field. OpenFOAM takes a heat flux and gives a temperature, so beside a flow write `{ field: temperature, from: <flow> }` and `{ field: heat_flux, from: <solid> }`.
 
@@ -62,6 +64,31 @@ Which block gives which field does not change what a `strong` coupling solves, b
 A `two_way` coupling can be unstable: the error grows from step to step, and a shorter step does not help. It depends on the materials and on which block gives the temperature. When the result grows without reason, give the temperature from the other block, or use `strong`.
 
 A `partitioned` run steps through time, so the case needs `solver.time`. A steady state is where a long enough run ends.
+
+## A flow and a solid that deforms
+
+The flow gives its `force`, and the solid its `displacement` ([ADR 0125](../adr/0125-flow-with-a-deforming-solid.md)):
+
+```yaml
+coupling:
+  contact:
+    between: [channel, flag]                  # incompressible_flow, linear_elasticity
+    interface: surface
+    exchange:
+      - { field: force, from: channel }
+      - { field: displacement, from: flag }
+    strength: strong
+```
+
+- OpenFOAM solves the flow, in 2D and with `implicit_euler`, and moves its mesh with the solid. FEniCSx solves the solid, for small displacements.
+- The flow needs a boundary with a `pressure` condition, or the case is refused with `coupling.closed_flow`. The level of that pressure loads the solid.
+- Neither block has a condition of its own on the interface. In a `one_way` coupling, the block that gives its field keeps its own, such as a velocity of 0.
+- Use `strong` unless the solid is much heavier than the fluid it moves. Solved with `two_way`, the case of [this benchmark](benchmarks/coupled/sheared_layers.md), where both weigh the same, fails within five steps.
+- A solid that gives its displacement must start undisplaced on the interface.
+- The results of the flow are given at the places the case draws, and `mesh_displacement` says how far each has moved.
+- When the solid moves the end of another boundary of the flow out of its line, the run warns and says by how much.
+
+[An elastic flag behind a cylinder](benchmarks/coupled/elastic_flag.md) is a whole case.
 
 ## Both blocks as one system
 
@@ -94,9 +121,9 @@ omsys chooses these, and the run record names what it chose. Under `advanced`, a
 
 | Key | Values | Default | For |
 |---|---|---|---|
-| `scheme` | `serial`: the blocks take turns; `parallel`: both at once, from each other's last values | `serial`, the block that gives the temperature first | every strength |
+| `scheme` | `serial`: the blocks take turns; `parallel`: both at once, from each other's last values | `serial`, the block that gives the temperature or the force first | every strength |
 | `mapping` | `nearest_neighbor`, or `rbf`, interpolation with radial basis functions | `rbf` | every strength |
-| `relative_tolerance` | The change of the interface temperature from one repeat to the next, relative to its norm in kelvin, at which a time step is done | 1e-6 | `strong` |
+| `relative_tolerance` | The change of the interface temperature or displacement from one repeat to the next, relative to its norm in kelvin or in metres, at which a time step is done | 1e-6 | `strong` |
 | `max_iterations` | The most times a time step is repeated; one that needs more fails the run | 50 | `strong` |
 | `acceleration` | `none`, `constant`, `aitken` or `quasi_newton` | `quasi_newton` | `strong` |
 | `relaxation` | The share of a new value taken into the next guess, above 0 and at most 1 | 0.5 | `strong` |

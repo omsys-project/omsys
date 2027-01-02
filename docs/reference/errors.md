@@ -67,7 +67,8 @@ returns this list.
 | `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |
 | `config.invalid_value` | error | A setting in the omsys configuration file has an invalid value. | Give a value of the kind in `expected`. |
 | `config.unknown_key` | error | The omsys configuration file has a setting omsys does not know. | Remove it, or correct its name (see `alternatives`). |
-| `coupling.condition_on_interface` | error | A block has a thermal boundary condition where the coupling already gives it one. | Remove the block's own temperature, heat flux or convection on the interface. |
+| `coupling.closed_flow` | error | A flow beside a solid has no boundary with a `pressure` condition, so neither the level of its pressure nor the room for the solid to move is known. | Give the flow an open boundary, with a `pressure` condition. |
+| `coupling.condition_on_interface` | error | A block has a boundary condition of its own where the coupling already gives it one. | Remove it. A coupling of heat stands for a temperature, heat flux or convection; one of a flow and a solid for any condition. |
 | `coupling.invalid_exchange` | error | The fields exchanged do not fit the coupling's strength. | Exchange one field for `one_way`, and two, one from each block, for `two_way` and `strong`. |
 | `coupling.not_monolithic` | error | The coupling asks for one system for both blocks, which its strength or its physics does not allow. | Use `strength: strong` with two `heat_transfer` blocks, or `strategy: partitioned`. |
 | `coupling.required` | error | The case has two physics blocks and does not say how they act on each other. | Add a `coupling` section, or run each block as a case of its own. |

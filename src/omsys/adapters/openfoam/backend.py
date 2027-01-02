@@ -50,7 +50,7 @@ from .container import (
     unavailable,
 )
 from .problem import (
-    FLOW_FIELDS,
+    MOVING_FIELDS,
     THERMAL_FIELDS,
     FlowBoundary,
     FlowProblem,
@@ -99,6 +99,7 @@ class OpenfoamBackend:
                 "incompressible_flow": PhysicsSupport(
                     boundary_conditions=["velocity", "slip", "pressure"],
                     analyses=["steady", "transient"],
+                    coupling=CouplingSupport(takes=["displacement"], gives=["force"], listens=True),
                 ),
                 "thermal_flow": PhysicsSupport(
                     boundary_conditions=[
@@ -155,7 +156,7 @@ class OpenfoamBackend:
         if resources.wall_time is not None:
             command += ["--wall-time", f"{resources.wall_time:.3f}"]
         thermal = native.settings["application"] == "buoyantBoussinesqPimpleFoam"
-        fields = THERMAL_FIELDS if thermal else FLOW_FIELDS
+        fields = THERMAL_FIELDS if thermal else MOVING_FIELDS
         return run_solver(command, native, resources.wall_time, fields)
 
     def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
@@ -218,7 +219,15 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem:
         else:
             flow.append(FlowBoundary(**where, type=kind))
     velocity = physics.initial_velocity
+    part = case.coupling
+    interface = None if part is None else mesh.regions[part.interface].tag
+    if part is not None and "displacement" in part.takes:
+        # Last, so that a point it shares with another boundary goes where the solid does.
+        where = {"pointer": part.pointer, "region": part.interface, "tag": interface}
+        flow.append(FlowBoundary(**where, type="moving"))
     common |= {
+        "coupling": part,
+        "interface_tag": interface,
         "conditions": flow,
         "initial_velocity": vector_components(case, f"{base}/initial_velocity", velocity),
         "time": time_settings(case),
@@ -239,8 +248,6 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem:
         specific_heat=float(properties["specific_heat"]),
         heat=heat,
         initial_temperature=start,
-        coupling=case.coupling,
-        interface_tag=None if case.coupling is None else mesh.regions[case.coupling.interface].tag,
     )
 
 
@@ -276,6 +283,15 @@ def settings_of(problem: FlowProblem) -> dict[str, Any]:
         settings["application"] = "buoyantBoussinesqPimpleFoam" if thermal else "pimpleFoam"
         settings["time"] = problem.time.model_dump(mode="json")
         settings["nonlinear_solver"]["method"] = "PIMPLE, repeated in each time step"
+    if problem.moving:
+        settings["mesh_motion"] = (
+            "the displacement of the interface, carried into the mesh by Laplace's equation with a "
+            "diffusivity that falls with the square of the distance from it"
+        )
+        settings["node_values"]["mesh_displacement"] = (
+            "interpolated: what OpenFOAM moved the cell around each node by, carried to it by a "
+            "linear least-squares fit; on the boundary, that of the face on the node"
+        )
     if isinstance(problem, ThermalFlowProblem):
         settings["gravity"] = (
             "none: the temperature does not act on the flow"
@@ -344,6 +360,19 @@ def validate_case(case: SICase) -> list[Issue]:
                 expected="implicit_euler, bdf2",
                 found="crank_nicolson",
                 fix="use `bdf2`, which is of order 2 in time too",
+            )
+        )
+    moving = case.coupling is not None and "displacement" in case.coupling.takes
+    if moving and time is not None and plain(time.scheme) == "bdf2":
+        issues.append(
+            Issue(
+                "backend.unsupported_coupling",
+                "/solver/time/scheme",
+                "OpenFOAM moves the fluid along a moving wall at the mean speed of the time step, "
+                "which is of order 1 in time, so beside a solid that moves it is not solved "
+                "with bdf2",
+                found="bdf2",
+                alternatives=("implicit_euler",),
             )
         )
     issues += _time_dependent(case)

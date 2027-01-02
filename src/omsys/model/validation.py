@@ -8,7 +8,7 @@ a registered code and a JSON pointer.
 
 import difflib
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import cache
 from itertools import pairwise
@@ -845,6 +845,9 @@ THERMAL_CONDITIONS = frozenset({"temperature", "heat_flux", "convection"})
 """The boundary conditions that say what the heat does, which a thermal coupling replaces.
 A flow through the same interface keeps its conditions on the velocity."""
 
+MECHANICAL_FIELDS = frozenset({"force", "displacement"})
+"""The fields a flow and a solid exchange (ADR 0125)."""
+
 _ITERATED = ("relative_tolerance", "max_iterations", "acceleration", "relaxation")
 """The advanced settings of a coupling that only a repeated time step uses."""
 
@@ -1050,18 +1053,58 @@ def _exchange_issues(base: str, coupling: dict[str, Any], data: dict[str, Any]) 
     for block in receivers:
         for n, condition in enumerate(blocks[block].get("boundary_conditions", [])):
             on_it = condition["boundary"] == coupling["interface"]
-            if on_it and condition["type"] in THERMAL_CONDITIONS:
+            if on_it and replaced_by(fields, condition["type"]):
                 issues.append(
                     Issue(
                         "coupling.condition_on_interface",
                         f"/physics/{escape(block)}/boundary_conditions/{n}",
-                        f"the coupling gives {block!r} its thermal condition on "
+                        f"the coupling gives {block!r} its "
+                        f"{'' if fields & MECHANICAL_FIELDS else 'thermal '}condition on "
                         f"{coupling['interface']!r}, so it can have no other there",
                         found=condition["type"],
                         fix="remove the condition",
                     )
                 )
+    if fields & MECHANICAL_FIELDS:
+        issues += _open_flow_issues(between, blocks)
     return issues
+
+
+def _open_flow_issues(between: list[str], blocks: dict[str, Any]) -> list[Issue]:
+    """Refuse a flow with no open boundary beside a solid (ADR 0125).
+
+    Its pressure is known up to a constant only, and so is the force; and the solid could not
+    move without changing the volume of a fluid that has none to give.
+    """
+    return [
+        Issue(
+            "coupling.closed_flow",
+            f"/physics/{escape(name)}/boundary_conditions",
+            f"{name!r} has no boundary with a `pressure`, so the force it exerts on a solid is "
+            "known up to a constant pressure only, and the solid has no room to move",
+            expected="pressure",
+            fix="give one boundary a `pressure` condition",
+        )
+        for name in between
+        if blocks[name]["type"] in FLOWS
+        and all(c["type"] != "pressure" for c in blocks[name]["boundary_conditions"])
+    ]
+
+
+def replaced_by(fields: Iterable[str], condition: str) -> bool:
+    """Return whether a field taken on the interface stands for a condition of this type."""
+    return not MECHANICAL_FIELDS.isdisjoint(fields) or condition in THERMAL_CONDITIONS
+
+
+def moving_interfaces(data: dict[str, Any]) -> dict[str, str]:
+    """Return the interface of each block that another block moves, by the block's name."""
+    return {
+        block: coupling["interface"]
+        for coupling in (data.get("coupling") or {}).values()
+        for item in coupling["exchange"]
+        for block in coupling["between"]
+        if item["field"] == "displacement" and block != item["from"]
+    }
 
 
 def blocks_taken_from(block: dict[str, Any]) -> dict[str, str]:
@@ -1404,7 +1447,7 @@ def _uncovered_face_issues(data: dict[str, Any]) -> list[Issue]:
         if block["type"] not in FLOWS:
             continue
         named = {c["boundary"] for c in block["boundary_conditions"]}
-        covered = flow_boundaries(block)
+        covered = flow_boundaries(block) | {moving_interfaces(data).get(name, "")} - {""}
         missing = [face for face in faces if face not in covered]
         if missing and named <= set(faces):
             issues.append(

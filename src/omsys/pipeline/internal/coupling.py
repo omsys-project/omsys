@@ -18,8 +18,19 @@ from omsys.model.generated.omsys_v0_1 import CaseFile
 from omsys.model.pointers import escape
 from omsys.pipeline.interfaces import CouplingField, CouplingPart, SICase
 
-DATA = {"temperature": "Temperature", "heat_flux": "Heat-Flux"}
+DATA = {
+    "temperature": "Temperature",
+    "heat_flux": "Heat-Flux",
+    "force": "Force",
+    "displacement": "Displacement",
+}
 """What preCICE calls each field. preCICE's OpenFOAM adapter knows a field by these names."""
+
+VECTORS = ("force", "displacement")
+APART = ("displacement",)
+"""The fields whose points are a mesh of their own (ADR 0125)."""
+FIRST = ("temperature", "force")
+"""The fields whose giver starts each time step."""
 
 DEFAULTS: dict[str, Any] = {
     "scheme": "serial",
@@ -62,7 +73,8 @@ def exchanges(si: SICase) -> list[Exchange]:
     """Return the fields exchanged, the first being the one each time step starts with.
 
     The block that gives the temperature goes first: the heat flux of the other is then
-    found from a temperature just computed, and is what the acceleration works on.
+    found from a temperature just computed, and is what the acceleration works on. In the same
+    way the force of the flow goes first and the displacement follows from it (ADR 0125).
     """
     (coupling,) = (si.case.coupling or {}).values()
     first, second = (plain(name) for name in coupling.between)
@@ -70,7 +82,7 @@ def exchanges(si: SICase) -> list[Exchange]:
     for item in coupling.exchange:
         sender = plain(item.from_)
         found.append(Exchange(plain(item.field), sender, second if sender == first else first))
-    return sorted(found, key=lambda e: e.field != "temperature")
+    return sorted(found, key=lambda e: e.field not in FIRST)
 
 
 def parts(si: SICase) -> dict[str, SICase]:
@@ -90,6 +102,7 @@ def parts(si: SICase) -> dict[str, SICase]:
             participant=block,
             interface=plain(coupling.interface),
             mesh=mesh_name(block),
+            meshes={e.field: mesh_name(block, e.field) for e in fields if e.field in APART},
             takes={e.field: DATA[e.field] for e in fields if e.receiver == block},
             gives={e.field: DATA[e.field] for e in fields if e.sender == block},
             steps=steps(si),
@@ -214,7 +227,10 @@ def _iterations(directory: Path, participant: str) -> list[tuple[int, int]] | No
     path = directory / f"precice-{participant}-iterations.log"
     if not path.is_file():
         return None
-    header, *rows = [line.split() for line in path.read_text("utf-8").splitlines() if line.strip()]
+    lines = [line.split() for line in path.read_text("utf-8").splitlines() if line.strip()]
+    if not lines:  # the solver stopped before preCICE wrote any
+        return None
+    header, *rows = lines
     found = []
     for row in rows:
         values = dict(zip(header, row, strict=False))
@@ -267,23 +283,27 @@ def configuration(
     _add(log, "sink", filter="%Severity% > debug and %Rank% = 0", enabled="true",
          format="[precice] %Severity% %Message%")  # fmt: skip
     for item in fields:
-        _add(root, "data:scalar", name=DATA[item.field])
+        kind = "data:vector" if item.field in VECTORS else "data:scalar"
+        _add(root, kind, name=DATA[item.field])
     for block in (first, second):
-        mesh = _add(root, "mesh", name=mesh_name(block), dimensions=str(dimension))
-        for item in fields:
-            _add(mesh, "use-data", name=DATA[item.field])
+        for name, on_it in _meshes(block, fields).items():
+            mesh = _add(root, "mesh", name=name, dimensions=str(dimension))
+            for item in on_it:
+                _add(mesh, "use-data", name=DATA[item.field])
     for block in (first, second):
         participant = _add(root, "participant", name=block)
-        _add(participant, "provide-mesh", name=mesh_name(block))
+        for name in _meshes(block, fields):
+            _add(participant, "provide-mesh", name=name)
         for item in fields:
-            if item.receiver == block:
+            if _maps(item) == block:
+                other = item.receiver if item.sender == block else item.sender
                 _add(participant, "receive-mesh",
-                     attributes={"name": mesh_name(item.sender), "from": item.sender})  # fmt: skip
+                     attributes={"name": mesh_name(other, item.field), "from": other})  # fmt: skip
         for item in fields:
             kind = "write-data" if item.sender == block else "read-data"
-            _add(participant, kind, name=DATA[item.field], mesh=mesh_name(block))
+            _add(participant, kind, name=DATA[item.field], mesh=mesh_name(block, item.field))
         for item in fields:
-            if item.receiver == block:
+            if _maps(item) == block:
                 _mapping(participant, item, chosen.mapping)
     waits = first if listener is None else listener
     # preCICE 3.5 has the participant it calls the connector listen. One connection, between
@@ -304,7 +324,7 @@ def configuration(
         # The one that goes first in a serial scheme gives its field before it is asked for.
         starts = chosen.scheme == "serial" and item.sender == first
         _add(scheme, "exchange",
-             attributes={"data": DATA[item.field], "mesh": mesh_name(item.sender),
+             attributes={"data": DATA[item.field], "mesh": _sent_on(item),
                          "from": item.sender, "to": item.receiver,
                          "initialize": "false" if starts else "true"})  # fmt: skip
     if kind == "implicit":
@@ -313,9 +333,35 @@ def configuration(
     return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
 
 
-def mesh_name(block: str) -> str:
-    """Return what preCICE calls the interface points of ``block``."""
-    return f"{block}-mesh"
+def mesh_name(block: str, field: CouplingField | None = None) -> str:
+    """Return what preCICE calls the points of ``block`` on the interface, for a field.
+
+    A displacement has points of its own, since a flow does not know it where it knows the
+    force.
+    """
+    return f"{block}-displacement-mesh" if field in APART else f"{block}-mesh"
+
+
+def _meshes(block: str, fields: list[Exchange]) -> dict[str, list[Exchange]]:
+    """Return a block's meshes, each with the fields exchanged on it."""
+    found: dict[str, list[Exchange]] = {}
+    for item in fields:
+        found.setdefault(mesh_name(block, item.field), []).append(item)
+    return found
+
+
+def _maps(item: Exchange) -> str:
+    """Return the block that maps a field from one mesh to the other.
+
+    A force is shared out among the points of the receiver, which preCICE does in parallel only
+    where it is written. Any other field is read from around each of them.
+    """
+    return item.sender if item.field == "force" else item.receiver
+
+
+def _sent_on(item: Exchange) -> str:
+    """Return the mesh a field passes between the blocks on."""
+    return mesh_name(item.receiver if item.field == "force" else item.sender, item.field)
 
 
 def _add(
@@ -326,10 +372,11 @@ def _add(
 
 def _mapping(participant: ET.Element, item: Exchange, mapping: str) -> None:
     attributes = {
-        "direction": "read",
-        "from": mesh_name(item.sender),
-        "to": mesh_name(item.receiver),
-        "constraint": "consistent",  # both are values at a point, not sums over an area
+        "direction": "write" if item.field == "force" else "read",
+        "from": mesh_name(item.sender, item.field),
+        "to": mesh_name(item.receiver, item.field),
+        # A force is a sum over an area, and the sum has to stay; the others are values at a point.
+        "constraint": "conservative" if item.field == "force" else "consistent",
     }
     if mapping == "nearest_neighbor":
         _add(participant, "mapping:nearest-neighbor", attributes)
@@ -343,9 +390,10 @@ def _mapping(participant: ET.Element, item: Exchange, mapping: str) -> None:
 def _iteration(scheme: ET.Element, chosen: CouplingSettings, fields: list[Exchange]) -> None:
     """Add how a time step is repeated: until when, and from what guess."""
     _add(scheme, "max-iterations", value=str(chosen.max_iterations))
-    temperature, flux = fields
+    _, last = fields
+    (judged,) = (item for item in fields if item.field in ("temperature", "displacement"))
     _add(scheme, "relative-convergence-measure", limit=repr(chosen.relative_tolerance),
-         data=DATA[temperature.field], mesh=mesh_name(temperature.sender),
+         data=DATA[judged.field], mesh=_sent_on(judged),
          strict="true")  # fmt: skip
     if chosen.acceleration == "none":
         return
@@ -356,6 +404,6 @@ def _iteration(scheme: ET.Element, chosen: CouplingSettings, fields: list[Exchan
         return
     # In a parallel scheme both fields are accelerated; preCICE scales each by its residuals.
     both = chosen.scheme == "parallel"
-    for item in fields if both else [flux]:
-        _add(acceleration, "data", mesh=mesh_name(item.sender), name=DATA[item.field])
+    for item in fields if both else [last]:
+        _add(acceleration, "data", mesh=_sent_on(item), name=DATA[item.field])
     _add(acceleration, "initial-relaxation", value=repr(chosen.relaxation))

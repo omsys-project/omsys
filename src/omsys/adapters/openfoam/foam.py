@@ -89,12 +89,15 @@ class PlaneMesh:
             across,
         )
 
-    def write(self, directory: Path) -> None:
-        """Write ``constant/polyMesh``: the cells as a layer of prisms, one cell thick."""
+    def write(self, directory: Path, thickness: float | None = None) -> None:
+        """Write ``constant/polyMesh``: the cells as a layer of prisms, one cell thick.
+
+        ``thickness`` is that of the layer, by default the mean length of a face.
+        """
         n = len(self.corners)
         edges = np.concatenate([self.internal[:, :2], *self.boundaries.values()])
         lengths = np.linalg.norm(self.corners[edges[:, 1]] - self.corners[edges[:, 0]], axis=1)
-        above = self.corners + np.array([0.0, 0.0, float(lengths.mean())])
+        above = self.corners + np.array([0.0, 0.0, thickness or float(lengths.mean())])
         # OpenFOAM's upper order
         internal = self.internal[np.lexsort((self.internal[:, 3], self.internal[:, 2]))]
 
@@ -342,6 +345,30 @@ def last_time(directory: Path) -> Path | None:
     """Return the folder of the last fields written, or None when there are none."""
     times = [p for p in directory.iterdir() if p.is_dir() and p.name.isdigit() and p.name != "0"]
     return max(times, key=lambda p: int(p.name), default=None)
+
+
+def read_points(path: Path, count: int) -> np.ndarray:
+    """Return the first ``count`` points of an ASCII ``points`` file, points x 3."""
+    text = path.read_text("ascii")
+    body = text[text.index("(", text.index("}")) + 1 : text.rindex(")")]
+    numbers = np.array(body.replace("(", " ").replace(")", " ").split(), dtype=float)
+    return numbers.reshape(-1, 3)[:count]
+
+
+def read_patch(path: Path, name: str, faces: int) -> np.ndarray:
+    """Return a vector field's values on a patch, faces x 3, from an ASCII field file."""
+    text = path.read_text("ascii")
+    start = re.compile(rf"^\s*{re.escape(name)}\s*\{{", re.MULTILINE).search(
+        text, text.index("boundaryField")
+    )
+    if start is None:
+        raise ValueError(f"{path} has no patch {name}")
+    given = re.compile(r"\bvalue\s+(uniform|nonuniform)\b").search(text, start.end())
+    if given is None:
+        raise ValueError(f"{path} has no value on {name}")
+    body = text[text.index("(", given.end()) : text.index(";", given.end())]
+    values = np.array(body.replace("(", " ").replace(")", " ").split(), dtype=float).reshape(-1, 3)
+    return np.tile(values, (faces, 1)) if given[1] == "uniform" else values
 
 
 def read_internal(path: Path, cells: int, components: int) -> np.ndarray:

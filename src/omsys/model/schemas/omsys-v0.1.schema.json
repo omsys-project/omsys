@@ -1360,7 +1360,7 @@
             "description": "Von Mises equivalent stress, √(3/2 s:s) with s the deviatoric part of σ."
           }
         ],
-        "coupling_fields": ["displacement", "stress"],
+        "coupling_fields": ["force", "displacement"],
         "character": {
           "steady": {
             "linearity": "linear",
@@ -1860,9 +1860,16 @@
             "dimension": "stress",
             "rank": "scalar",
             "description": "Pressure; with a mean of 0 over the domain where no boundary prescribes it."
+          },
+          {
+            "name": "mesh_displacement",
+            "symbol": "d",
+            "dimension": "length",
+            "rank": "vector",
+            "description": "How far each place of the mesh has moved from where the case draws it; only beside a solid that moves. Every result is given at the place as drawn."
           }
         ],
-        "coupling_fields": ["velocity", "pressure"],
+        "coupling_fields": ["force", "displacement"],
         "character": {
           "steady": {
             "linearity": "nonlinear",
@@ -2307,9 +2314,9 @@
       "required": ["field", "from"],
       "properties": {
         "field": {
-          "description": "`temperature`: that of the block it comes from. `heat_flux`: the heat leaving that block, which enters the other, per unit area.",
+          "description": "`temperature`: that of the block it comes from. `heat_flux`: the heat leaving that block, which enters the other, per unit area. `force`: what a flow exerts on a solid, with its pressure and its viscosity. `displacement`: that of a solid, which moves the boundary of the flow and the fluid on it.",
           "type": "string",
-          "enum": ["temperature", "heat_flux"]
+          "enum": ["temperature", "heat_flux", "force", "displacement"]
         },
         "from": { "description": "The physics block that computes it.", "$ref": "#/$defs/name" }
       }
@@ -2326,7 +2333,7 @@
           "enum": ["serial", "parallel"]
         },
         "relative_tolerance": {
-          "description": "`strong` only: a time step is done when the temperature exchanged changes by no more than this from one repeat to the next, relative to its norm in kelvin.",
+          "description": "`strong` only: a time step is done when the temperature or the displacement exchanged changes by no more than this from one repeat to the next, relative to its norm in kelvin or in metres.",
           "type": "number",
           "exclusiveMinimum": 0,
           "exclusiveMaximum": 1

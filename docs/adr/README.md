@@ -131,3 +131,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0122](0122-materials-that-yield.md) | Materials that yield | Accepted |
 | [0123](0123-geometry-templates.md) | Templates of common parts | Accepted |
 | [0124](0124-monolithic-coupling.md) | Two blocks solved as one system | Accepted |
+| [0125](0125-flow-with-a-deforming-solid.md) | A flow with a solid that deforms | Accepted |

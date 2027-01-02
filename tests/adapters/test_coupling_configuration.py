@@ -22,11 +22,22 @@ ACCELERATIONS = ("none", "constant", "aitken", "quasi_newton")
 
 def every_case() -> dict[str, SICase]:
     """Return one case for each strength and each combination of closed settings."""
-    found = {"defaults": case_from("coupled_plates.yaml")}
+    found = {}
+    for file, first in (
+        ("coupled_plates.yaml", "temperature"),
+        ("coupled_flow_and_solid.yaml", "force"),
+    ):
+        found |= {f"{first}-{name}": case for name, case in cases_of(file).items()}
+    return found
+
+
+def cases_of(file: str) -> dict[str, SICase]:
+    """Return the cases made from one file."""
+    found = {"defaults": case_from(file)}
     for strength in ("one_way", "two_way", "strong"):
         accelerations = ACCELERATIONS if strength == "strong" else (None,)
         for scheme, mapping, acceleration in itertools.product(*CHOICES.values(), accelerations):
-            data = parse_case_text((VALID / "coupled_plates.yaml").read_text("utf-8"))
+            data = parse_case_text((VALID / file).read_text("utf-8"))
             coupling = data["coupling"]["contact"]
             coupling["strength"] = strength
             coupling["advanced"] = {"scheme": scheme, "mapping": mapping}
@@ -52,7 +63,7 @@ def test_precice_accepts_every_configuration(tmp_path: Path) -> None:
         if done.returncode != 0 or "No major issues detected" not in done.stdout:
             refused[file.name] = done.stdout + done.stderr
     assert refused == {}
-    assert len(list(tmp_path.iterdir())) == 50
+    assert len(list(tmp_path.iterdir())) == 100
 
 
 def test_the_check_refuses_a_wrong_configuration(tmp_path: Path) -> None:

@@ -79,7 +79,9 @@ def test_catalog_matches_schema_shape(name: str) -> None:
     assert bc_types == [bc["type"] for bc in catalog["boundary_conditions"]]
 
     field_names = {f["name"] for f in catalog["fields"]}
-    assert set(catalog["coupling_fields"]) <= field_names
+    # What a block exchanges is a result of it, or what acts on it (ADR 0125).
+    acting = {"force", *(["displacement"] if "mesh_displacement" in field_names else [])}
+    assert set(catalog["coupling_fields"]) <= field_names | acting
     assert catalog["character"]
     assert set(catalog["character"]) <= {"steady", "transient"}
 

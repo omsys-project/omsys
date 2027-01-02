@@ -143,6 +143,14 @@ def test_a_coupled_flow_in_three_dimensions_is_refused() -> None:
     assert "openfoam.two_dimensions_only" in [i.code for i in validate_case(case)]
 
 
+@pytest.mark.parametrize(("file", "refused"), [("sheared_layers", True), ("one_way_force", False)])
+def test_a_flow_that_a_solid_moves_is_not_solved_with_bdf2(file: str, refused: bool) -> None:
+    text = (COUPLED / f"{file}.case.yaml").read_text("utf-8")
+    case = parts(case_from(text.replace("implicit_euler", "bdf2"), COUPLED))["flow"]
+    found = [(i.code, i.pointer) for i in validate_case(case) if "missing" not in i.code]
+    assert found == ([("backend.unsupported_coupling", "/solver/time/scheme")] if refused else [])
+
+
 def geometry(text: str) -> str:
     """Return the geometry section of a case, as written."""
     lines = text.splitlines()
@@ -229,6 +237,26 @@ def test_a_flow_cannot_take_a_temperature(tmp_path: Path) -> None:
     assert {i.code for i in result.issues} == {"backend.unsupported_coupling"}
 
 
+def test_a_solid_displaced_at_the_start_does_not_jump_the_flow(tmp_path: Path) -> None:
+    text = (COUPLED / "sheared_layers.case.yaml").read_text("utf-8")
+    start = next(line for line in text.splitlines() if line.endswith("unit: m}"))
+    moved = text.replace(start, '      x: {expression: "0.01*(y + 0.5)", unit: m}')
+    result = run_coupled(moved, tmp_path, solid="layer")
+    assert [(i.code, i.pointer) for i in result.issues] == [
+        ("backend.start_conflict", "/coupling/contact")
+    ]
+
+
+def test_a_flow_says_how_far_its_mesh_has_moved(tmp_path: Path) -> None:
+    text = (COUPLED / "sheared_layers.case.yaml").read_text("utf-8")
+    result = run_coupled(text.replace("end: 0.1 s", "end: 0.004 s"), tmp_path, solid="layer")
+    assert result.ok, result.issues
+    record = json.loads((result.directory / "blocks" / "flow" / "run.json").read_text("utf-8"))
+    assert (result.directory / "blocks" / "flow" / "results" / "mesh_displacement.vtkhdf").is_file()
+    told = [m["text"] for m in record["diagnostics"]["messages"] if m["severity"] == "warning"]
+    assert ["'left'" in told[0], "'right'" in told[1]] == [True, True]
+
+
 def test_the_container_stops_when_the_other_solver_fails(tmp_path: Path) -> None:
     text = (COUPLED / "channel_on_slab.case.yaml").read_text("utf-8")
     result = run_coupled(f"{text}  linear: {{method: cg, max_iterations: 1}}\n", tmp_path)
@@ -236,8 +264,8 @@ def test_the_container_stops_when_the_other_solver_fails(tmp_path: Path) -> None
     wait_for(False, result.directory / "blocks" / "flow" / "native")
 
 
-def run_coupled(text: str, tmp_path: Path) -> RunResult:
-    """Run a case in ``benchmarks/coupled``, the flow on OpenFOAM and the plate on FEniCSx."""
+def run_coupled(text: str, tmp_path: Path, solid: str = "plate") -> RunResult:
+    """Run a case in ``benchmarks/coupled``, the flow on OpenFOAM and the solid on FEniCSx."""
     require("gmsh", "precice", "openfoam", "openfoam_precice")
     case = tmp_path / "case.yaml"
     case.write_text(text, "utf-8")
@@ -246,7 +274,7 @@ def run_coupled(text: str, tmp_path: Path) -> RunResult:
         tmp_path / "run",
         mesher=Component(GMSH_MESHER, GMSH),
         backend=PerBlock(
-            {"flow": Component(*ENGINES["openfoam"]), "plate": Component(*ENGINES["fenicsx"])}
+            {"flow": Component(*ENGINES["openfoam"]), solid: Component(*ENGINES["fenicsx"])}
         ),
         source_directory=COUPLED,
     )

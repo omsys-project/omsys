@@ -65,10 +65,11 @@ physics:
 |---|---|---|---|---|
 | `velocity` | u | vector | `m/s` | Primary unknown. |
 | `pressure` | p | scalar | `Pa` | Pressure; with a mean of 0 over the domain where no boundary prescribes it. |
+| `mesh_displacement` | d | vector | `m` | How far each place of the mesh has moved from where the case draws it; only beside a solid that moves. Every result is given at the place as drawn. |
 
 ## Coupling fields
 
-`velocity`, `pressure`
+`force`, `displacement`
 
 ## Mathematical character
 

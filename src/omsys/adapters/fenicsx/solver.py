@@ -486,14 +486,16 @@ class Solver:
         else:
             a, L, bcs = self.systems[id(problem)]
             parts = [-L, ufl.action(a, problem.u)]
-        if self.link is not None and "heat_flux" in self.link.part.takes:
-            supplied = fem.assemble_scalar(fem.form(self.link.received * self.link.ds))
+        if self.link is not None and {"heat_flux", "force"} & set(self.link.part.takes):
+            given = self.link.received
+            parts_of = given if given.ufl_shape else [given]
+            supplied = [fem.assemble_scalar(fem.form(g * self.link.ds)) for g in parts_of]
             pointer = self.link.part.pointer
             self.reactions[(system, pointer)] = Reaction(
                 condition=pointer,
                 system=system,
                 time=t,
-                values=[float(self.comm.allreduce(supplied, op=MPI.SUM))],
+                values=[float(self.comm.allreduce(s, op=MPI.SUM)) for s in supplied],
             )
         held: list[Direction] | None = None
         if isinstance(problem, HeldProblem):
@@ -863,6 +865,8 @@ class Solver:
         assert self.problem.interface_tag is not None
         facets = self.facet_tags.find(self.problem.interface_tag)
         ds = self.ds(self.problem.interface_tag)
+        if self.problem.elasticity is not None:
+            return Participant(part, self.V, facets, ds)
         (domain,) = self.problem.domains  # validation refuses several in a coupled run
         return Participant(part, self.V, facets, ds, self.property(domain, "conductivity"))
 
@@ -902,18 +906,23 @@ class Solver:
             return
         solves = len(self.convergence)
         while True:
-            if self.link is not None:
-                self.link.read()
-                self.require_finite(
-                    self.link.received.x.array,
-                    self.link.part.pointer,
-                    f"what the other solver gave at t = {t:g} s",
-                )
+            self.hear(t)
             problem.solve()
             self.check(problem, field, t, last=last)
             if self.link is None or not self.link.give(problem.u, *self.held(problem)):
                 return
             del self.convergence[solves:]  # only the solve that stands is recorded
+
+    def hear(self, t: float) -> None:
+        """Take what the other solver of a coupled run gave last."""
+        if self.link is None:
+            return
+        self.link.read()
+        self.require_finite(
+            self.link.received.x.array,
+            self.link.part.pointer,
+            f"what the other solver gave at t = {t:g} s",
+        )
 
     def held(self, problem: LinearProblem) -> tuple[Any, np.ndarray]:
         """Return the residual that holds the heat through the interface, and where it does not.
@@ -1230,6 +1239,9 @@ class Solver:
 
         warm_new, check_new = self.warmer(t_new)
         warm_old, _ = self.warmer(t_old)
+        self.link = self.meet()
+        if self.link is not None and "displacement" in self.link.part.gives:
+            self.check_interface_start(uh, self.link)
 
         def motion(scheme: str) -> tuple[Any, Any]:
             """Return the equation of one step, and the new velocity but for its u."""
@@ -1277,6 +1289,8 @@ class Solver:
         for field in kept:
             field.keep(settings.start)
         output()
+        if self.link is not None:
+            self.link.start(uh)
         for before, after, due, last in every_step(settings):
             for older, old, new in ((u_older, u_old, uh), (v_older, v_old, vh)):
                 older.x.array[:] = old.x.array
@@ -1288,16 +1302,24 @@ class Solver:
             step = first if before == settings.start else problem
             if isinstance(step, HeldProblem):
                 step.hold(directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes))
-            step.solve()
-            # The matrix is the same at every step, and so is its factorisation.
-            step.solver.getPC().setReusePreconditioner(True)
-            self.check(step, "displacement", after, last=last)
+            solves = len(self.convergence)
+            while True:
+                self.hear(after)
+                step.solve()
+                # The matrix is the same at every step, and so is its factorisation.
+                step.solver.getPC().setReusePreconditioner(True)
+                self.check(step, "displacement", after, last=last)
+                if self.link is None or not self.link.give(uh, None, np.empty(0, np.int32)):
+                    break
+                del self.convergence[solves:]  # only the solve that stands is recorded
             vh.interpolate(first_velocity if step is first else velocity)
             vh.x.scatter_forward()
             for field in kept:
                 field.keep(after)
             if due:
                 output()
+        if self.link is not None:
+            self.link.finish()
         for field in kept:
             field.write()
         self.timings["solve"] = time.perf_counter() - start - self.timings["stress"]
@@ -1471,6 +1493,17 @@ class Solver:
             far, pointer = max(found)
             raise CaseIssue(start_conflict(pointer, far))
 
+    def check_interface_start(self, u: fem.Function, link: Participant) -> None:
+        """Refuse a body that moves a flow and is displaced there at the start (ADR 0125).
+
+        The flow starts on the mesh as the case draws it, so its boundary would jump.
+        """
+        found = np.abs(u.x.array[link.unrolled(link.mine)])
+        largest = float(self.comm.allreduce(np.max(found, initial=0.0), op=MPI.MAX))
+        size = float(np.ptp(self.mesh.geometry.x, axis=0).max())
+        if largest > SAME_START * self.comm.allreduce(size, op=MPI.MAX):
+            raise CaseIssue(start_conflict(link.part.pointer, largest))
+
     def elastic_problem(
         self, form: Any, u: fem.Function, bcs: list[fem.DirichletBC], planes: list[Plane]
     ) -> LinearProblem:
@@ -1541,6 +1574,8 @@ class Solver:
             elif condition.type == "pressure":
                 pressure = self.value(condition.pressure, t, f"{condition.pointer}/value")
                 form -= pressure * ufl.inner(n, v) * ds
+        if self.link is not None and "force" in self.link.part.takes:
+            form += ufl.inner(self.link.received, v) * self.link.ds
         return form
 
     def stresses(self, u: fem.Function, warmer: Any) -> dict[str, Projection]:

@@ -1,0 +1,46 @@
+# issue: coupling.condition_on_interface "/physics/flow/boundary_conditions/3"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: two_plates.step}
+mesh: {generator: gmsh, size: 2 cm}
+regions:
+  above: {dim: domain, select: {box: {min: [0 m, 0 m], max: [1 m, 1 m]}}}
+  below: {dim: domain, select: {box: {min: [0 m, -1 m], max: [1 m, 0 m]}}}
+  left: {dim: boundary, select: {box: {min: [0 m, 0 m], max: [0 m, 1 m]}}}
+  right: {dim: boundary, select: {box: {min: [1 m, 0 m], max: [1 m, 1 m]}}}
+  top: {dim: boundary, select: {plane: {point: [0 m, 1 m], normal: [0, 1]}}}
+  bed: {dim: boundary, select: {plane: {point: [0 m, -1 m], normal: [0, 1]}}}
+  wet: {dim: boundary, select: {plane: {point: [0 m, 0 m], normal: [0, 1]}}}
+materials:
+  oil: {density: 900 kg/m^3, dynamic_viscosity: 0.1 Pa*s}
+  rubber: {density: 1100 kg/m^3, youngs_modulus: 2 MPa, poisson_ratio: 0.4}
+physics:
+  flow:
+    type: incompressible_flow
+    region: above
+    material: oil
+    initial_velocity: {x: 0 m/s}
+    boundary_conditions:
+      - {boundary: left, type: velocity, value: {x: 0.1 m/s}}
+      - {boundary: right, type: pressure, value: 0 Pa}
+      - {boundary: top, type: slip}
+      - {boundary: wet, type: velocity, value: {x: 0 m/s}}
+  layer:
+    type: linear_elasticity
+    region: below
+    material: rubber
+    plane: strain
+    initial_displacement: {x: 0 m}
+    initial_velocity: {x: 0 m/s}
+    boundary_conditions:
+      - {boundary: bed, type: displacement, x: 0 m, y: 0 m}
+coupling:
+  contact:
+    between: [flow, layer]
+    interface: wet
+    exchange:
+      - {field: force, from: flow}
+      - {field: displacement, from: layer}
+    strength: strong
+solver:
+  time: {end: 1 s, step: 0.1 s, scheme: implicit_euler}

@@ -151,8 +151,8 @@ class SolverChoices(Message):
     reason: str = ""
 
 
-CouplingField = Literal["temperature", "heat_flux"]
-"""The fields two physics blocks can exchange (ADR 0089)."""
+CouplingField = Literal["temperature", "heat_flux", "force", "displacement"]
+"""The fields two physics blocks can exchange (ADR 0089, ADR 0125)."""
 
 
 class CouplingPart(Message):
@@ -171,12 +171,16 @@ class CouplingPart(Message):
     """The boundary region the block shares with the other."""
     mesh: str
     """What preCICE calls the block's points of the interface."""
+    meshes: dict[CouplingField, str] = Field(default_factory=dict)
+    """The fields whose points are a mesh of their own, and preCICE's name for it: a flow knows
+    the force on the middle of a face and takes the displacement at its corners (ADR 0125)."""
     takes: dict[CouplingField, str] = Field(default_factory=dict)
     """Each field the block gets as its condition on the interface, and preCICE's name for it.
-    A heat flux is positive into the block."""
+    A heat flux is positive into the block. A force is given for each point, as the sum of what
+    acts around it, in N, or N/m in 2D; a displacement is in metres."""
     gives: dict[CouplingField, str] = Field(default_factory=dict)
     """Each field the block computes for the other, and preCICE's name for it. A heat flux
-    is positive out of the block."""
+    is positive out of the block, and a force is what the block exerts on the other."""
     steps: int = Field(ge=1)
     """The number of time steps, which both blocks take together."""
     configuration: Path | None = None

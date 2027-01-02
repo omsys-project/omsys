@@ -370,8 +370,15 @@ register(
     ),
     _e(
         "coupling.condition_on_interface",
-        "A block has a thermal boundary condition where the coupling already gives it one.",
-        "Remove the block's own temperature, heat flux or convection on the interface.",
+        "A block has a boundary condition of its own where the coupling already gives it one.",
+        "Remove it. A coupling of heat stands for a temperature, heat flux or convection; one of a "
+        "flow and a solid for any condition.",
+    ),
+    _e(
+        "coupling.closed_flow",
+        "A flow beside a solid has no boundary with a `pressure` condition, so neither the "
+        "level of its pressure nor the room for the solid to move is known.",
+        "Give the flow an open boundary, with a `pressure` condition.",
     ),
     _e(
         "coupling.setting_not_used",

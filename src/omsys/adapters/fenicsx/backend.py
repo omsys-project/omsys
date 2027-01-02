@@ -95,6 +95,7 @@ class FenicsxBackend:
                     boundary_conditions=["displacement", "symmetry", "traction", "pressure"],
                     analyses=["steady", "transient"],
                     features=["thermal_expansion"],
+                    coupling=CouplingSupport(takes=["force"], gives=["displacement"]),
                     several_domains=True,
                     properties=["constant", "position"],
                     time_stepping=["output"],
@@ -215,8 +216,8 @@ def _coupling_issues(case: SICase) -> list[Issue]:
             Issue(
                 "backend.unsupported_coupling",
                 "/solver/time/scheme",
-                "FEniCSx does not couple a block solved with crank_nicolson, whose heat flux is "
-                "that of the middle of a time step and not of its end",
+                "FEniCSx does not couple a block solved with crank_nicolson, whose fluxes and "
+                "forces are those of the middle of a time step and not of its end",
                 found="crank_nicolson",
                 alternatives=("implicit_euler", "bdf2"),
             )

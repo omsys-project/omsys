@@ -59,6 +59,24 @@ def test_the_block_that_gives_the_temperature_goes_first(reverse: bool) -> None:
     )
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_force_is_summed_and_a_displacement_has_points_of_its_own(reverse: bool) -> None:
+    def change(data: Any) -> None:
+        if reverse:
+            data["coupling"]["contact"]["exchange"].reverse()
+
+    case = si_case("coupled_flow_and_solid.yaml", change)
+    text = configuration(case, 2, Path("/run/coupling"))
+    assert '<participants first="flow" second="layer" />' in text
+    assert text.count('constraint="conservative"') == 1
+    assert text.count('constraint="consistent"') == 1
+    assert "<data:vector" in text and "<data:scalar" not in text
+    flow, layer = (part.coupling for part in parts(case).values())
+    assert flow is not None and layer is not None
+    assert flow.meshes == {"displacement": "flow-displacement-mesh"}
+    assert layer.meshes == {"displacement": "layer-displacement-mesh"}
+
+
 def test_the_time_is_the_cases_and_one_block_listens_where_told() -> None:
     text = configuration(coupled(), 3, Path("/run/coupling"), listener="plate", port=45001)
     assert '<time-window-size value="10.0" />' in text
@@ -93,6 +111,7 @@ def test_each_block_gets_a_case_of_its_own() -> None:
         "participant": "plate",
         "interface": "middle",
         "mesh": "plate-mesh",
+        "meshes": {},
         "takes": {"temperature": "Temperature"},
         "gives": {"heat_flux": "Heat-Flux"},
         "steps": 60,
