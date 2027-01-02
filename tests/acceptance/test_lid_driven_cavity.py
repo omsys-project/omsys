@@ -107,14 +107,15 @@ def assert_ran(document: dict[str, Any]) -> Path:
 
 
 def assert_checked(document: dict[str, Any], history: dict[str, Any]) -> None:
-    """The flow converged, by its nonlinear residuals (ADR 0084); omsys has no balance for
-    it, and says so (ADR 0083)."""
+    """The flow converged, by its nonlinear residuals (ADR 0084), and its results keep
+    the balance of mass and of momentum (ADR 0114)."""
     assert {r["measure"] for r in history["result"]["history"]} == {"nonlinear"}
     assert document["ok"] is True, document["issues"]
-    assert document["result"]["passed"] is False  # not every check was made; none failed
+    assert document["result"]["passed"] is True
     assert [(c["check"], c["status"]) for c in document["result"]["checks"]] == [
         ("convergence", "passed"),
-        ("balance", "not_checked"),
+        ("balance", "passed"),
+        ("balance", "passed"),
     ]
 
 

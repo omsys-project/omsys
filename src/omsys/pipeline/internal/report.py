@@ -841,15 +841,19 @@ def _post_solve(record: dict[str, Any]) -> list[Block]:
                     Code(c["physics"]),
                     f", in {c['unit']}"
                     + ("" if c.get("time") is None else f" at t = {number(c['time'])} s")
-                    + ": what each load and condition"
                     + (
-                        " and the storage"
-                        if any(t["term"] == "storage" for t in c["terms"])
-                        else ""
-                    )
-                    + " adds to the body. The sum is the imbalance; it passes up to the "
-                    "tolerance times the sum of the sizes of the terms, plus each load's "
-                    "dependence on the quadrature rule.",
+                        WEIGHTED
+                        if c["quantity"] != "mass" and "mesh_error" in c
+                        else ": what each load and condition"
+                        + (
+                            " and the storage"
+                            if any(t["term"] == "storage" for t in c["terms"])
+                            else ""
+                        )
+                        + " adds to the body. The sum is the imbalance; it passes up to the "
+                        "tolerance times the sum of the sizes of the terms, plus each load's "
+                        "dependence on the quadrature rule."
+                    ),
                 )
             )
         )
@@ -871,6 +875,12 @@ def _post_solve(record: dict[str, Any]) -> list[Block]:
         blocks.append(Table(("Term", "Condition", "Values"), tuple(rows)))
     return blocks
 
+
+WEIGHTED = (
+    ": the terms of its equation, integrated over the domain with a weight that is 0 on the "
+    "boundary. The sum is the imbalance; it passes up to the tolerance times the integral of "
+    "the sizes of the terms."
+)
 
 IN_TURN = (
     "The blocks are solved one after the other, each with the fields it takes from those "

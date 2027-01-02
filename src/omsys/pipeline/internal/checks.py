@@ -27,6 +27,7 @@ from omsys.model.domains import domains_of
 from omsys.model.errors import ErrorCode, Issue, register
 
 from ..interfaces import SICase
+from . import flow_balance
 from .elements import BY_NODES
 from .fields import QUADRATURE, ReaderUnavailable, evaluate_array, modules, property_at, rule, shape
 from .query import FieldOf, QueryError, Read, Region, _times, fields_of, read, region_of
@@ -583,6 +584,83 @@ BALANCES: dict[str, Callable[[Balance, str, dict[str, Any], FieldOf], list[Term]
 }
 
 
+FLOWS = ("incompressible_flow", "thermal_flow")
+"""The entries whose balances follow from the results alone (ADR 0114)."""
+
+
+def flow_balances(
+    directory: Path,
+    si: SICase,
+    record: dict[str, Any],
+    name: str,
+    block: dict[str, Any],
+    case: dict[str, Any],
+) -> list[Check]:
+    """Check what a flow block conserves, each quantity on its own (ADR 0114)."""
+    entry = catalog_entries()[block["type"]][CATALOG_KEY]
+    laws = {law["name"]: law for law in entry["balances"]}
+    try:
+        fields = fields_of(directory, record)
+        if "velocity" not in fields:
+            raise NotChecked("the run has no velocity result")
+        last = read(fields["velocity"], None)
+        found = flow_balance.flow(
+            Balance(directory, si, case, record, {}, last), name, block, fields
+        )
+    except NotChecked as err:
+        return [Check("balance", "not_checked", str(err), name)]
+    except (QueryError, ReaderUnavailable) as err:
+        return [Check("balance", "not_checked", err.issue.message, name)]
+    checks = []
+    for law in found:
+        quantity, terms, scale = law.quantity, law.terms, law.scale
+        unit = laws[quantity]["unit"] + ("/m" if last.dimension == 2 else "")
+        details: dict[str, Any] = {
+            "quantity": quantity,
+            "unit": unit,
+            "tolerance": flow_balance.TOLERANCE,
+        }
+        broken = [t.term for t in terms if not all(math.isfinite(v) for v in t.values)]
+        if broken:
+            reason = f"the {quantity} balance has terms that are not finite numbers: "
+            checks.append(Check("balance", "failed", reason + ", ".join(broken), name, details))
+            continue
+        imbalance = _sum([t.values for t in terms])
+        size = _norm(imbalance)
+        relative = size / scale if scale > 0 else 0.0
+        allowed = flow_balance.TOLERANCE * scale + law.roundoff
+        details |= {
+            "time": last.time if (case.get("solver") or {}).get("time") else None,
+            "terms": [t.to_dict() for t in terms],
+            "imbalance": imbalance,
+            "scale": scale,
+            "relative": relative,
+            "roundoff": law.roundoff,
+            "residual": 0.0,
+            "allowed": allowed,
+            "mesh_error": law.mesh,
+        }
+        status = "passed"
+        if size > allowed:
+            status = "failed" if size > allowed + law.mesh else "not_checked"
+            reason = (
+                f"the {quantity} balance of the results is off by {size:.3g} {unit}, "
+                f"{relative:.3g} of its terms; at most {allowed:.3g} passes, and the mesh may "
+                f"account for {law.mesh:.3g} more: "
+            ) + (
+                "the results do not solve this case, or the time step is far too long"
+                if status == "failed"
+                else "it is too coarse to tell whether the results are right; refine it"
+            )
+        else:
+            reason = (
+                f"the {quantity} balance of the results closes: the imbalance is {size:.3g} "
+                f"{unit}, {relative:.3g} of its terms; up to {allowed:.3g} passes"
+            )
+        checks.append(Check("balance", status, reason, name, details))
+    return checks
+
+
 def balance(
     directory: Path,
     si: SICase,
@@ -738,7 +816,10 @@ def post_solve(
     case = si.model_dump(mode="json")["case"]
     checks = [convergence(si, record)]
     for name, block in sorted((case.get("physics") or {}).items()):
-        checks.append(balance(directory, si, record, name, block, case))
+        if block["type"] in FLOWS:
+            checks += flow_balances(directory, si, record, name, block, case)
+        else:
+            checks.append(balance(directory, si, record, name, block, case))
     issues = []
     for check in checks:
         pointer = f"/physics/{check.physics}" if check.physics else ""
@@ -764,14 +845,15 @@ register(
         "check.balance_failed",
         "error",
         "What flows into the body does not add up: the result does not satisfy its equations.",
-        "Report it with the run directory: the backend's result is wrong. Check the "
-        "convergence of the run and the loads and conditions of the case.",
+        "Check the convergence of the run and the loads and conditions of the case, and in a "
+        "flow the time step. If they are right, the backend's result is wrong: report it with "
+        "the run directory.",
     ),
     ErrorCode(
         "check.not_checked",
         "warning",
         "A check after the solve could not be made; the reason says why.",
-        "Nothing is wrong with the result for this; install the verify extra if the "
-        "results could not be read.",
+        "Nothing is known to be wrong with the result. Read the reason: a coarse mesh is to be "
+        "refined, and results that could not be read need the verify extra.",
     ),
 )

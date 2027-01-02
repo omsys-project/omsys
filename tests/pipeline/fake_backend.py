@@ -524,6 +524,44 @@ class StretchedBackend(FakeBackend):
         )
 
 
+class FlowingBackend(FakeBackend):
+    """Writes the fixture of a fluid that moves along x at SPEED, and no pressure: nothing solved.
+
+    The fake mesher's square has no node inside.
+    """
+
+    SPEED = 1.0
+    FIELDS: tuple[str, ...] = ("velocity", "pressure")
+
+    def __init__(self) -> None:
+        super().__init__()
+        fluid = PhysicsSupport(
+            boundary_conditions=["velocity", "slip", "pressure"], analyses=["steady"]
+        )
+        characters = CharacterSupport(linearity=["nonlinear"], types=["elliptic"])
+        self.manifest = self.manifest.model_copy(
+            update={"physics": {"incompressible_flow": fluid}, "characters": characters}
+        )
+
+    def collect(self, native: NativeCase, outcome: RunOutcome) -> Results:
+        import numpy as np
+
+        path = native.directory / "results.vtkhdf"
+        values = {
+            "velocity": np.tile([self.SPEED, 0.0, 0.0], (4, 1)),
+            "pressure": np.zeros((4, 1)),
+        }
+        write_square(path, {name: values[name] for name in self.FIELDS})
+        fields = [FieldInfo(name=name, location="point") for name in self.FIELDS]
+        return Results(files=[ResultFile(path=path, format="vtkhdf", fields=fields)])
+
+
+class PressurelessBackend(FlowingBackend):
+    """FlowingBackend without the pressure."""
+
+    FIELDS = ("velocity",)
+
+
 class ReactingBackend(FieldBackend):
     """FieldBackend, also reporting one solve and what the first condition supplies.
 

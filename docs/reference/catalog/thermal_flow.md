@@ -110,3 +110,17 @@ A backend lists those it solves under `features` in its manifest, and refuses a 
 | Run | Type | Linearity | Symmetric | Definiteness | Notes |
 |---|---|---|---|---|---|
 | transient | parabolic | nonlinear | no | indefinite | A saddle point in every step: the pressure enforces ∇·u = 0. The flow is nonlinear; the temperature is linear once the flow is known. |
+
+## Balance
+
+Checked after every run (mass balance, in `kg/s`; per metre of thickness in 2D): As much fluid flows in through the boundaries as out of them: Σ inflow = 0.
+
+Terms: `inflow`.
+
+Checked after every run (momentum balance, in `N`; per metre of thickness in 2D): The momentum equation holds over the domain, weighted with functions that are 0 on its boundary: Σ (pressure, viscous, carried, buoyancy, storage) = 0.
+
+Terms: `pressure`, `viscous`, `carried`, `buoyancy`, `storage`.
+
+Checked after every run (energy balance, in `W`; per metre of thickness in 2D): The heat equation holds over the domain, weighted with functions that are 0 on its boundary: Σ (conducted, carried, storage) = 0.
+
+Terms: `conducted`, `carried`, `storage`.

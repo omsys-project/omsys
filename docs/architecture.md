@@ -28,7 +28,7 @@ for each physics participant:
    adapter.collect() ──► VTKHDF / XDMF results with catalog field names
    adapter.diagnostics() ──► convergence, residuals, timings, warnings
    ▼
-post-solve checks (convergence, energy or force balance) ──► run.json (schema version, model hash, backend versions,
+post-solve checks (convergence, balances) ──► run.json (schema version, model hash, backend versions,
                       environment locks, choices made) ──► report (Markdown/HTML)
 ```
 

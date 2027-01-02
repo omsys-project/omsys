@@ -702,11 +702,16 @@
           }
         },
         "imbalance": { "description": "Balance: the sum of the terms.", "type": "array", "items": { "type": "number" } },
-        "scale": { "description": "Balance: the sum of the sizes of the terms.", "type": "number" },
+        "scale": { "description": "Balance: the sum of the sizes of the terms; for the momentum and the energy of a flow, the integral of those sizes over the domain (ADR 0114).", "type": "number" },
         "relative": { "description": "Balance: the size of the imbalance over `scale`.", "type": "number" },
         "roundoff": { "description": "Balance: the round-off of the solve the imbalance may hold, 1e-13 times the number of unknowns times the body's stiffness and the largest value of its field, times its size in 3D (ADR 0077).", "type": "number" },
         "residual": { "description": "Balance: the same bound with the true relative residual of the linear solve in place of 1e-13, when that residual is larger; zero otherwise. It is part of `allowed` only while it is at most `tolerance` times `scale`; beyond that, an imbalance above `allowed` is not checked (ADR 0080).", "type": "number" },
-        "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term, plus `roundoff`, plus `residual` when it counts.", "type": "number" }
+        "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term, plus `roundoff`, plus `residual` when it counts.", "type": "number" },
+        "mesh_error": {
+          "description": "Balance of a flow: how much of the imbalance the mesh may account for. An imbalance above `allowed` by no more than this is not checked (ADR 0114).",
+          "type": "number",
+          "minimum": 0
+        }
       }
     },
     "issue": {

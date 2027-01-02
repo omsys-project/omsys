@@ -65,7 +65,7 @@ The run record holds the residuals of the last iteration, in a transient run of 
 
 A long time step on a fine mesh in a viscous fluid takes many iterations. The time step is the setting to change first.
 
-omsys has no balance for this physics yet, so after every run `check.not_checked` warns of it, and `omsys query RUN checks` gives `passed: false` with convergence `passed` and the balance `not_checked`. No check failed: a failed one would fail the run.
+After every run omsys checks that the results at the nodes keep the balance of mass, of momentum and, with heat, of energy ([ADR 0114](../../adr/0114-balance-of-flows.md)). It computes them from the results and the case, and takes nothing from OpenFOAM.
 
 ## Cells and results at the nodes
 

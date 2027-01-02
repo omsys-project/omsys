@@ -8,13 +8,13 @@ materials:
     dynamic_viscosity: 0.4 Pa*s
     conductivity: 1.2 W/(m*K)
     specific_heat: 3 J/(kg*K)
-    volumetric_expansion: 0.01 1/K
+    volumetric_expansion: 0.005 1/K
 physics:
   flow:
     type: thermal_flow
     region: domain
     material: fluid
-    gravity: {y: -10 m/s^2}
+    gravity: {y: -20 m/s^2}
     reference_temperature: 300 K
     initial_velocity: {y: {expression: "2*x*(1 - x)", unit: m/s}}
     initial_temperature: 310 K
