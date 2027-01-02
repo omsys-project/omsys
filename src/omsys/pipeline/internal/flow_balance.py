@@ -269,12 +269,22 @@ class _Flow:
         np, _ = modules()
         density = self.properties["density"]
         terms = []
+        crossing = along = 0.0
         for at, c in self.sides():
             inflow = self.through(at, c, density)
             terms.append(self.b.term("inflow", at, c["boundary"], inflow, normals=True))
+            if c["type"] == "slip":
+                w = self.b.points(c["boundary"], True)
+                speed = np.linalg.norm(w.interpolate(self.velocity), axis=2)
+                along += density * float(np.sum(w.weights * speed))
+            else:
+                crossing += math.hypot(*terms[-1].values)
         fastest = float(np.max(np.linalg.norm(self.velocity, axis=1)))
-        scale = math.fsum(math.hypot(*t.values) for t in terms)
-        return Law("mass", terms, scale, ROUNDOFF * density * fastest * self.around())
+        roundoff = ROUNDOFF * density * fastest * self.around()
+        # With nothing but slip to flow past, what crosses is error alone, and no measure of
+        # itself: it is held against what flows along.
+        scale = math.fsum(math.hypot(*t.values) for t in terms) if crossing > roundoff else along
+        return Law("mass", terms, scale, roundoff)
 
     def momentum(self) -> Law:
         """Return the terms of the momentum equation, weighted over the domain."""

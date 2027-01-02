@@ -18,7 +18,7 @@ The balances of [0077](0077-checks-after-the-solve.md) add up what flows through
 
 After every flow run omsys checks up to three balances, **computed from the results and the case alone.** The engine supplies nothing, so a wrong result cannot pass because the engine agrees with itself.
 
-- **Mass:** what flows in through each boundary adds up to 0. On `velocity` boundaries it is what the case prescribes, elsewhere what the results say.
+- **Mass:** what flows in through each boundary adds up to 0. On `velocity` boundaries it is what the case prescribes, elsewhere what the results say. Where fluid only flows past, along `slip` boundaries, the sum is held against the mass that flows along them: what crosses them is error alone, and no measure of itself.
 - **Momentum, and energy in a `thermal_flow`:** the equation holds over the domain, multiplied by a weight that is 0 on the boundary and integrated. Integrated by parts, it needs no stress on the boundary:
 
 $$\int_\Omega \left( p\, \nabla w - \mu \nabla \mathbf u \cdot \nabla w + \rho\, \mathbf u\, (\mathbf u \cdot \nabla w) - \rho \beta (T - T_{ref})\, \mathbf g\, w - \rho \frac{\partial \mathbf u}{\partial t} w \right) = 0.$$
