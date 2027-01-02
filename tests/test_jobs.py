@@ -275,6 +275,20 @@ def test_a_mesh_study_can_be_a_job(use: Use, capsys: pytest.CaptureFixture[str])
     assert codes(outcome) == ["study.not_refined"]  # the fake mesher makes one mesh
 
 
+def test_a_sweep_can_be_a_job(use: Use, capsys: pytest.CaptureFixture[str]) -> None:
+    text = Path("case.yaml").read_text("utf-8")
+    Path("swept.yaml").write_text(f"{text}parameters: {{size: 1}}\n", "utf-8")
+    argv = ("start", "sweep", "swept.yaml", "--vary", "size=1, 2", "--quantity", "max temperature")
+    _, document = call(capsys, *argv)
+    assert document["ok"], document["issues"]
+    _, document = call(capsys, "status", document["result"]["job"], "--wait", "1 min")
+    outcome = document["result"]["job"]["outcome"]
+    assert outcome["command"] == "sweep"
+    assert codes(outcome) == ["sweep.unused_parameter"]
+    _, document = call(capsys, *argv, "--levels", "3")
+    assert codes(document) == ["job.invalid_request"]
+
+
 def test_an_unknown_log_names_the_others(use: Use, capsys: pytest.CaptureFixture[str]) -> None:
     _, document = call(capsys, "start", "run", "case.yaml")
     name = document["result"]["job"]

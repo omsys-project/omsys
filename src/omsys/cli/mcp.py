@@ -46,9 +46,10 @@ that may not hold. Its `credibility` lists what is known of the result and what 
 checked: pass both on with the numbers, and never call a result validated, since omsys
 compares none with measured data. Then query `stats`, `probe`, `line` or `integral` for
 the numbers you need rather than estimating them. For a number that matters, `study` the
-case on coarser meshes too, and give the number with the error of its mesh. With
+case on coarser meshes too, and give the number with the error of its mesh. To see how
+a number depends on a value, name the value under `parameters` and `sweep` it. With
 `retry_alternatives`, a failed solve is tried again with the settings the case leaves
-open; every attempt is recorded. A `run`, `verify` or `study` that may take longer than
+open; every attempt is recorded. A `run`, `verify`, `study` or `sweep` that may take longer than
 your client waits for a tool: `start` it as a job, follow it with `status` (its `wait`
 returns as soon as the job ends) and `logs`, and `cancel` it if it goes wrong; the
 finished job's `outcome` is the document the command would have returned. omsys reports
@@ -61,6 +62,7 @@ TOOL_NAMES = (
     "dry_run",
     "report",
     "study",
+    "sweep",
     "verify",
     "compare",
     "query",
@@ -105,10 +107,17 @@ WALL_TIME = Annotated[
 QUANTITIES = Annotated[
     list[str],
     _shown(
-        "What to study, each as `KIND FIELD[.COMPONENT]`, then `in REGION` or `at X, Y[, Z]`; "
+        "What to measure, each as `KIND FIELD[.COMPONENT]`, then `in REGION` or `at X, Y[, Z]`; "
         "KIND is max, min, mean, integral or probe. Such as `max von_mises_stress in hole`, "
         "`integral temperature` or `probe displacement.x at 0.1, 20 mm`. For a coupled case, "
         "end with `of BLOCK`."
+    ),
+]
+VARY = Annotated[
+    list[str],
+    _shown(
+        "The parameters to vary, each as `NAME=VALUE, VALUE, ...`, such as `size=5 mm, 10 mm`. "
+        "The case names them under `parameters`. Every combination is solved."
     ),
 ]
 STUDY_LEVELS = Annotated[int | None, _shown("How many meshes, 3 or more; 3 by default.")]
@@ -350,6 +359,43 @@ def build_server() -> MCPServer:
         )
 
     @server.tool(
+        title="Solve a case for several values of its parameters",
+        description=(
+            "Solve a case for every combination of the values `vary` gives its parameters, and "
+            "return each quantity at each point, also as the table `sweep.csv`. Every point is "
+            "checked before the first is solved, and has a run directory of its own. A point "
+            "that fails has the error `sweep.point_failed` and null values; the others are "
+            "solved all the same. `wall_time` bounds each run."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def sweep(
+        case: CASE,
+        vary: VARY,
+        quantities: QUANTITIES,
+        output: OUTPUT = None,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        return await _in_thread(
+            "sweep",
+            lambda: commands.sweep(
+                Path(case),
+                vary=vary,
+                quantities=quantities,
+                output=directory,
+                backend=backend,
+                wall_time=wall_time,
+            ),
+        )
+
+    @server.tool(
         title="Compare backends on a benchmark",
         description=(
             "Run a verification benchmark file on several backends, each into a folder "
@@ -460,10 +506,10 @@ def build_server() -> MCPServer:
         )
 
     @server.tool(
-        title="Start a run, a verification or a mesh study as a job",
+        title="Start a run, a verification, a mesh study or a sweep as a job",
         description=(
-            "Start `run`, `verify` or `study` in a process of its own and return at once with the "
-            "job's name and the directory it writes into. The job goes on if this server "
+            "Start `run`, `verify`, `study` or `sweep` in a process of its own and return at once "
+            "with the job's name and the directory it writes into. The job goes on if this server "
             "stops. `file` is the case file, or the benchmark file for `verify`; the "
             "other arguments are those of the command. Refused with `limits.too_many_jobs` "
             "when as many runs as the user's limit allows are going. Follow the job with "
@@ -486,10 +532,13 @@ def build_server() -> MCPServer:
             bool, _shown("For `run` only: as its argument of this name.")
         ] = False,
         quantities: Annotated[
-            list[str] | None, _shown("For `study` only: as its argument of this name.")
+            list[str] | None, _shown("For `study` and `sweep`: as their argument of this name.")
         ] = None,
         levels: Annotated[int | None, _shown("For `study` only.")] = None,
         ratio: Annotated[float | None, _shown("For `study` only.")] = None,
+        vary: Annotated[
+            list[str] | None, _shown("For `sweep` only: as its argument of this name.")
+        ] = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -504,6 +553,7 @@ def build_server() -> MCPServer:
                 quantities=quantities,
                 levels=levels,
                 ratio=ratio,
+                vary=vary,
             ),
         )
 

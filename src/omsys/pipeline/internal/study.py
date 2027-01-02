@@ -555,7 +555,7 @@ register(
     ErrorCode(
         "study.invalid_quantity",
         "error",
-        "A quantity of a mesh study cannot be read or measured.",
+        "A quantity of a mesh study or a sweep cannot be read or measured.",
         "Write it as `max von_mises_stress in hole`, `integral heat_flux.x in wall` or "
         "`probe temperature at 0.1, 20 mm`; for a coupled case end with `of BLOCK`.",
     ),

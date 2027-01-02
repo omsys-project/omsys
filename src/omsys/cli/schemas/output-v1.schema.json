@@ -35,6 +35,7 @@
         "dry-run",
         "report",
         "study",
+        "sweep",
         "verify",
         "compare",
         "query",
@@ -299,6 +300,29 @@
               },
               {
                 "$ref": "#/$defs/study_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "sweep"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/sweep_result"
               }
             ]
           }
@@ -3464,7 +3488,8 @@
           "enum": [
             "run",
             "verify",
-            "study"
+            "study",
+            "sweep"
           ]
         },
         "file": {
@@ -3515,7 +3540,8 @@
           "enum": [
             "run",
             "verify",
-            "study"
+            "study",
+            "sweep"
           ]
         },
         "file": {
@@ -3587,7 +3613,8 @@
           "enum": [
             "run",
             "verify",
-            "study"
+            "study",
+            "sweep"
           ]
         },
         "ok": {
@@ -3665,6 +3692,29 @@
                   },
                   {
                     "$ref": "#/$defs/study_result"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "sweep"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/sweep_result"
                   }
                 ]
               }
@@ -4132,6 +4182,107 @@
                   "number",
                   "null"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "sweep_result": {
+      "description": "The result of `omsys sweep`, also in `sweep.json` (ADR 0126).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "case",
+        "directory",
+        "parameters",
+        "quantities",
+        "points"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "done",
+            "failed"
+          ]
+        },
+        "case": {
+          "type": "string"
+        },
+        "directory": {
+          "type": "string"
+        },
+        "parameters": {
+          "description": "The names of the parameters varied; the last changes fastest.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "quantities": {
+          "type": "array",
+          "items": {
+            "description": "A quantity measured at every point.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quantity",
+              "unit"
+            ],
+            "properties": {
+              "quantity": {
+                "type": "string"
+              },
+              "unit": {
+                "description": "Null when no point could be measured.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "description": "One combination of values, and its run.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "directory",
+              "status",
+              "parameters",
+              "values"
+            ],
+            "properties": {
+              "directory": {
+                "description": "The run's, in the sweep's.",
+                "type": "string"
+              },
+              "status": {
+                "description": "As in the run's record.",
+                "type": "string"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              },
+              "values": {
+                "description": "One for each quantity, in order; null where it could not be measured.",
+                "type": "array",
+                "items": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
               }
             }
           }

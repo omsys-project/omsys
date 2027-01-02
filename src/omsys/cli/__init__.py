@@ -311,6 +311,18 @@ def _text_study(result: dict[str, Any]) -> None:
     print(f"runs: {result['directory']}")
 
 
+def _text_sweep(result: dict[str, Any]) -> None:
+    print(f"{result['status']}: {result['case']}")
+    for point in result["points"]:
+        given = ", ".join(f"{name} = {value}" for name, value in point["parameters"].items())
+        print(f"  {point['directory']}: {point['status']}, {given}")
+        for column, value in zip(result["quantities"], point["values"], strict=True):
+            unit = "" if column["unit"] is None else f" {column['unit']}"
+            shown = "not measured" if value is None else f"{value:.6g}{unit}"
+            print(f"    {column['quantity']}: {shown}")
+    print(f"table: {Path(result['directory']) / 'sweep.csv'}")
+
+
 def _text_compare(result: dict[str, Any]) -> None:
     print(f"{result['status']}: {result['title']}")
     for backend in result["backends"]:
@@ -441,6 +453,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "report": _text_report,
     "verify": _text_verify,
     "study": _text_study,
+    "sweep": _text_sweep,
     "compare": _text_compare,
     "query": _text_query,
     "start": _text_job,
@@ -499,6 +512,16 @@ def _call(args: argparse.Namespace) -> Outcome:
             backend=args.backend,
             wall_time=args.wall_time,
         )
+    if command == "sweep":
+        output = None if args.output is None else Path(args.output)
+        return commands.sweep(
+            Path(args.case),
+            vary=args.vary,
+            quantities=args.quantity,
+            output=output,
+            backend=args.backend,
+            wall_time=args.wall_time,
+        )
     if command == "compare":
         output = None if args.output is None else Path(args.output)
         return commands.compare(
@@ -528,6 +551,7 @@ def _call(args: argparse.Namespace) -> Outcome:
             quantities=args.quantity,
             levels=args.levels,
             ratio=args.ratio,
+            vary=args.vary,
         )
     if command == "status":
         return commands.status(args.job, wait=args.wait)
@@ -547,14 +571,27 @@ def _coordinate(text: str) -> float | str:
         return text
 
 
-def _study_arguments(p: argparse.ArgumentParser, when: str) -> None:
+def _vary_argument(p: argparse.ArgumentParser, when: str) -> None:
+    p.add_argument(
+        "--vary",
+        action="append",
+        metavar="NAME=VALUES",
+        help=f'{when}a parameter of the case and its values, such as "size=5 mm, 10 mm"; give it '
+        "once per parameter, and every combination is solved",
+    )
+
+
+def _quantity_argument(p: argparse.ArgumentParser, when: str) -> None:
     p.add_argument(
         "--quantity",
         action="append",
         metavar="TEXT",
-        help=f'{when}a number to study, such as "max von_mises_stress in hole", "integral '
+        help=f'{when}a number to measure, such as "max von_mises_stress in hole", "integral '
         'temperature" or "probe displacement.x at 0.1, 20 mm"; give it once per number',
     )
+
+
+def _study_arguments(p: argparse.ArgumentParser, when: str) -> None:
     p.add_argument("--levels", type=int, help=f"{when}how many meshes (default: {LEVELS})")
     p.add_argument(
         "--ratio",
@@ -663,12 +700,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
     p = command("study", "solve a case on ever finer meshes and estimate the mesh's error")
     p.add_argument("case", help="the case file; its own mesh is the finest")
+    _quantity_argument(p, "")
     _study_arguments(p, "")
     p.add_argument("--backend", help="the backend to use; needed when several are installed")
     p.add_argument(
         "--output", "-o", help="the new directory for its runs (default: runs/<case>-<n>)"
     )
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
+    p = command("sweep", "solve a case for every combination of some parameters' values")
+    p.add_argument("case", help="the case file, with the values to vary under `parameters`")
+    _vary_argument(p, "")
+    _quantity_argument(p, "")
+    p.add_argument("--backend", help="the backend to use; needed when several are installed")
+    p.add_argument(
+        "--output", "-o", help="the new directory for its runs (default: runs/<case>-<n>)"
+    )
+    p.add_argument("--wall-time", help='each point\'s wall time, at most the limit, e.g. "10 min"')
     p = command("compare", "run a benchmark on several backends and report them side by side")
     p.add_argument("benchmark", help="the benchmark file")
     p.add_argument(
@@ -680,14 +727,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", "-o", help="the new directory for the runs (default: runs/<benchmark>-<n>)"
     )
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
-    p = command("start", "start a run, a verification or a mesh study as a job and return at once")
-    p.add_argument("job_command", metavar="COMMAND", help="run, verify or study")
+    p = command("start", "start a run, verification, study or sweep as a job and return at once")
+    p.add_argument("job_command", metavar="COMMAND", help="run, verify, study or sweep")
     p.add_argument("file", help="the case file, or the benchmark file for verify")
     p.add_argument("--backend", help="as for the command started")
     p.add_argument("--output", "-o", help="the new directory to write into, as for the command")
     p.add_argument("--wall-time", help="as for the command started")
     p.add_argument("--retry-alternatives", action="store_true", help="for run: as for `omsys run`")
+    _quantity_argument(p, "for study and sweep: ")
     _study_arguments(p, "for study: ")
+    _vary_argument(p, "for sweep: ")
     p = command("status", "tell a job's state, step and outcome, or list every job")
     p.add_argument("job", nargs="?", help="the job, as `omsys start` named it")
     p.add_argument("--wait", help='wait up to this long for the job to end, e.g. "5 min"')

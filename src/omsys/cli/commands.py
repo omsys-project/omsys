@@ -56,6 +56,7 @@ from omsys.pipeline.internal.runner import (
 from omsys.pipeline.internal.selection import AUTO, Answer, Selection, choose, over_limits
 from omsys.pipeline.internal.steps import Alternatives, preflight
 from omsys.pipeline.internal.study import LEVELS, RATIO, StudyResult, study_case
+from omsys.pipeline.internal.sweep import SweepResult, sweep_case
 from omsys.pipeline.internal.verification import (
     VerificationResult,
     benchmark_schema,
@@ -989,11 +990,46 @@ def study(
     )
 
 
+def sweep(
+    case_file: Path,
+    *,
+    vary: Sequence[str] | None = None,
+    quantities: Sequence[str] | None = None,
+    output: Path | None = None,
+    backend: str | None = None,
+    wall_time: str | float | None = None,
+) -> Outcome:
+    """Solve a case for every combination of some parameters' values (ADR 0126).
+
+    ``wall_time`` bounds each point's run, at most the limit.
+    """
+    missing = _unreadable(case_file)
+    if missing is not None:
+        return Outcome(None, [missing])
+    chosen = _backend(backend)
+    if isinstance(chosen, Issue):
+        return Outcome(None, [chosen])
+    _, component = chosen
+    return _benchmark_runs(
+        case_file,
+        output,
+        wall_time,
+        lambda directory, **settings: sweep_case(
+            case_file,
+            directory,
+            backend=component,
+            vary=vary or [],
+            quantities=quantities or [],
+            **settings,
+        ),
+    )
+
+
 def _benchmark_runs(
     benchmark_file: Path,
     output: Path | None,
     wall_time: str | float | None,
-    start: Callable[..., VerificationResult | ComparisonResult | StudyResult],
+    start: Callable[..., VerificationResult | ComparisonResult | StudyResult | SweepResult],
 ) -> Outcome:
     """Run ``start`` into ``output``, or a new default directory, within the limits.
 
@@ -1069,7 +1105,7 @@ def compare(
 
 # --- jobs ----------------------------------------------------------------------------------
 
-JOB_COMMANDS = ("run", "verify", "study")
+JOB_COMMANDS = ("run", "verify", "study", "sweep")
 """The commands that can be started as a job: those that solve, and may take long."""
 
 
@@ -1084,8 +1120,9 @@ def start(
     quantities: Sequence[str] | None = None,
     levels: int | None = None,
     ratio: float | None = None,
+    vary: Sequence[str] | None = None,
 ) -> Outcome:
-    """Start a run, a verification or a mesh study as a job and return at once (ADR 0087).
+    """Start a run, a verification, a mesh study or a sweep as a job and return at once (ADR 0087).
 
     What can be refused without reading the case is refused here, as the command would:
     a missing file, an unknown backend, a wall time or a slot over the limits.
@@ -1098,10 +1135,17 @@ def start(
             None, [_invalid_job("`retry_alternatives` is for `run` only", "false", "true")]
         )
     asked = {"quantities": quantities, "levels": levels, "ratio": ratio}
-    given = [name for name, value in asked.items() if value is not None]
-    if given and command != "study":
-        why = f"{', '.join(f'`{name}`' for name in given)}: for `study` only"
-        return Outcome(None, [_invalid_job(why, "none", str(asked[given[0]]))])
+    takers = {
+        "quantities": ("study", "sweep"),
+        "levels": ("study",),
+        "ratio": ("study",),
+        "vary": ("sweep",),
+    }
+    for name, value in {**asked, "vary": vary}.items():
+        if value is not None and command not in takers[name]:
+            which = " and ".join(f"`{c}`" for c in takers[name])
+            why = f"`{name}` is for {which} only"
+            return Outcome(None, [_invalid_job(why, "none", str(value))])
     missing = _unreadable(file, "benchmark file" if command == "verify" else "case file")
     if missing is not None:
         return Outcome(None, [missing])
@@ -1130,6 +1174,8 @@ def start(
         options["retry_alternatives"] = retry_alternatives
     if command == "study":
         options |= {**asked, "quantities": list(quantities or [])}
+    if command == "sweep":
+        options |= {"vary": list(vary or []), "quantities": list(quantities or [])}
     directory = default_run_directory(file) if output is None else output
     try:
         outcome.result = jobs.start(command, file, directory, options)

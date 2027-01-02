@@ -36,6 +36,10 @@ physics:
 - **When it happens:** placeholders are replaced after the file as written passes the schema, and before anything else is checked. Units, dimensions and every other rule apply to the resolved values, and an issue at a replaced value names its parameter.
 - **What the rest of omsys sees:** the SI case, the backends, the values in [`run.json`](run-record.md) and the case hash see only resolved values: a parameterised case hashes like its literal twin. The run directory keeps the case file as written.
 
+## Several values
+
+[`omsys sweep`](cli.md#sweeps) solves the case for several values of its parameters.
+
 ## Errors
 
 | Code | When |

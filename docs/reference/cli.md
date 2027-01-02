@@ -116,9 +116,21 @@ It solves the case on its own mesh, the finest, and on coarser ones: three meshe
 
 The runs, `study.json` and its report, `study.md` and `study.html`, go into `runs/<case name>-<n>` or the `--output` directory. `--wall-time` bounds each run.
 
+## Sweeps
+
+`omsys sweep` solves a case for several values of its [parameters](parameters.md) ([ADR 0126](../adr/0126-parameter-sweeps.md)):
+
+```bash
+omsys sweep case.yaml --vary "size=5 mm, 10 mm" --vary "k=15 W/(m*K), 45 W/(m*K)" --quantity "max temperature"
+```
+
+Each `--vary` names a parameter of the case and its values. With more than one, every combination is solved, here four. A quantity is written as for a [mesh study](#mesh-studies).
+
+Every point is checked before the first is solved. Each has a run directory of its own, `point-<n>`, and its case in `cases/`. A point that fails gives the error `sweep.point_failed` and no values, and the others are solved all the same. The table of parameters and quantities is in `sweep.csv`, `sweep.json` and the report, `sweep.md` and `sweep.html`.
+
 ## Jobs
 
-`omsys start` runs `omsys run`, `omsys verify` or `omsys study` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
+`omsys start` runs `omsys run`, `omsys verify`, `omsys study` or `omsys sweep` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
 
 ```bash
 omsys start run case.yaml --backend fenicsx
