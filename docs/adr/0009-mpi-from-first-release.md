@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
+- Amended by: [0128](0128-no-partitioning-preferences.md) (no partitioning preferences)
 
 ## Context
 
