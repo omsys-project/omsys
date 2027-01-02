@@ -51,10 +51,11 @@ from typing import Any, Literal
 from jsonschema import Draft202012Validator
 
 from omsys import __version__
-from omsys.model.catalog import catalog_entries, character_of
+from omsys.model.catalog import catalog_entries
 from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.generated import plain
+from omsys.model.generated.omsys_v0_1 import WeakForm
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
 from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
@@ -1354,8 +1355,7 @@ class _Record:
         result = {}
         for name, block in self.si.case.physics.items():
             physics = block.root.type
-            changing = self.si.changing_properties(plain(name))
-            character = character_of(physics, analysis, changing)
+            character = self.si.character(plain(name))
             assert character is not None, "validation refuses an analysis a physics lacks"
             result[name] = {"physics": physics, **character}
         return result
@@ -1418,7 +1418,10 @@ def _catalog_fields(si: SICase) -> dict[str, tuple[str, str]]:
     for block in si.case.physics.values():
         physics = block.root.type
         for entry in entries[physics]["x-omsys-catalog"]["fields"]:
-            fields[entry["name"]] = (physics, entry["dimension"])
+            dimension = entry["dimension"]
+            if isinstance(block.root, WeakForm):
+                dimension = plain(block.root.quantity)
+            fields[entry["name"]] = (physics, dimension)
     return fields
 
 

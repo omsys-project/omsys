@@ -1,0 +1,16 @@
+# issue: units.offset_unit "/physics/body/coefficients/u_air"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+physics:
+  body:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients: {k: 45 W/(m*K), h: 10 W/(m^2*K), q: 1e4 W/m^3, u_air: 20 degC}
+    integrals:
+      - {over: domain, integrand: "k*dot(grad(u), grad(v)) - q*v"}
+      - {over: xmax, integrand: "h*(u - u_air)*v"}
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 300 K}

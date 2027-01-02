@@ -64,6 +64,7 @@ def petsc_options_for(problem: FenicsxProblem, ranks: int) -> dict[str, Any]:
     """Return every PETSc option the solver sets: omsys's, then the case's own."""
     vector = problem.elasticity is not None
     options = petsc_options(problem.linear, ranks, vector=vector)
-    if problem.nonlinear is not None and problem.linear.method == "iterative":
-        options["ksp_type"] = "gmres"  # the Jacobian is not symmetric (ADR 0110)
+    unsymmetric = problem.nonlinear is not None or problem.weak is not None
+    if unsymmetric and problem.linear.method == "iterative":
+        options["ksp_type"] = "gmres"  # a Jacobian and a weak form need not be symmetric
     return options | dict(problem.petsc_options)

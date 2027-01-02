@@ -60,6 +60,8 @@ MOTION_FIELDS = ("displacement", "velocity", "stress", "von_mises_stress")
 """Those of an elastic body in time (ADR 0119)."""
 PLASTIC_FIELDS = (*ELASTICITY_FIELDS, "equivalent_plastic_strain")
 """Those of a body that yields (ADR 0122)."""
+WEAK_FIELDS = ("solution",)
+"""That of a weak form of the user's own (ADR 0129)."""
 
 
 class ElasticCondition(Message):
@@ -190,11 +192,47 @@ class NewtonSettings(Message):
     max_iterations: int = 50
 
 
-class PhysicsProblem(Message):
-    """Heat conduction or linear elasticity on a mesh.
+class FormIntegral(Message):
+    """One integral of a weak form (ADR 0129)."""
 
-    ``elasticity`` is set for linear elasticity; otherwise the problem is heat
-    conduction, with ``blocks`` and the fields after it.
+    pointer: str
+    region: str
+    tag: int
+    boundary: bool
+    """Whether it is over a boundary; otherwise it is over every domain of the problem."""
+    integrand: str
+    """As written and checked; ``omsys.model.weak_forms.parse_integrand`` gives its tree."""
+
+
+class FormCondition(Message):
+    """A prescribed value of the unknown of a weak form."""
+
+    pointer: str
+    region: str
+    tag: int
+    value: Value
+
+
+class WeakProblem(Message):
+    """A weak form of the user's own for one scalar unknown at rest (ADR 0129)."""
+
+    coefficients: dict[str, float] = Field(default_factory=dict)
+    """In SI."""
+    integrals: list[FormIntegral] = Field(min_length=1)
+    initial_guess: Value | None = None
+    conditions: list[FormCondition] = Field(default_factory=list)
+
+    @property
+    def placed(self) -> list[FormIntegral | FormCondition]:
+        """What needs a boundary of the mesh."""
+        return [*self.conditions, *(i for i in self.integrals if i.boundary)]
+
+
+class PhysicsProblem(Message):
+    """Heat conduction, a solid or a weak form on a mesh.
+
+    ``elasticity`` is set for a solid and ``weak`` for a weak form; otherwise the problem is
+    heat conduction, with ``blocks`` and the fields after it.
     """
 
     mesh: str
@@ -205,6 +243,7 @@ class PhysicsProblem(Message):
     domains: list[Domain] = Field(min_length=1)
     """Where the physics is solved, each part with its material (ADR 0111)."""
     elasticity: Elasticity | None = None
+    weak: WeakProblem | None = None
     blocks: list[HeatBlock] = Field(default_factory=list)
     """The heat_transfer blocks solved together: one, or two as one system (ADR 0124)."""
     conditions: list[Condition] = Field(default_factory=list)
@@ -214,8 +253,12 @@ class PhysicsProblem(Message):
     """Set for a nonlinear problem (ADR 0110)."""
 
     @property
-    def boundary_conditions(self) -> Sequence[Condition | ElasticCondition]:
-        """The boundary conditions, of either physics."""
+    def boundary_conditions(
+        self,
+    ) -> Sequence[Condition | ElasticCondition | FormIntegral | FormCondition]:
+        """What is given on boundaries, of whichever physics."""
+        if self.weak is not None:
+            return self.weak.placed
         return self.conditions if self.elasticity is None else self.elasticity.conditions
 
 
@@ -305,8 +348,8 @@ def boundary_not_in_mesh(condition: Placed) -> Issue:
     """Return the issue of a condition that would be dropped: its region has no facets."""
     return Issue(
         "backend.boundary_not_in_mesh",
-        f"{condition.pointer}/boundary",
-        f"the boundary {condition.region!r} has no facets in the mesh, so its condition "
-        "would have no effect",
+        f"{condition.pointer}/{'over' if isinstance(condition, FormIntegral) else 'boundary'}",
+        f"the boundary {condition.region!r} has no facets in the mesh, so what is given "
+        "there would have no effect",
         found=condition.region,
     )

@@ -1,0 +1,20 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [0.1, 0.05]}
+mesh: {generator: gmsh, size: 0.0125}
+physics:
+  wall:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients:
+      k: 20 W/(m*K)
+      emissivity: 0.8
+      sigma: 5.670374419e-8 W/(m^2*K^4)
+      u_sky: 300 K
+    integrals:
+      - {over: domain, integrand: "k*dot(grad(u), grad(v))"}
+      - {over: xmax, integrand: "emissivity*sigma*(u^4 - u_sky^4)*v"}
+    initial_guess: 400 K
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 512.338734735744 K}

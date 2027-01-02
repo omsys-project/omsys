@@ -228,6 +228,7 @@ returns this list.
 | `units.bare_number` | warning | A plain number, read as SI (reported in strict mode only). | Give the value with a unit to make it explicit. |
 | `units.below_absolute_zero` | error | An absolute temperature is below 0 K. | Give a temperature of at least 0 K. |
 | `units.delta_for_absolute` | error | A temperature-difference unit is used for an absolute temperature. | Use K, degC or degF. |
+| `units.offset_unit` | error | A coefficient of a weak form is in a unit whose zero is not zero, such as degC, and nothing says whether it is a temperature or a difference of two. | Give it in K. |
 | `units.unknown_unit` | error | A unit is not known, or the value is not a number with a unit. | Write a number followed by a unit, e.g. `2 mm`, `20 degC`, `45 W/(m*K)`. |
 | `units.wrong_dimension` | error | A unit has the wrong dimension for this quantity. | Use a unit of the dimension in `expected`. |
 | `verify.invalid_benchmark` | error | The benchmark file is not a valid omsys-benchmark/v1 file, or the case it names cannot be read or refined. | Correct the benchmark at the pointer given; `omsys schema benchmark` prints its schema. |
@@ -236,3 +237,9 @@ returns this list.
 | `verify.reader_unavailable` | error | Measuring results needs numpy and h5py, which are not installed. | Install omsys with its verify extra: pip install 'omsys[verify]'. |
 | `verify.rule_failed` | error | A benchmark rule was not met, or could not be evaluated. | Investigate the backend or the benchmark; changing a tolerance needs review (ADR 0032). |
 | `verify.unsupported_result` | error | A result cannot be measured: it lacks the field or the step asked for, is not in one piece, holds non-finite values, has no node at a published value's point, does not hold a published profile's points or component, or, for the L2 norm, is not on linear triangles or tetrahedra. | Measure a result the error measure reads (ADR 0062). |
+| `weak_form.no_unknown` | error | No integral over the block's region has the unknown. | Add the integral that says what `u` does inside the region. |
+| `weak_form.not_determined` | error | The form and the conditions leave the unknown open up to a constant. | Add a `value` condition on some boundary. |
+| `weak_form.not_linear_in_v` | error | The test function is missing from a term, stands in it twice, or is inside a function. | Write every term with `v` or `grad(v)` once. |
+| `weak_form.reserved_name` | error | A coefficient has a name that already means something in a weak form, such as `u` or `pi`. | Give the coefficient another name. |
+| `weak_form.wrong_dimension` | error | What is added up, or the integrals of a form, have different physical dimensions. | Check the units of the coefficients, and that no factor is missing. |
+| `weak_form.wrong_rank` | error | A vector stands where a scalar is needed or the other way round, or two vectors have different numbers of components. | Use `dot(a, b)` for the product of two vectors; the integrand must be a scalar. |

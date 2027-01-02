@@ -1,0 +1,35 @@
+benchmark: omsys-benchmark/v1
+title: Transport with diffusion and decay, stated as a weak form
+description: >-
+  An equation the catalog does not have, whose system is not symmetric. The L2 error must fall as
+  h^2.
+problem: |
+  A substance is carried by a flow, spreads and decays on the unit square:
+
+  $$-D\,\Delta u + \mathbf{b} \cdot \nabla u + r\,u = f, \qquad D = 1\ \mathrm{m^2/s},\quad \mathbf{b} = (10, 5)\ \mathrm{m/s},\quad r = 3\ \mathrm{1/s},$$
+
+  with $u$ prescribed on all four sides. The case file states it as the sum of integrals
+
+  $$\int_\Omega D\, \nabla u \cdot \nabla v + (\mathbf{b} \cdot \nabla u)\, v + r\,u\,v - f\,v \,\mathrm{d}x = 0.$$
+
+  The manufactured solution is $u = 1 + \sin(\pi x)\cos(\pi y)$, which gives
+
+  $$f = 2\pi^2 D \sin(\pi x)\cos(\pi y) + \pi b_x \cos(\pi x)\cos(\pi y) - \pi b_y \sin(\pi x)\sin(\pi y) + r\,u.$$
+source: >-
+  Method of manufactured solutions: P. J. Roache, "Code verification by the method of
+  manufactured solutions", J. Fluids Eng. 124(1), 4-10, 2002. L2 error of linear
+  Lagrange elements of order h^2: S. C. Brenner and L. R. Scott, "The mathematical
+  theory of finite element methods", 3rd ed., Springer, 2008, chapter 5.
+case: advection_diffusion_reaction.case.yaml
+exact:
+  solution: "1 + sin(pi*x)*cos(pi*y)"
+refinement:
+  pointer: /mesh/size
+  values: [0.0625, 0.03125, 0.015625]
+rules:
+  - rule: convergence_rate
+    field: solution
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

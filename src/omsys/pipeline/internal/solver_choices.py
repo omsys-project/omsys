@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from omsys.model.catalog import character_of
 from omsys.model.errors import ErrorCode, register
 from omsys.model.generated import plain
 from omsys.pipeline.interfaces import SICase, SolverChoices
@@ -23,9 +22,8 @@ time-out is not retried, and neither is a failed check after the solve."""
 def characters(si: SICase) -> list[dict[str, Any]]:
     """Return the character of each physics block, for the case's analysis."""
     found = []
-    for name, block in (si.case.physics or {}).items():
-        changing = si.changing_properties(plain(name))
-        character = character_of(plain(block.root.type), si.analysis, changing)
+    for name in si.case.physics or {}:
+        character = si.character(plain(name))
         if character is not None:
             found.append(character)
     return found

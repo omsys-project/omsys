@@ -1,0 +1,21 @@
+# Manufactured solution u = 1 + sin(pi x) cos(pi y), with x and y over a length L of 1 m.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.0625}  # the benchmark sets it for each level
+physics:
+  transport:
+    type: weak_form
+    region: domain
+    quantity: dimensionless
+    coefficients: {D: 1 m^2/s, bx: 10 m/s, by: 5 m/s, r: 3 1/s, L: 1 m}
+    integrals:
+      - {over: domain, integrand: "D*dot(grad(u), grad(v)) + dot(vector(bx, by), grad(u))*v + r*u*v"}
+      - {over: domain, integrand: "-2*D*(pi/L)^2*sin(pi*x/L)*cos(pi*y/L)*v"}
+      - {over: domain, integrand: "-pi/L*(bx*cos(pi*x/L)*cos(pi*y/L) - by*sin(pi*x/L)*sin(pi*y/L))*v"}
+      - {over: domain, integrand: "-r*(1 + sin(pi*x/L)*cos(pi*y/L))*v"}
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 1}
+      - {boundary: xmax, type: value, value: 1}
+      - {boundary: ymin, type: value, value: {expression: "1 + sin(pi*x)*cos(pi*y)"}}
+      - {boundary: ymax, type: value, value: {expression: "1 + sin(pi*x)*cos(pi*y)"}}

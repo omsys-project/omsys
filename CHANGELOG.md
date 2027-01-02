@@ -119,6 +119,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - A flow and a solid that it deforms: an `incompressible_flow` block on OpenFOAM gives its `force` to a `linear_elasticity` block on FEniCSx, whose `displacement` moves the flow's boundary and mesh (ADR 0125).
 - `omsys sweep`, and the MCP tool `sweep`: solve a case for every combination of some parameters' values, and give the quantities asked for as one table (ADR 0126).
 - Every run draws its result fields, and its report shows them. `omsys picture`, and the MCP tool `picture`, which returns the image, draw any component, step and, in three dimensions, the inside (ADR 0127).
+- Weak forms: a physics block of type `weak_form` states an equation of your own for one scalar unknown at rest, as integrals with coefficients that carry units. omsys parses it as data, checks its dimensions, its shape and that something determines the unknown (`weak_form.*`, `units.offset_unit`), finds whether it is linear, and FEniCSx solves it, with Newton's iteration where needed (ADR 0129).
 - Evaluation plan (proposed; a pilot of 12 sessions has run): why omsys may help an AI agent, which part of that is not shown yet, and an experiment of 18 problems comparing an agent with omsys, with the engines alone and with no tools (`docs/evaluation`).
 
 ### Changed

@@ -22,6 +22,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | | `linear_elasticity`, at rest or in time ([ADR 0119](../../adr/0119-elastic-bodies-in-time.md)): displacement (by component), symmetry on a plane in any direction ([ADR 0118](../../adr/0118-planes-of-symmetry.md)), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); in a coupled run, [the force of a flow](../coupling.md#a-flow-and-a-solid-that-deforms); plane stress or plane strain in 2D |
 | | `hyperelasticity` ([ADR 0121](../../adr/0121-large-deformations.md)): large deformations of a compressible neo-Hookean body, in 3D or plane strain, with the same conditions; a pressure follows the deformed boundary |
 | | `plasticity` ([ADR 0122](../../adr/0122-materials-that-yield.md)): small deformations of a body that yields by the von Mises criterion with linear isotropic hardening, in 3D or plane strain, with the same conditions |
+| | `weak_form`: an equation of your own for one scalar unknown, steady, with Newton's iteration where it is not linear ([weak forms](../weak-forms.md), [ADR 0129](../../adr/0129-weak-forms.md)) |
 | Material properties | `heat_transfer`: constant, or varying with the position or the temperature. `linear_elasticity`, `hyperelasticity` and `plasticity`: constant, or varying with the position ([materials](../materials.md#properties-that-vary)) |
 | Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: the same, with Crank–Nicolson when the case names no scheme. `hyperelasticity`: steady. `plasticity`: a history of loads in `t`, without inertia, with `solver.time` |
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
@@ -31,9 +32,10 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Solver choices | yes: applies omsys's choices from the mathematical character where the case says nothing, and records `chosen_by` ([ADR 0080](../../adr/0080-solver-choices-and-retries.md)) |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
 | Domains | several in one physics, each with its material ([materials](../materials.md#several-materials-in-one-physics)) |
-| Characters | linear, and nonlinear for a property that depends on the temperature for large deformations and for a body that yields; elliptic (steady) and parabolic (transient) |
+| Characters | linear, and nonlinear for a property that depends on the temperature, for large deformations, for a body that yields and for some weak forms; elliptic, parabolic, hyperbolic, and unclassified (weak forms) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
 | | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`, and in time `velocity.vtkhdf`: and for `plasticity` `equivalent_plastic_strain.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
+| | `solution.vtkhdf`: the unknown of a `weak_form`, at the mesh nodes |
 
 The stress is a derivative of the displacement, discontinuous between elements. It and the von Mises stress are each projected in L2 onto continuous Lagrange elements of the mesh order, which smooths them; the run record says so in `backend.settings.stress`. The von Mises stress is projected on its own, not recomputed from the projected stress.
 
@@ -42,7 +44,7 @@ The stress is a derivative of the displacement, discontinuous between elements. 
 | `solver.linear` | PETSc |
 |---|---|
 | left out, or `method: direct` | LU through MUMPS |
-| `method: iterative` | conjugate gradients with BoomerAMG; for `linear_elasticity`, GAMG with the rigid-body modes |
+| `method: iterative` | conjugate gradients with BoomerAMG; for `linear_elasticity`, GAMG with the rigid-body modes; GMRES where the system is not symmetric, as for a nonlinear problem or a weak form |
 | `preconditioner: jacobi` / `ilu` / `none` | Jacobi; ILU (block Jacobi with ILU on more than one rank); none |
 
 `relative_tolerance` and `max_iterations` apply to the iterative method, with defaults 1e-10 and 1000.

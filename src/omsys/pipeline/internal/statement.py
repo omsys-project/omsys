@@ -14,6 +14,7 @@ from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.domains import domains_of
+from omsys.model.pointers import escape
 from omsys.model.validation import SOLIDS, blocks_taken_from
 
 from ..interfaces import SICase
@@ -255,6 +256,8 @@ class _Words:
         entry = catalog_entries()[block["type"]][CATALOG_KEY]
         plane = f" In plane {block['plane']}." if block.get("plane") else ""
         sentences = [f"`{name}`: {entry['summary']}{plane}"]
+        if block["type"] == "weak_form":
+            return sentences + self.form(name, block)
         for region, of in domains_of(block).items():
             at, material = f"/materials/{of}", self.case["materials"][of]
             needed = [p["name"] for p in entry["material_properties"] if p["name"] in material]
@@ -286,6 +289,22 @@ class _Words:
                 written = self.vector(f"/physics/{name}/{key}", block[key])
                 sentences.append(f"At the start the {key.removeprefix('initial_')} is {written}.")
         return sentences
+
+    def form(self, name: str, block: Case) -> list[str]:
+        """Say a weak form of the user's own (ADR 0129)."""
+        at = f"/physics/{name}"
+        given = block.get("coefficients") or {}
+        sentences = [f"The unknown `u` is a {block['quantity'].replace('_', ' ')}."]
+        if given:
+            written = ", ".join(
+                f"`{c}` = {self.written(f'{at}/coefficients/{escape(c)}', v)}"
+                for c, v in given.items()
+            )
+            sentences.append(f"With {written}.")
+        integrals = " + ".join(
+            f"∫ `{i['integrand']}` over `{i['over']}`" for i in block["integrals"]
+        )
+        return [*sentences, f"For every test function `v`, {integrals} = 0."]
 
     def load(self, load: Case) -> str:
         written = self.vector(load["_at"], load["_value"])
@@ -338,6 +357,8 @@ class _Words:
                     if zero
                     else f"velocity of {self.vector(f'{at}/value', given)}"
                 )
+            elif kind == "value":
+                text = f"`u` held at {self.vector(f'{at}/value', c['value'])}"
             elif kind == "slip":
                 text = "nothing flows through, and nothing holds the fluid back along it"
             elif kind == "pressure" and block["type"] not in SOLIDS:

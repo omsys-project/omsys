@@ -146,13 +146,13 @@ class _Token:
     column: int
 
 
-def _tokens(text: str) -> list[_Token]:
+def _tokens(text: str, pattern: re.Pattern[str]) -> list[_Token]:
     tokens: list[_Token] = []
     position = 0
     while position < len(text):
         if text[position:].strip() == "":
             break
-        match = _TOKEN.match(text, position)
+        match = pattern.match(text, position)
         if match is None or match.end() == position:
             column = position + len(text[position:]) - len(text[position:].lstrip()) + 1
             raise ExpressionError(
@@ -175,9 +175,13 @@ def _tokens(text: str) -> list[_Token]:
 
 
 class _Parser:
+    """The parser of expressions; that of weak forms adds to it (ADR 0129)."""
+
+    pattern = _TOKEN
+
     def __init__(self, text: str, variables: tuple[str, ...] = VARIABLES) -> None:
         self.variables = variables
-        self.tokens = _tokens(text)
+        self.tokens = _tokens(text, self.pattern)
         self.index = 0
         self.depth = 0
         self.heights: dict[int, int] = {}
@@ -236,6 +240,14 @@ class _Parser:
     def binary(self, op: Operator, left: ExpressionNode, right: ExpressionNode) -> ExpressionNode:
         return self.grown(BinaryNode(op=op, left=left, right=right), left, right)
 
+    def number(self, value: float) -> ExpressionNode:
+        """Make the node of a number."""
+        return NumberNode(value=value)
+
+    def negate(self, operand: ExpressionNode) -> ExpressionNode:
+        """Make the node of a part with the other sign."""
+        return self.grown(NegateNode(operand=operand), operand)
+
     def parse(self) -> ExpressionNode:
         node = self.expression()
         if self.token.kind != "end":
@@ -262,7 +274,7 @@ class _Parser:
             operand = self.nested(self.unary)
             if sign == "+":
                 return operand
-            return self.grown(NegateNode(operand=operand), operand)
+            return self.negate(operand)
         return self.power()
 
     def power(self) -> ExpressionNode:
@@ -281,7 +293,7 @@ class _Parser:
                 raise ExpressionError(
                     "expression.syntax_error", "number too large", token.column, found=token.text
                 )
-            return NumberNode(value=value)
+            return self.number(value)
         if token.text == "(":
             self.take()
             node = self.nested(self.expression)
@@ -340,6 +352,12 @@ def parse_expression(text: str, variables: tuple[str, ...] = VARIABLES) -> Expre
     if not text.strip():
         raise ExpressionError("expression.syntax_error", "the expression is empty", 1)
     return _Parser(text, variables).parse()
+
+
+def evaluate_constant(name: str) -> float:
+    """Return the value of one of ``CONSTANTS``."""
+    assert name in CONSTANTS
+    return math.pi
 
 
 def variables_of(node: ExpressionNode) -> set[str]:

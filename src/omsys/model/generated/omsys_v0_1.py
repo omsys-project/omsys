@@ -260,6 +260,72 @@ class SlipCondition(BaseModel):
     type: Literal["slip"]
 
 
+class UnknownQuantity(
+    RootModel[
+        Literal[
+            "length",
+            "time",
+            "temperature",
+            "temperature_difference",
+            "density",
+            "thermal_conductivity",
+            "specific_heat_capacity",
+            "thermal_expansion",
+            "heat_flux",
+            "heat_transfer_coefficient",
+            "power_density",
+            "stress",
+            "force_density",
+            "velocity",
+            "acceleration",
+            "dynamic_viscosity",
+            "angle",
+            "dimensionless",
+        ]
+    ]
+):
+    root: Annotated[
+        Literal[
+            "length",
+            "time",
+            "temperature",
+            "temperature_difference",
+            "density",
+            "thermal_conductivity",
+            "specific_heat_capacity",
+            "thermal_expansion",
+            "heat_flux",
+            "heat_transfer_coefficient",
+            "power_density",
+            "stress",
+            "force_density",
+            "velocity",
+            "acceleration",
+            "dynamic_viscosity",
+            "angle",
+            "dimensionless",
+        ],
+        Field(title="UnknownQuantity"),
+    ]
+    """
+    What the unknown `u` is, which gives it its unit.
+    """
+
+
+class WeakFormIntegral(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    over: Name
+    """
+    The region of the block, or a boundary region.
+    """
+    integrand: Annotated[StrictStr, Field(min_length=1, pattern="^[0-9A-Za-z_+\\-*/^(),.\\s]+$")]
+    """
+    A formula with `v` or `grad(v)` once in every term. Besides the grammar of expressions it has the unknown `u`, the test function `v`, `grad(u)`, `grad(v)`, `dot(a, b)`, `vector(a, b)` or `vector(a, b, c)`, the coefficients by name, and on a boundary its outward unit normal `n`.
+    """
+
+
 class Exchange(BaseModel):
     """One field one block gives the other on the interface."""
 
@@ -750,6 +816,18 @@ class OpenBoundaryCondition(BaseModel):
     """
 
 
+class ValueCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["value"]
+    value: Annotated[ScalarField, Field(json_schema_extra={"x-omsys-dimension": "of_the_unknown"})]
+    """
+    Prescribed value of the unknown.
+    """
+
+
 class Coupling(BaseModel):
     """What two physics blocks exchange across an interface, and how strongly they are coupled."""
 
@@ -966,6 +1044,10 @@ class ThermalFlowBc(
         | HeatFluxCondition,
         Field(title="ThermalFlowBoundaryCondition"),
     ]
+
+
+class WeakFormBc(RootModel[ValueCondition]):
+    root: Annotated[ValueCondition, Field(title="WeakFormBoundaryCondition")]
 
 
 class TimeStepping(BaseModel):
@@ -1243,6 +1325,47 @@ class ThermalFlow(BaseModel):
     """
 
 
+class WeakForm(BaseModel):
+    """An equation of the user's own, stated as a weak form (catalog entry `weak_form`, ADR 0129)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["weak_form"]
+    region: Name
+    """
+    The domain region the equation holds on.
+    """
+    quantity: Annotated[UnknownQuantity, Field(title="UnknownQuantity")]
+    """
+    What the unknown `u` is, which gives it its unit.
+    """
+    coefficients: (
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", strict=True)],
+            Quantity,
+        ]
+        | None
+    ) = None
+    """
+    The constants the integrands use, by name, each with its unit. A number without a unit has no dimension.
+    """
+    integrals: Annotated[list[WeakFormIntegral], Field(min_length=1)]
+    """
+    The integrals whose sum is zero for every test function `v`.
+    """
+    initial_guess: Annotated[
+        ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "of_the_unknown"})
+    ] = None
+    """
+    Where the iteration of a form that is not linear in `u` starts. Default 0.
+    """
+    boundary_conditions: list[WeakFormBc] | None = None
+    """
+    Values of the unknown on boundary regions. Elsewhere the integrals alone say what happens.
+    """
+
+
 class Solver(BaseModel):
     """Solver settings common to every backend (ADR 0022, ADR 0055). A run is transient when `time` is given, steady otherwise. Settings left out are chosen by omsys or the backend, and recorded in the run record."""
 
@@ -1296,6 +1419,7 @@ class PhysicsBlock(
         | Plasticity
         | IncompressibleFlow
         | ThermalFlow
+        | WeakForm
     ]
 ):
     root: Annotated[
@@ -1304,7 +1428,8 @@ class PhysicsBlock(
         | Hyperelasticity
         | Plasticity
         | IncompressibleFlow
-        | ThermalFlow,
+        | ThermalFlow
+        | WeakForm,
         Field(title="PhysicsBlock"),
     ]
     """

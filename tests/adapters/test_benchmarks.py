@@ -27,7 +27,7 @@ NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark
 ONE_PROCESS = "backend.unsupported_resources"  # MFEM runs on one process (ADR 0070)
 STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 NO_SYMMETRY = "backend.unsupported_boundary_condition"  # on MFEM (ADR 0118)
-NO_FLOW = NO_SOLIDS = NONLINEAR_SOLID = "backend.unsupported_physics"  # by the engine
+NO_FLOW = NO_SOLIDS = NO_FORMS = NONLINEAR_SOLID = "backend.unsupported_physics"  # by the engine
 SIMPLICES_ONLY = "mfem.unsupported_element"  # MFEM sees the cells once the mesh is there
 NO_COUPLING = "backend.unsupported_coupling"
 NOT_OF_TEMPERATURE = "backend.unsupported_property"  # MFEM solves linear problems (ADR 0110)
@@ -53,6 +53,7 @@ REFUSED = {
     "mfem": {
         **{name: NO_FLOW for name in FLOWS},
         **{name: NO_COUPLING for name in COUPLED},
+        **{name: NO_FORMS for name in NAMES if name.startswith("weak_form/")},
         "heat_transfer/adaptive_steps": STEADY_ONLY,
         "heat_transfer/conductivity_of_temperature": NOT_OF_TEMPERATURE,
         "heat_transfer/conductivity_table": NOT_OF_TEMPERATURE,

@@ -495,6 +495,39 @@ register(
         "A material is not used by any physics, so its properties cannot be checked.",
         "Use it in a physics block or remove it.",
     ),
+    # Weak forms (ADR 0129).
+    _e(
+        "weak_form.reserved_name",
+        "A coefficient has a name that already means something in a weak form, such as "
+        "`u` or `pi`.",
+        "Give the coefficient another name.",
+    ),
+    _e(
+        "weak_form.wrong_rank",
+        "A vector stands where a scalar is needed or the other way round, or two vectors have "
+        "different numbers of components.",
+        "Use `dot(a, b)` for the product of two vectors; the integrand must be a scalar.",
+    ),
+    _e(
+        "weak_form.wrong_dimension",
+        "What is added up, or the integrals of a form, have different physical dimensions.",
+        "Check the units of the coefficients, and that no factor is missing.",
+    ),
+    _e(
+        "weak_form.not_linear_in_v",
+        "The test function is missing from a term, stands in it twice, or is inside a function.",
+        "Write every term with `v` or `grad(v)` once.",
+    ),
+    _e(
+        "weak_form.no_unknown",
+        "No integral over the block's region has the unknown.",
+        "Add the integral that says what `u` does inside the region.",
+    ),
+    _e(
+        "weak_form.not_determined",
+        "The form and the conditions leave the unknown open up to a constant.",
+        "Add a `value` condition on some boundary.",
+    ),
     # Units (ADR 0049).
     _e(
         "units.unknown_unit",
@@ -515,6 +548,12 @@ register(
         "units.below_absolute_zero",
         "An absolute temperature is below 0 K.",
         "Give a temperature of at least 0 K.",
+    ),
+    _e(
+        "units.offset_unit",
+        "A coefficient of a weak form is in a unit whose zero is not zero, such as degC, and "
+        "nothing says whether it is a temperature or a difference of two.",
+        "Give it in K.",
     ),
     _e(
         "units.bare_number",

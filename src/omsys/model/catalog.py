@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from omsys.model.dimensions import DIMENSIONS
+from omsys.model.dimensions import DIMENSIONS, OF_THE_UNKNOWN
 from omsys.model.schema import load_schema
 
 CATALOG_KEY = "x-omsys-catalog"
@@ -50,6 +50,8 @@ def character_of(
 
 
 def _unit(dimension: str) -> str:
+    if dimension == OF_THE_UNKNOWN:
+        return "that of `quantity`"
     return f"`{DIMENSIONS[dimension].si_unit}`"
 
 

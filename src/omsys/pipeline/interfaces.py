@@ -30,12 +30,13 @@ from pydantic import (
     field_serializer,
 )
 
-from omsys.model.catalog import CATALOG_KEY, catalog_entries
+from omsys.model.catalog import CATALOG_KEY, catalog_entries, character_of
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.expressions import ExpressionNode, variables_of
 from omsys.model.generated import plain
-from omsys.model.generated.omsys_v0_1 import CaseFile, PropertyTable
+from omsys.model.generated.omsys_v0_1 import CaseFile, PropertyTable, WeakForm
 from omsys.model.pointers import escape
+from omsys.model.weak_forms import is_linear
 
 if TYPE_CHECKING:
     from omsys.model.validation import ValidationResult
@@ -65,8 +66,9 @@ Platform = Literal["linux-64", "linux-aarch64", "osx-64", "osx-arm64", "win-64"]
 """Operating system and processor, named as conda names its platforms."""
 Linearity = Literal["linear", "nonlinear"]
 """Whether a problem is linear in its unknowns (ADR 0036)."""
-EquationType = Literal["elliptic", "parabolic", "hyperbolic"]
-"""The kinds of equation in a catalog entry's mathematical character (ADR 0036)."""
+EquationType = Literal["elliptic", "parabolic", "hyperbolic", "unclassified"]
+"""The kinds of equation in a catalog entry's mathematical character (ADR 0036). An equation of
+the user's own is ``unclassified`` (ADR 0129)."""
 
 MANIFEST_SCHEMA_ID = "https://omsys-project.github.io/omsys/schemas/manifest-v1.schema.json"
 
@@ -246,7 +248,8 @@ class SICase(Message):
         several = getattr(physics, "materials", None)
         if several is not None:
             return {plain(region): plain(material) for region, material in plain(several).items()}
-        return {plain(physics.region): plain(physics.material)}
+        # A weak form has no material, and its domain the empty name (ADR 0129).
+        return {plain(physics.region): plain(getattr(physics, "material", ""))}
 
     def property_form(self, material: str, name: str) -> PropertyForm:
         """Return what a material's property depends on (ADR 0110)."""
@@ -270,6 +273,20 @@ class SICase(Message):
             if "temperature" in prop.get("varies_with", [])
             and any(self.property_form(m, prop["name"]) == "temperature" for m in materials)
         ]
+
+    def character(self, block: str) -> dict[str, Any] | None:
+        """Return the mathematical character of a physics block, None if it has none.
+
+        That of the catalog, made nonlinear where a property depends on the unknown (ADR 0110)
+        or a weak form is not linear in it (ADR 0129).
+        """
+        physics = {plain(name): b.root for name, b in self.case.physics.items()}[block]
+        found = character_of(physics.type, self.analysis, self.changing_properties(block))
+        if found is None or not isinstance(physics, WeakForm):
+            return found
+        written = physics.model_dump(mode="json", exclude_unset=True)
+        linear = is_linear(written)
+        return found | {"linearity": "linear" if linear else "nonlinear"}
 
     @property
     def analysis(self) -> Analysis:
@@ -376,7 +393,8 @@ class CharacterSupport(Message):
 
     linearity: list[Linearity] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
     types: list[EquationType] = Field(min_length=1, json_schema_extra={"uniqueItems": True})
-    """Elliptic (steady), parabolic (diffusive transient), hyperbolic (waves)."""
+    """Elliptic (steady), parabolic (diffusive transient), hyperbolic (waves), unclassified (a
+    weak form of the user's own)."""
 
 
 class Manifest(Message):

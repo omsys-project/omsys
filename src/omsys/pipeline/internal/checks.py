@@ -769,7 +769,12 @@ def balance(
     entry = catalog_entries().get(kind, {}).get(CATALOG_KEY, {})
     law = entry.get("balance")
     if law is None or kind not in BALANCES:
-        return Check("balance", "not_checked", f"omsys has no balance for {kind}", name)
+        why = (
+            "omsys does not know what an equation of the user's own conserves"
+            if kind == "weak_form"
+            else f"omsys has no balance for {kind}"
+        )
+        return Check("balance", "not_checked", why, name)
     unit = law["unit"]
     details: dict[str, Any] = {"quantity": law["name"], "unit": unit, "tolerance": TOLERANCE}
     if sum(1 for b in case["physics"].values() if b["type"] == kind) > len(blocks):

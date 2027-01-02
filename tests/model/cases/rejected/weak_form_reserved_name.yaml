@@ -1,0 +1,16 @@
+# issue: weak_form.reserved_name "/physics/body/coefficients/n"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+physics:
+  body:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients: {k: 45 W/(m*K), n: 2}
+    integrals:
+      - {over: domain, integrand: "k*dot(grad(u), grad(v)) - q*v"}
+      - {over: xmax, integrand: "h*(u - u_air)*v"}
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 300 K}

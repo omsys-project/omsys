@@ -1,0 +1,15 @@
+# issue: expression.unknown_name "/physics/body/integrals/0/integrand"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+physics:
+  body:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients: {k: 45 W/(m*K)}
+    integrals:
+      - {over: domain, integrand: "k*dot(grad(u), grad(w))"}
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 300 K}

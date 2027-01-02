@@ -45,3 +45,8 @@ DIMENSIONS: dict[str, Dimension] = {
 }
 """Dimension names and their meaning. ``temperature`` is an absolute temperature;
 ``temperature_difference`` has the same dimensionality but no offset (ADR 0013)."""
+
+OF_THE_UNKNOWN = "of_the_unknown"
+"""In place of a name: the dimension a ``weak_form`` block gives its unknown (ADR 0129)."""
+ANY = "any"
+"""In place of a name: whatever the value's own unit has, as a coefficient of a weak form."""

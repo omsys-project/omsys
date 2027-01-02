@@ -1,0 +1,16 @@
+# issue: weak_form.wrong_dimension "/physics/body/integrals/1/integrand"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+physics:
+  body:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients: {k: 45 W/(m*K), q: 1e4 W/m^3}
+    integrals:
+      - {over: domain, integrand: "k*dot(grad(u), grad(v))"}
+      - {over: xmax, integrand: "q*v"}
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 300 K}

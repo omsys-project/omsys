@@ -21,7 +21,7 @@ from typing import Any, Literal
 import pint
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
-from omsys.model.dimensions import DIMENSIONS
+from omsys.model.dimensions import ANY, DIMENSIONS, OF_THE_UNKNOWN
 from omsys.model.domains import domains_of
 from omsys.model.pointers import escape
 from omsys.model.schema import case_validator, load_schema
@@ -36,6 +36,7 @@ IssueKind = Literal[
     "unused_material",
     "bare_number",
     "not_schema_valid",
+    "offset_unit",
 ]
 
 _NUMBER_AND_UNIT = re.compile(
@@ -48,6 +49,7 @@ _SHORT_EXPONENT = re.compile(r"\s*[-+]?\d{1,2}(?!\s*(?:\^|\*\*|\d|\.))")
 ``m^9^9^9`` with Python integers, which would take unbounded time (ADR 0028)."""
 _QUANTITY_REF = "#/$defs/quantity"
 _EXPRESSION_REF = "#/$defs/expression"
+_WEAK_FORM_REF = "#/$defs/weak_form"
 _VECTOR_REFS = ("#/$defs/vector_field", "#/$defs/gravity")
 
 
@@ -127,6 +129,54 @@ def _dimension(name: str) -> Any:
     return _registry().get_dimensionality(DIMENSIONS[name].pint)
 
 
+def _parse(unit: str, expected: str | None) -> Any:
+    """Return pint's unit for ``unit``, or raise UnitError."""
+    text = unit.strip()
+    if text.startswith("/"):
+        text = "1" + text  # "/s" means "1/s" (ADR 0046)
+    if not _UNIT_CHARACTERS.match(text) or any(
+        not _SHORT_EXPONENT.match(text, power.end()) for power in _POWER.finditer(text)
+    ):
+        raise UnitError("unknown_unit", f"{unit!r} is not a unit", expected, unit)
+    try:
+        return _registry().parse_units(text)
+    except Exception as exc:  # pint raises several types, including AssertionError
+        raise UnitError("unknown_unit", f"unknown unit {unit!r}", expected, unit) from exc
+
+
+def dimensionality(name: str) -> Any:
+    """Return the dimension of a name in ``DIMENSIONS``, to calculate with (ADR 0129)."""
+    return _dimension(name)
+
+
+def any_to_si(value: Any) -> tuple[float, Conversion, str, Any]:
+    """Convert a quantity of whatever dimension its own unit has (ADR 0129).
+
+    Return its SI value, the conversion, the SI unit and the dimension. A number without a
+    unit has no dimension. A unit with an offset, such as degC, is refused: nothing says
+    whether a temperature or a difference is meant.
+    """
+    number, unit = _split(value)
+    parsed = _parse(unit or "dimensionless", None)
+    one = _registry().Quantity(1.0, parsed)
+    if not one._is_multiplicative:
+        raise UnitError(
+            "offset_unit",
+            f"{unit!r} may be a temperature or a difference of two; give it in K",
+            "K",
+            unit,
+        )
+    base = one.to_base_units()
+    conversion = Conversion(float(base.magnitude))
+    si = conversion.apply(number)
+    if not math.isfinite(si):
+        raise UnitError(
+            "not_finite", f"{value!r} is not a finite number in SI", "a finite number", str(value)
+        )
+    written = f"{base.units:~C}".replace("**", "^") or "1"
+    return si, conversion, written, parsed.dimensionality
+
+
 def unit_to_si(unit: str, dimension: str) -> Conversion:
     """Return the conversion from ``unit`` to SI for a quantity of ``dimension``.
 
@@ -134,18 +184,7 @@ def unit_to_si(unit: str, dimension: str) -> Conversion:
     """
     expected = DIMENSIONS[dimension]
     ureg = _registry()
-    text = unit.strip()
-    if text.startswith("/"):
-        text = "1" + text  # "/s" means "1/s" (ADR 0046)
-    if not _UNIT_CHARACTERS.match(text) or any(
-        not _SHORT_EXPONENT.match(text, power.end()) for power in _POWER.finditer(text)
-    ):
-        raise UnitError("unknown_unit", f"{unit!r} is not a unit", expected.si_unit, unit)
-    try:
-        parsed = ureg.parse_units(text)
-    except Exception as exc:  # pint raises several types, including AssertionError
-        raise UnitError("unknown_unit", f"unknown unit {unit!r}", expected.si_unit, unit) from exc
-
+    parsed = _parse(unit, expected.si_unit)
     if parsed.dimensionality != _dimension(dimension):
         raise UnitError(
             "wrong_dimension",
@@ -232,11 +271,25 @@ class _Converter:
         self.defs: dict[str, Any] = schema["$defs"]
         self.issues: list[UnitIssue] = []
         self.conversions: list[ConvertedValue] = []
+        self.unknown = ""
+        """The dimension of the unknown of the weak form being converted."""
 
     def error(self, pointer: str, err: UnitError) -> None:
         self.issues.append(UnitIssue(err.kind, "error", pointer, str(err), err.expected, err.found))
 
+    def coefficient(self, value: Any, pointer: str) -> Any:
+        """Convert a coefficient of a weak form, which has the dimension of its own unit."""
+        try:
+            si, conversion, unit, _ = any_to_si(value)
+        except UnitError as err:
+            self.error(pointer, err)
+            return value
+        self.conversions.append(ConvertedValue(pointer, ANY, value, si, unit, conversion))
+        return si
+
     def quantity(self, value: Any, dimension: str, pointer: str) -> Any:
+        if dimension == ANY:
+            return self.coefficient(value, pointer)
         try:
             si, conversion, has_unit = _convert(value, dimension)
         except UnitError as err:
@@ -313,7 +366,11 @@ class _Converter:
         ref = node.get("$ref")
         if ref is not None:
             node = self.defs[ref.removeprefix("#/$defs/")]
+            if ref == _WEAK_FORM_REF:
+                self.unknown = value["quantity"]
         dimension = node.get("x-omsys-dimension", dimension)
+        if dimension == OF_THE_UNKNOWN:
+            dimension = self.unknown
         if ref in (_QUANTITY_REF, _EXPRESSION_REF):
             if dimension is None:
                 raise AssertionError(f"schema gives no dimension for {pointer}")

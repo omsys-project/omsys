@@ -12,3 +12,4 @@ Physics available in case files under `physics.<name>.type` (ADR 0011).
 | [`linear_elasticity`](linear_elasticity.md) | Small deformations of a linear elastic, isotropic solid, at rest under its loads or moving in time. |
 | [`plasticity`](plasticity.md) | Small deformations of a solid that yields, such as a metal, under loads that follow each other. |
 | [`thermal_flow`](thermal_flow.md) | Laminar flow of an incompressible fluid that carries heat, in time. |
+| [`weak_form`](weak_form.md) | An equation of the user's own for one scalar unknown, stated as a weak form. |

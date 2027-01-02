@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from omsys.model.catalog import CATALOG_KEY, catalog_entries, character_of
+from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import Issue
 from omsys.model.generated import plain
 from omsys.model.pointers import escape
@@ -137,7 +137,7 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 )
             )
         issues += _time_stepping_issues(manifest.name, case, support)
-        character = character_of(physics.type, analysis, case.changing_properties(plain(name)))
+        character = case.character(plain(name))
         if analysis not in support.analyses:
             character = None  # one problem, reported once
             issues.append(

@@ -9,7 +9,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries, render_catalog_docs
-from omsys.model.dimensions import DIMENSIONS
+from omsys.model.dimensions import ANY, DIMENSIONS, OF_THE_UNKNOWN
 from omsys.model.schema import load_schema
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "reference" / "catalog"
@@ -39,6 +39,7 @@ def test_catalog_entries() -> None:
         "linear_elasticity",
         "plasticity",
         "thermal_flow",
+        "weak_form",
     ]
 
 
@@ -59,6 +60,7 @@ def test_every_dimension_name_is_known() -> None:
         catalog = entry[CATALOG_KEY]
         for key in ("parameters", "material_properties", "fields"):
             used |= {item["dimension"] for item in catalog[key]}
+    used -= {ANY, OF_THE_UNKNOWN}  # those a weak form gives itself (ADR 0129)
     assert used, "no dimensions found"
     assert used <= DIMENSIONS.keys(), used - DIMENSIONS.keys()
 

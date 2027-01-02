@@ -206,5 +206,14 @@
         "thermal_flow/warm_riser"
       ]
     }
+  },
+  "weak_form": {
+    "steady": {
+      "fenicsx": [
+        "weak_form/advection_diffusion_reaction",
+        "weak_form/linear_convection",
+        "weak_form/radiation"
+      ]
+    }
   }
 }

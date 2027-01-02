@@ -1,0 +1,16 @@
+# issue: weak_form.no_unknown "/physics/body/integrals"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+physics:
+  body:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients: {q: 1 W/m^3, h: 1 W/(m^2*K)}
+    integrals:
+      - {over: domain, integrand: "q*v"}
+      - {over: xmax, integrand: "h*u*v"}
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 300 K}

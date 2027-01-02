@@ -44,6 +44,7 @@ from omsys.model.pointers import escape, join, tokens
 from omsys.model.schema import SCHEMA_VERSIONS, case_validator, load_schema
 from omsys.model.shapes import DIMENSION, parts_of, shape_dimension, sides
 from omsys.model.units import ConvertedValue, UnitError, case_to_si, quantity_to_si, unit_to_si
+from omsys.model.weak_forms import form_issues, size_issues
 
 _UNIT_CODES = {
     "unknown_unit": "units.unknown_unit",
@@ -55,6 +56,7 @@ _UNIT_CODES = {
     "unknown_property": "material.unknown_property",
     "unused_material": "material.unused",
     "not_schema_valid": "schema.no_matching_form",
+    "offset_unit": "units.offset_unit",
 }
 
 _FORMATS = {
@@ -183,6 +185,12 @@ def validate_case(
                 + _range_issues(units.data)
                 + _variation_issues(data)
                 + _expression_issues(data, units.conversions, result)
+                + [
+                    issue
+                    for name, block in data["physics"].items()
+                    if block["type"] == "weak_form"
+                    for issue in form_issues(block, f"/physics/{escape(name)}")
+                ]
             )
             later = [from_parameter(i, used) for i in later]
             issues += later
@@ -780,6 +788,11 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
         for feature in entries[block["type"]][CATALOG_KEY].get("features", []):
             issues += _feature_issues(base, block, feature, materials)
             issues += _source_issues(base, block, feature, data["physics"], analysis)
+        for n, integral in enumerate(block.get("integrals", [])):
+            if integral["over"] != block["region"]:
+                region(integral["over"], "boundary", f"{base}/integrals/{n}/over")
+        if block["type"] == "weak_form":
+            continue  # its coefficients are its own, and it has no material (ADR 0129)
         needed = {m: pointers[d][1] for d, m in domains_of(block).items()}
         for domain, material in domains_of(block).items():
             if material in materials:
@@ -1359,6 +1372,8 @@ def mesh_dimension_issues(data: dict[str, Any], dimension: int) -> list[Issue]:
                     fix="remove `plane`",
                 )
             )
+        if block["type"] == "weak_form":
+            issues += size_issues(block, base, dimension)
         if dimension == 2:
             issues += [
                 Issue(
@@ -1390,8 +1405,8 @@ def conflicting_condition_issues(
             if block["type"] in FLOWS:
                 on_flow = condition["type"] in FLOW_CONDITIONS
                 fixed = {"flow" if on_flow else "heat"}
-            elif condition["type"] == "temperature":
-                fixed = {"temperature"}
+            elif condition["type"] in ("temperature", "value"):
+                fixed = {condition["type"]}
             elif condition["type"] == "displacement":
                 fixed = {"x", "y", "z"} & set(condition)
             elif condition["type"] == "symmetry":

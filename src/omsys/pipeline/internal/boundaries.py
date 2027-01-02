@@ -36,10 +36,16 @@ def inner_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
     has no such boundary.
     """
     conditions = [
-        (f"/physics/{escape(name)}/boundary_conditions/{i}", condition)
+        (f"/physics/{escape(name)}/boundary_conditions/{i}/boundary", c["boundary"], c["type"])
         for name, block in data["physics"].items()
-        for i, condition in enumerate(block.get("boundary_conditions") or [])
-        if condition["type"] in INNER.get(block["type"], ())
+        for i, c in enumerate(block.get("boundary_conditions") or [])
+        if c["type"] in INNER.get(block["type"], ())
+    ]
+    conditions += [  # those of a weak form (ADR 0129)
+        (f"/physics/{escape(name)}/integrals/{i}/over", integral["over"], "boundary integral")
+        for name, block in data["physics"].items()
+        for i, integral in enumerate(block.get("integrals") or [])
+        if integral["over"] != block["region"]
     ]
     if not conditions or "shape" in (data.get("geometry") or {}) or mesh.format != "msh4":
         return []
@@ -56,8 +62,8 @@ def inner_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
         for facet in BY_GMSH[kind].facets
     )
     issues = []
-    for pointer, condition in conditions:
-        region = mesh.regions.get(condition["boundary"])
+    for pointer, boundary, what in conditions:
+        region = mesh.regions.get(boundary)
         group = read.groups.get((size - 1, region.tag)) if region is not None else None
         facets = [
             tuple(sorted(nodes[: BY_GMSH[kind].corners]))
@@ -68,10 +74,10 @@ def inner_boundary_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
             issues.append(
                 Issue(
                     "mesh.condition_inside_the_body",
-                    f"{pointer}/boundary",
-                    f"{len(inside)} of the {len(facets)} facets of {condition['boundary']!r} have "
-                    f"the body on both sides, where a {condition['type']} has no effect",
-                    found=condition["boundary"],
+                    pointer,
+                    f"{len(inside)} of the {len(facets)} facets of {boundary!r} have "
+                    f"the body on both sides, where a {what} has no effect",
+                    found=boundary,
                     fix="give the condition on a boundary that is on the outside only",
                 )
             )

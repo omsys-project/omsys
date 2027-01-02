@@ -1,0 +1,26 @@
+# A plate whose heat is carried along x, lost by radiation and made by a source; its equation is
+# written out, with every part of the grammar.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1 m, 50 cm]}
+mesh: {generator: gmsh, size: 0.125}
+physics:
+  plate:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients:
+      k: {value: 45, unit: W/(m*K)}
+      carried: 20 W/(m^2*K)
+      eps: 0.8
+      sigma: 5.670374419e-8 W/(m^2*K^4)
+      q: 2 kW/m^3
+      u_air: 300 K
+      L: 1 m
+    integrals:
+      - {over: domain, integrand: "k*(1 + 0.1*(x/L)^2)*dot(grad(u), grad(v))"}
+      - {over: domain, integrand: "carried*dot(vector(1, 0), grad(u))*v - q*exp(-y/L)*v"}
+      - {over: xmax, integrand: "eps*sigma*(u^4 - u_air^4)*dot(n, vector(1, 0))*v"}
+    initial_guess: {expression: "300 + 10*x", unit: K}
+    boundary_conditions:
+      - {boundary: xmin, type: value, value: 60 degC}

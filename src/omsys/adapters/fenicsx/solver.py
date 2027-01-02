@@ -9,6 +9,7 @@ Run as ``python -m omsys.adapters.fenicsx.solver DIRECTORY``, alone or under
   ``von_mises_stress.vtkhdf``: each field at the mesh nodes, vectors with three
   components and the stress as a 3-by-3 tensor (ADR 0069); in time ``velocity.vtkhdf``
   too, and each with one step per time step (ADR 0119);
+- for a weak form, ``solution.vtkhdf`` (ADR 0129);
 - ``results.json``: the result files and their fields, read by ``collect``;
 - ``diagnostics.json``: convergence, timings, messages and coded issues.
 
@@ -39,6 +40,7 @@ from mpi4py import MPI
 
 from omsys.adapters.fenicsx.problem import FenicsxProblem, petsc_options_for
 from omsys.adapters.fenicsx.symmetry import Direction, HeldProblem, Plane, directions
+from omsys.adapters.fenicsx.weak import solve_weak
 from omsys.adapters.native.nodal import read_nodal
 from omsys.adapters.native.outputs import (
     CASE_ISSUE_EXIT,
@@ -51,6 +53,7 @@ from omsys.adapters.native.problem import (
     HEAT_FIELDS,
     MOTION_FIELDS,
     PLASTIC_FIELDS,
+    WEAK_FIELDS,
     AdaptiveSettings,
     Axis,
     Domain,
@@ -474,6 +477,15 @@ class Solver:
         self.systems[id(problem)] = (a, L, list(bcs))
         return problem
 
+    def newton(self, form: Any, u: fem.Function, bcs: list[fem.DirichletBC]) -> Newton:
+        """Make Newton's iteration for ``form`` = 0, from the first guess ``u`` holds.
+
+        For another module of the solver: this one runs as ``__main__``, so a class imported from
+        it there would be a second one.
+        """
+        assert self.problem.nonlinear is not None
+        return Newton(self, form, u, bcs, self.problem.nonlinear)
+
     def react(self, problem: LinearProblem | Newton, system: str, t: float | None) -> None:
         """Record what each Dirichlet condition supplies: the residual at its dofs (ADR 0077).
 
@@ -600,7 +612,10 @@ class Solver:
                         f"Newton's iteration did not converge within {problem.iterations} "
                         f"iteration(s){at}: the relative residual is {problem.residual:.3g}",
                         found=f"{problem.residual:.3g}",
-                        fix="raise `solver.nonlinear.max_iterations`, shorten the time step, or "
+                        fix="raise `solver.nonlinear.max_iterations`, give an `initial_guess`, or "
+                        "check the signs of the integrals"
+                        if self.problem.weak is not None
+                        else "raise `solver.nonlinear.max_iterations`, shorten the time step, or "
                         "check how the properties vary with the temperature",
                     )
                 )
@@ -630,6 +645,8 @@ class Solver:
         def size(space: Any) -> int:
             return int(space.dofmap.index_map.size_global * space.dofmap.index_map_bs)
 
+        if self.problem.weak is not None:
+            return {WEAK_FIELDS[0]: size(self.V)}
         if self.problem.elasticity is None:
             return {HEAT_FIELDS[0]: size(self.V)}
         self.check_held()  # refused as the solve would refuse it, before any value is read
@@ -646,6 +663,9 @@ class Solver:
 
     def solve(self) -> list[str]:
         """Solve, writing the result files; return the fields written."""
+        if self.problem.weak is not None:
+            solve_weak(self, _UFL_FUNCTIONS)
+            return list(WEAK_FIELDS)
         if self.problem.elasticity is not None:
             self.solve_elasticity()
             if self.problem.elasticity.model == "von_mises":
@@ -1829,8 +1849,8 @@ class Newton:
             rest.destroy()
             whole.destroy()
             self.residual = absolute / scale if scale > 0 else absolute
-            if not math.isfinite(self.residual):
-                return
+            if not math.isfinite(self.residual + float(self.linear.x.norm())):
+                return  # there is no next state to solve from
             whole_step = self.step(moving != 0)
             if whole_step is None:
                 return

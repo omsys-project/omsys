@@ -307,6 +307,7 @@ def test_catalog_command(capsys: pytest.CaptureFixture[str]) -> None:
         "linear_elasticity",
         "plasticity",
         "thermal_flow",
+        "weak_form",
     ]
     code, document = call(capsys, "catalog", "heat_transfer")
     assert code == 0

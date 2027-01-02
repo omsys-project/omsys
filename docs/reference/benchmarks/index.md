@@ -106,3 +106,6 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Natural convection between a warm and a cold plate](thermal_flow/warm_and_cold_plate.md) | velocity L2 rate 2 ± 0.1; pressure nodal error ≤ 0.03 Pa |
 | [Natural convection between a warm and a cold plate, in space](thermal_flow/warm_and_cold_plate_in_space.md) | velocity L2 rate 2 ± 0.1; pressure nodal error ≤ 0.05 Pa |
 | [Warm fluid rising through an open channel](thermal_flow/warm_riser.md) | velocity nodal error ≤ 0.01 m/s at t = 5 s; pressure nodal error ≤ 0.04 Pa at t = 5 s |
+| [Transport with diffusion and decay, stated as a weak form](weak_form/advection_diffusion_reaction.md) | solution L2 rate 2 ± 0.1 |
+| [Heat conduction with convection, stated as a weak form](weak_form/linear_convection.md) | solution nodal error ≤ 1e-08 |
+| [A wall that radiates, stated as a weak form](weak_form/radiation.md) | solution nodal error ≤ 1e-06 |

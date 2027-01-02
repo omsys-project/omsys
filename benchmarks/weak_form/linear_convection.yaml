@@ -1,0 +1,32 @@
+benchmark: omsys-benchmark/v1
+title: Heat conduction with convection, stated as a weak form
+description: >-
+  The problem of the heat_transfer benchmark linear_convection, with its equation written in the
+  case file instead of taken from the catalog. Both must give the same exact solution.
+problem: |
+  Steady heat conduction on the unit square $\Omega = (0, 1)^2$, held at 300 K on $x = 0$, with
+  convection on $x = 1$ and the other sides insulated. The case file states the weak form itself:
+  find $u$, 300 K on $x = 0$, such that
+
+  $$\int_\Omega k\, \nabla u \cdot \nabla v \,\mathrm{d}x + \int_{x=1} h\,(u - u_\infty)\, v \,\mathrm{d}s = 0$$
+
+  for every $v$ that is zero on $x = 0$, with $k = 45$ W/(m K), $h = 10$ W/(m² K) and
+  $u_\infty = 850$ K.
+
+  The solution is $u = 300 + 100\, x$ K: the flux entering through $x = 1$ is
+  $k \cdot 100 = 4500$ W/m², equal to $h\,(u_\infty - u(1)) = 10\,(850 - 400)$. Linear elements
+  hold it exactly, so the only error is the rounding of the linear solve.
+source: >-
+  Analytical solution, as in the benchmark heat_transfer/linear_convection. The weak form of heat
+  conduction with convection: S. C. Brenner and L. R. Scott, "The mathematical theory of finite
+  element methods", 3rd ed., Springer, 2008, chapter 5.
+case: linear_convection.case.yaml
+exact:
+  solution: "300 + 100*x"
+rules:
+  - rule: max_error
+    field: solution
+    norm: nodal
+    tolerance: 1.0e-08
+    reason: linear elements hold a linear solution exactly; the tolerance covers the rounding of
+      the solve

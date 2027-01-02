@@ -135,3 +135,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0126](0126-parameter-sweeps.md) | Parameter sweeps | Accepted |
 | [0127](0127-pictures-of-results.md) | Pictures of the results | Accepted |
 | [0128](0128-no-partitioning-preferences.md) | No partitioning preferences in a case | Accepted |
+| [0129](0129-weak-forms.md) | An equation of the user's own, as a weak form | Accepted |

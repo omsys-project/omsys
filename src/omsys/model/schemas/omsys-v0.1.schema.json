@@ -660,7 +660,8 @@
         { "$ref": "#/$defs/hyperelasticity" },
         { "$ref": "#/$defs/plasticity" },
         { "$ref": "#/$defs/incompressible_flow" },
-        { "$ref": "#/$defs/thermal_flow" }
+        { "$ref": "#/$defs/thermal_flow" },
+        { "$ref": "#/$defs/weak_form" }
       ]
     },
     "domain_materials": {
@@ -2263,6 +2264,120 @@
           "description": "Prescribed pressure.",
           "$ref": "#/$defs/scalar_field",
           "x-omsys-dimension": "stress"
+        }
+      }
+    },
+    "weak_form": {
+      "title": "WeakForm",
+      "description": "An equation of the user's own, stated as a weak form (catalog entry `weak_form`, ADR 0129).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "region", "quantity", "integrals"],
+      "properties": {
+        "type": { "const": "weak_form" },
+        "region": { "description": "The domain region the equation holds on.", "$ref": "#/$defs/name" },
+        "quantity": {
+          "title": "UnknownQuantity",
+          "description": "What the unknown `u` is, which gives it its unit.",
+          "type": "string",
+          "enum": ["length", "time", "temperature", "temperature_difference", "density", "thermal_conductivity", "specific_heat_capacity", "thermal_expansion", "heat_flux", "heat_transfer_coefficient", "power_density", "stress", "force_density", "velocity", "acceleration", "dynamic_viscosity", "angle", "dimensionless"]
+        },
+        "coefficients": {
+          "description": "The constants the integrands use, by name, each with its unit. A number without a unit has no dimension.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "additionalProperties": { "$ref": "#/$defs/quantity", "x-omsys-dimension": "any" }
+        },
+        "integrals": {
+          "description": "The integrals whose sum is zero for every test function `v`.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/weak_form_integral" }
+        },
+        "initial_guess": {
+          "description": "Where the iteration of a form that is not linear in `u` starts. Default 0.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "of_the_unknown"
+        },
+        "boundary_conditions": {
+          "description": "Values of the unknown on boundary regions. Elsewhere the integrals alone say what happens.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/weak_form_bc" }
+        }
+      },
+      "examples": [
+        {
+          "type": "weak_form",
+          "region": "domain",
+          "quantity": "temperature",
+          "coefficients": { "k": "45 W/(m*K)", "h": "10 W/(m^2*K)", "u_air": "293.15 K" },
+          "integrals": [
+            { "over": "domain", "integrand": "k*dot(grad(u), grad(v))" },
+            { "over": "xmax", "integrand": "h*(u - u_air)*v" }
+          ],
+          "boundary_conditions": [{ "boundary": "xmin", "type": "value", "value": "100 degC" }]
+        }
+      ],
+      "x-omsys-catalog": {
+        "name": "weak_form",
+        "summary": "An equation of the user's own for one scalar unknown, stated as a weak form.",
+        "equation": "Σ ∫ f(u, ∇u, v, ∇v, x) = 0 for every test function v",
+        "assumptions": [
+          "One scalar unknown u on one domain region, at rest: no time term.",
+          "The form is the whole statement: omsys checks its units and its shape, not whether it describes the problem meant.",
+          "The form has one solution, which omsys cannot tell in general."
+        ],
+        "parameters": [],
+        "material_properties": [],
+        "boundary_conditions": [
+          { "type": "value", "condition": "u = value", "description": "Prescribed value of the unknown (Dirichlet). The test function is zero there." }
+        ],
+        "fields": [
+          { "name": "solution", "symbol": "u", "dimension": "of_the_unknown", "rank": "scalar", "description": "The unknown." }
+        ],
+        "coupling_fields": [],
+        "character": {
+          "steady": {
+            "linearity": "linear",
+            "symmetric": false,
+            "definiteness": "unknown",
+            "type": "unclassified",
+            "notes": "Omsys finds from the form whether it is linear in u. It does not classify the equation."
+          }
+        }
+      }
+    },
+    "weak_form_integral": {
+      "title": "WeakFormIntegral",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["over", "integrand"],
+      "properties": {
+        "over": { "description": "The region of the block, or a boundary region.", "$ref": "#/$defs/name" },
+        "integrand": {
+          "description": "A formula with `v` or `grad(v)` once in every term. Besides the grammar of expressions it has the unknown `u`, the test function `v`, `grad(u)`, `grad(v)`, `dot(a, b)`, `vector(a, b)` or `vector(a, b, c)`, the coefficients by name, and on a boundary its outward unit normal `n`.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[0-9A-Za-z_+\\-*/^(),.\\s]+$"
+        }
+      }
+    },
+    "weak_form_bc": {
+      "title": "WeakFormBoundaryCondition",
+      "oneOf": [{ "$ref": "#/$defs/weak_form_value" }]
+    },
+    "weak_form_value": {
+      "title": "ValueCondition",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type", "value"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "value" },
+        "value": {
+          "description": "Prescribed value of the unknown.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "of_the_unknown"
         }
       }
     },

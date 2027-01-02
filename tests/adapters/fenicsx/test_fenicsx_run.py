@@ -183,6 +183,7 @@ SWEEP = {
     "rubber_plate.yaml": ("succeeded", []),
     "yielding_plate.yaml": ("succeeded", []),
     "template.yaml": ("succeeded", []),
+    "weak_form_plate.yaml": ("succeeded", ["check.not_checked"]),
     "vibrating_plate.yaml": ("succeeded", []),
     "combined_shapes.yaml": ("succeeded", []),
     "material_file.yaml": ("succeeded", []),
@@ -230,6 +231,50 @@ def test_valid_case_runs_or_is_refused_with_codes(name: str, tmp_path: Path) -> 
     )
     status, codes = SWEEP[name]
     assert (result.record["status"], [i.code for i in result.issues]) == (status, codes)
+
+
+FORM = """
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+physics:
+  body:
+    type: weak_form
+    region: domain
+    quantity: temperature
+    coefficients: {q: 100 W/m^3, h: 1 W/(m^3*K), a: 1 K, L: 1 m}
+    integrals:
+      - {over: domain, integrand: "%s - a/a*L/L*q*v"}
+"""
+
+
+@pytest.mark.parametrize(
+    ("term", "code", "pointer"),
+    [
+        ("h*(u - u)*v", "backend.not_well_posed", "/physics/body/integrals"),
+        ("0*h*u*v", "backend.not_well_posed", "/physics/body/integrals"),
+        ("0*h/a*u^2*v", "backend.not_well_posed", "/physics/body/integrals"),
+        ("h/a*u^2*v", "backend.solver_failed", "/solver/nonlinear"),
+        ("h*u*v*sqrt(-1)", "backend.non_finite_value", "/physics/body/integrals/0/integrand"),
+        ("h*u*v*(-1)^0.5", "backend.non_finite_value", "/physics/body/integrals/0/integrand"),
+        ("h*u*v*log(x/L - 2)", "backend.not_well_posed", "/physics/body/integrals"),
+    ],
+)
+def test_a_weak_form_without_one_solution_ends_with_a_code(
+    term: str, code: str, pointer: str, tmp_path: Path
+) -> None:
+    """No number is reported where the form does not determine one (ADR 0129)."""
+    case = tmp_path / "form.yaml"
+    case.write_text(FORM % term, encoding="utf-8")
+    result = run_case(
+        case,
+        tmp_path / "run",
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=Component(FENICSX_BACKEND, ENGINES["fenicsx"][1]),
+    )
+    found = [(i.code, i.pointer) for i in result.issues if i.severity == "error"]
+    assert (result.record["status"], found) == ("failed", [(code, pointer)])
 
 
 def test_a_coupling_that_does_not_converge_says_in_which_step(tmp_path: Path) -> None:

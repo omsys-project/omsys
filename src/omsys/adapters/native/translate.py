@@ -10,7 +10,6 @@ import math
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from omsys.model.catalog import character_of
 from omsys.model.errors import Issue
 from omsys.model.generated import plain
 from omsys.model.generated.omsys_v0_1 import (
@@ -21,6 +20,7 @@ from omsys.model.generated.omsys_v0_1 import (
     Material,
     Plasticity,
     PropertyTable,
+    WeakForm,
 )
 from omsys.model.pointers import escape, tokens
 from omsys.model.shapes import shape_dimension
@@ -33,6 +33,8 @@ from .problem import (
     Domain,
     ElasticCondition,
     Elasticity,
+    FormCondition,
+    FormIntegral,
     HeatBlock,
     LinearSolverSettings,
     NewtonSettings,
@@ -41,6 +43,7 @@ from .problem import (
     Table,
     TimeSettings,
     Value,
+    WeakProblem,
     sliding,
 )
 
@@ -176,7 +179,9 @@ def problem_fields(
     name, block = next(iter(blocks.items()))
     physics = block.root
     base = f"/physics/{name}"
-    if not isinstance(physics, HeatTransfer | LinearElasticity | Hyperelasticity | Plasticity):
+    if not isinstance(
+        physics, HeatTransfer | LinearElasticity | Hyperelasticity | Plasticity | WeakForm
+    ):
         raise TypeError(f"no native problem for {physics.type!r}")
     fields: dict[str, Any] = {
         "mesh": "mesh.msh",
@@ -187,13 +192,18 @@ def problem_fields(
                 region=region,
                 tag=mesh.regions[region].tag,
                 material=f"/materials/{escape(material)}",
-                properties=properties(case, material, _names(physics)),
+                properties=properties(case, material, _names(physics)) if material else {},
             )
             for one in blocks
             for region, material in case.domains(one).items()
         ],
         "linear": linear_settings(case, default_preconditioner),
     }
+    if isinstance(physics, WeakForm):
+        return fields | {
+            "weak": _weak(case, base, physics, mesh),
+            "nonlinear": newton_settings(case, name),
+        }
     if isinstance(physics, Hyperelasticity | Plasticity):
         return fields | {
             "elasticity": Elasticity(
@@ -223,10 +233,39 @@ def problem_fields(
     }
 
 
+def _weak(case: SICase, base: str, physics: WeakForm, mesh: Mesh) -> WeakProblem:
+    """Translate a ``weak_form`` block (ADR 0129)."""
+
+    def placed(pointer: str, region: str) -> dict[str, Any]:
+        return {"pointer": pointer, "region": region, "tag": mesh.regions[region].tag}
+
+    conditions = []
+    for i, entry in enumerate(physics.boundary_conditions or []):
+        condition, pointer = entry.root, f"{base}/boundary_conditions/{i}"
+        given = value(case, f"{pointer}/value", condition.value)
+        assert given is not None
+        conditions.append(FormCondition(value=given, **placed(pointer, plain(condition.boundary))))
+    return WeakProblem(
+        coefficients={plain(k): float(plain(v)) for k, v in (physics.coefficients or {}).items()},
+        integrals=[
+            FormIntegral(
+                boundary=plain(integral.over) != plain(physics.region),
+                integrand=integral.integrand,
+                **placed(f"{base}/integrals/{i}", plain(integral.over)),
+            )
+            for i, integral in enumerate(physics.integrals)
+        ],
+        initial_guess=value(case, f"{base}/initial_guess", physics.initial_guess),
+        conditions=conditions,
+    )
+
+
 def _names(
-    physics: HeatTransfer | LinearElasticity | Hyperelasticity | Plasticity,
+    physics: HeatTransfer | LinearElasticity | Hyperelasticity | Plasticity | WeakForm,
 ) -> tuple[str, ...]:
     """Return the material properties the physics uses, as the case states it."""
+    if isinstance(physics, WeakForm):
+        return ()
     if isinstance(physics, HeatTransfer):
         return ("conductivity", "density", "specific_heat")
     elastic = ("youngs_modulus", "poisson_ratio")
@@ -292,8 +331,7 @@ def property_value(case: SICase, name: str, material: dict[str, Any], prop: str)
 
 def _nonlinear(case: SICase, block: str) -> bool:
     """Return whether a physics block needs Newton's iteration, as its character says."""
-    physics = next(b.root for n, b in case.case.physics.items() if plain(n) == block)
-    character = character_of(physics.type, case.analysis, case.changing_properties(block))
+    character = case.character(block)
     return character is not None and character["linearity"] == "nonlinear"
 
 
