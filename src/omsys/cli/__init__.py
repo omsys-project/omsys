@@ -177,7 +177,11 @@ def _text_run(result: dict[str, Any]) -> None:
     for a in result["attempts"] or []:
         method = f", {a['linear_method']}" if a["linear_method"] else ""
         print(f"attempt {a['attempt']}: {a['backend']}{method}: {a['status']}")
+    if result["continued_from"] is not None:
+        print(f"continued from {result['continued_from']:g} s")
     print(f"{result['status']}: {result['directory']}")
+    if result["checkpoint"] is not None:
+        print(f"checkpoint at {result['checkpoint']:g} s: go on with --continue")
     _text_checks(result["checks"])
     _text_assumptions(result["assumptions"])
     for name, block in (result["blocks"] or {}).items():
@@ -564,6 +568,7 @@ def _call(args: argparse.Namespace) -> Outcome:
             backend=args.backend,
             wall_time=args.wall_time,
             retry_alternatives=args.retry_alternatives,
+            continues=None if args.continues is None else Path(args.continues),
         )
     if command == "dry-run":
         return commands.dry_run(Path(args.case), backend=args.backend, wall_time=args.wall_time)
@@ -655,6 +660,7 @@ def _call(args: argparse.Namespace) -> Outcome:
             backend=args.backend,
             wall_time=args.wall_time,
             retry_alternatives=args.retry_alternatives,
+            continues=None if args.continues is None else Path(args.continues),
             quantities=args.quantity,
             levels=args.levels,
             ratio=args.ratio,
@@ -812,6 +818,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="after a failed solve, try the other solver settings the case leaves open, "
         "then, with --backend auto, the other backends; every attempt is recorded",
     )
+    p.add_argument(
+        "--continue",
+        dest="continues",
+        metavar="RUN",
+        help="the directory of an earlier run of this case, to go on from its latest checkpoint; "
+        "the case may have a later end",
+    )
     p = command(
         "dry-run",
         "mesh a case and count the unknowns of each system, without solving; "
@@ -930,6 +943,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", "-o", help="the new directory to write into, as for the command")
     p.add_argument("--wall-time", help="as for the command started")
     p.add_argument("--retry-alternatives", action="store_true", help="for run: as for `omsys run`")
+    p.add_argument(
+        "--continue", dest="continues", metavar="RUN", help="for run: as for `omsys run`"
+    )
     _quantity_argument(p, "for study, sweep and uncertainty: ")
     _study_arguments(p, "for study: ")
     _vary_argument(p, "for sweep, uncertainty and optimise: as for the command")

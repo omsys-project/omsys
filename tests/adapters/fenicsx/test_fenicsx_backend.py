@@ -13,7 +13,10 @@ from pathlib import Path
 
 import pytest
 from engines import (
+    ENGINES,
     FLUX,
+    GMSH,
+    GMSH_MESHER,
     PULL,
     ROOT,
     VALID,
@@ -28,7 +31,7 @@ from jsonschema import Draft202012Validator
 
 from omsys.cli import commands
 from omsys.pipeline.interfaces import manifest_schema
-from omsys.pipeline.internal.run import RunResult
+from omsys.pipeline.internal.run import Component, RunResult, run_case
 
 
 def test_capabilities(tmp_path: Path) -> None:
@@ -190,6 +193,35 @@ def test_a_step_that_would_be_too_short_stops_the_run(tmp_path: Path) -> None:
     text = PLATE.replace("tolerance: 2 K", "tolerance: 1e-6 K, min_step: 0.5 s")
     (issue,) = run_on("fenicsx", tmp_path, text).issues
     assert (issue.code, issue.pointer) == ("backend.step_too_short", "/solver/time/adaptive")
+
+
+def test_steps_that_adapt_keep_no_checkpoints(tmp_path: Path) -> None:
+    text = PLATE.replace("step: 1 s", "step: 1 s\n    checkpoints: {every: 2 min}")
+    issues = run_on("fenicsx", tmp_path, text).issues
+    assert [(i.code, i.pointer) for i in issues if i.severity == "error"] == [
+        ("backend.unsupported_time_stepping", "/solver/time/checkpoints")
+    ]
+
+
+def test_a_checkpoint_of_another_mesh_is_refused_by_the_solver(tmp_path: Path) -> None:
+    text = (VALID / "checkpoints.yaml").read_text("utf-8")
+    earlier = run_on("fenicsx", tmp_path, text, "one")
+    assert earlier.ok, earlier.issues
+    assert earlier.record["checkpoint"]["time"] == 60
+    kept = [p.name for p in (earlier.directory / "native/checkpoint").iterdir()]
+    assert kept == ["at-60-s.npz"]  # the latest only
+    mesh = earlier.directory / earlier.record["mesh"]["file"]
+    mesh.write_bytes(mesh.read_bytes() + b"\n")
+    later = tmp_path / "two.yaml"
+    later.write_text(text.replace("end: 1 min", "end: 2 min"), "utf-8")
+    refused = run_case(
+        later,
+        tmp_path / "two",
+        mesher=Component(GMSH_MESHER, GMSH),
+        backend=Component(*ENGINES["fenicsx"]),
+        continues=earlier.directory,
+    )
+    assert [i.code for i in refused.issues] == ["backend.checkpoint_mismatch"]
 
 
 END = "x: -2 m, y: 1 m"

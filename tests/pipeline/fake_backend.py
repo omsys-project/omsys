@@ -16,9 +16,11 @@ from typing import Any, ClassVar
 from pydantic import JsonValue
 
 from omsys.pipeline.interfaces import (
+    CHECKPOINT_FILE,
     CONTRACT_VERSION,
     Backend,
     CharacterSupport,
+    Checkpoint,
     CheckReport,
     ConvergenceRecord,
     CouplingSupport,
@@ -942,3 +944,41 @@ class WrongSystemBackend(SystemBackend):
         assert outcome.file is not None
         outcome.file.write_text("t,other\n0,1\n1,2\n", "utf-8")
         return outcome
+
+
+class KeepingBackend(FakeBackend):
+    """Runs in time and keeps an empty checkpoint at the end of the case."""
+
+    NAME = "keeping"
+
+    def capabilities(self) -> Manifest:
+        support = PhysicsSupport(
+            boundary_conditions=["temperature"],
+            analyses=["steady", "transient"],
+            time_stepping=["output", "checkpoints"],
+        )
+        return self.manifest.model_copy(
+            update={"name": self.NAME, "physics": {"heat_transfer": support}}
+        )
+
+    def run(self, native: NativeCase, resources: Resources) -> RunOutcome:
+        case = SICase.from_json((native.directory / "case.json").read_text("utf-8")).case
+        assert case.solver is not None and case.solver.time is not None
+        if case.solver.time.checkpoints is not None:
+            (native.directory / "state").write_bytes(b"")
+            kept = Checkpoint(time=float(str(case.solver.time.end.root)), file=Path("state"))
+            (native.directory / CHECKPOINT_FILE).write_text(kept.to_json(), encoding="utf-8")
+        return super().run(native, resources)
+
+
+class KeepingFailingBackend(KeepingBackend):
+    """Keeps its checkpoint and then fails."""
+
+    def __init__(self) -> None:
+        super().__init__(fail=True)
+
+
+class OtherKeepingBackend(KeepingBackend):
+    """Another engine that keeps checkpoints."""
+
+    NAME = "other"

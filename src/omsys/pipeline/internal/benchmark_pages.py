@@ -289,6 +289,12 @@ def _command(command: dict[str, Any] | None) -> list[str]:
         if name != "name":
             shown = ", ".join(map(_code, value)) if isinstance(value, list) else _code(str(value))
             settings.append(f"- {name}: {shown}")
+    if command["name"] == "continue":
+        return [
+            f"The case is run to its end, run again to {command['stop']} only, and continued from "
+            "there with `omsys run --continue`. The two results at the end are compared at every "
+            "mesh node."
+        ]
     return [f"`omsys {command['name']}` solves the case many times, with:", "", *settings]
 
 

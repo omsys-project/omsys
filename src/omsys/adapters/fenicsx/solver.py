@@ -38,6 +38,7 @@ from dolfinx.fem.petsc import LinearProblem
 from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
+from omsys.adapters.fenicsx.checkpoints import Checkpoints
 from omsys.adapters.fenicsx.problem import FenicsxProblem, petsc_options_for
 from omsys.adapters.fenicsx.symmetry import Direction, HeldProblem, Plane, directions
 from omsys.adapters.fenicsx.weak import solve_weak
@@ -713,7 +714,6 @@ class Solver:
         u_old = fem.Function(self.V)
         u_older = fem.Function(self.V)
         self.start_temperature(t_old, u_old)
-        self.write(output, u_old, p.time.start)
         self.link = self.meet()
         bcs = self.dirichlet(t_new)
         bc_list = [bc for bc, _ in bcs]
@@ -744,7 +744,15 @@ class Solver:
             self.link.start(u_old)
 
         kept = LastSteps(self, field, uh)
-        kept.keep(p.time.start)
+        now = p.time.start
+        checkpoints = Checkpoints(self, {"temperature": u_old, "temperature_before": u_older})
+        if checkpoints.resumed is not None:
+            now = checkpoints.resumed
+            checkpoints.resume()
+            uh.x.array[:] = u_old.x.array
+            kept.keep(now - p.time.step, u_older.x.array.copy())
+        kept.keep(now)
+        self.write(output, u_old, now)
 
         def advance(before: float, after: float, last: bool, starting: bool = False) -> None:
             """Solve from ``u_old`` at the time ``before`` for ``uh`` at the time ``after``."""
@@ -766,6 +774,7 @@ class Solver:
                 kept.keep(after)
                 if due:
                     self.write(output, uh, after)
+                checkpoints.keep(after)
         if self.link is not None:
             self.link.finish()
         kept.write()
@@ -1306,8 +1315,24 @@ class Solver:
             self.timings["stress"] = self.timings.get("stress", 0.0) + time.perf_counter() - began
 
         kept = [LastSteps(self, "displacement", uh), LastSteps(self, "velocity", vh)]
+        now = settings.start
+        checkpoints = Checkpoints(
+            self,
+            {
+                "displacement": uh,
+                "displacement_before": u_old,
+                "velocity": vh,
+                "velocity_before": v_old,
+            },
+        )
+        if checkpoints.resumed is not None:
+            now = checkpoints.resumed
+            checkpoints.resume()
+            t_new.value = now
+            for field, older in zip(kept, (u_old, v_old), strict=True):
+                field.keep(now - dt, older.x.array.copy())
         for field in kept:
-            field.keep(settings.start)
+            field.keep(now)
         output()
         if self.link is not None:
             self.link.start(uh)
@@ -1338,6 +1363,7 @@ class Solver:
                 field.keep(after)
             if due:
                 output()
+            checkpoints.keep(after)
         if self.link is not None:
             self.link.finish()
         for field in kept:
@@ -1694,7 +1720,11 @@ class LastSteps:
         self.solver, self.name, self.field = solver, name, field
         settings = solver.problem.time
         assert settings is not None
-        self.needed = settings.written is not None or settings.adaptive is not None
+        self.needed = (
+            settings.written is not None
+            or settings.adaptive is not None
+            or settings.resume is not None  # the steps before are in another run's results
+        )
         self.kept: list[tuple[float, np.ndarray]] = []
 
     def keep(self, t: float, values: np.ndarray | None = None) -> None:
@@ -1721,18 +1751,22 @@ class LastSteps:
 
 
 def fixed_steps(settings: TimeSettings) -> int:
-    """Return the number of steps of one length, which validation has found to be whole."""
-    return round((settings.end - settings.start) / settings.step)
+    """Return the number of steps of one length to take, which validation has found to be whole."""
+    since = settings.start if settings.resume is None else settings.resume
+    return round((settings.end - since) / settings.step)
 
 
 def every_step(settings: TimeSettings) -> Iterator[tuple[float, float, bool, bool]]:
-    """Yield where each fixed step starts and ends, whether it is written, and if it is the last."""
-    steps = fixed_steps(settings)
+    """Yield where each fixed step starts and ends, whether it is written, and if it is the last.
+
+    A run that continues another takes the steps after it, each as if none had been left out.
+    """
+    steps = round((settings.end - settings.start) / settings.step)
     dt = (settings.end - settings.start) / steps
     written = None
     if settings.written is not None:
         written = {round((t - settings.start) / dt) for t in settings.written}
-    for n in range(1, steps + 1):
+    for n in range(steps - fixed_steps(settings) + 1, steps + 1):
         before, after = settings.start + (n - 1) * dt, settings.start + n * dt
         yield before, after, written is None or n in written, n == steps
 

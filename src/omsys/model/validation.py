@@ -1835,42 +1835,51 @@ def _time_issues(si: dict[str, Any]) -> list[Issue]:
 
 
 def _asked_times(time: dict[str, Any], start: float) -> list[tuple[str, float]]:
-    """Return the output times a case asks for, or the first of those at an interval."""
-    output = time.get("output", {})
-    if "every" in output:
-        return [("/solver/time/output/every", start + float(output["every"]))]
-    return [
-        (f"/solver/time/output/times/{i}", float(t)) for i, t in enumerate(output.get("times", []))
-    ]
+    """Return the output and checkpoint times of a case, or the first of those at an interval."""
+    found = []
+    for key in TIMES:
+        asked = time.get(key, {})
+        if "every" in asked:
+            found.append((f"/solver/time/{key}/every", start + float(asked["every"])))
+        for i, at in enumerate(asked.get("times", [])):
+            found.append((f"/solver/time/{key}/times/{i}", float(at)))
+    return found
+
+
+TIMES = {"output": "output", "checkpoints": "checkpoint"}
+"""The keys of `solver.time` that choose times, and what one of theirs is called."""
 
 
 def _output_issues(time: dict[str, Any], start: float, end: float) -> list[Issue]:
-    """Check that the output times lie in the run, in order (ADR 0120)."""
-    every = time.get("output", {}).get("every")
-    if every is not None:
-        if 0 < float(every) <= end - start:
-            return []
-        return [
-            Issue(
-                "model.invalid_output_time",
-                "/solver/time/output/every",
-                f"the time between outputs must be positive and at most {end - start:g} s",
-                found=f"{float(every):g} s",
-            )
-        ]
-    before = -math.inf
-    for pointer, at in _asked_times(time, start):
-        if not (start <= at <= end and before < at):
-            return [
+    """Check that the output and checkpoint times lie in the run, in order (ADR 0120)."""
+    issues = []
+    for key, what in TIMES.items():
+        asked = time.get(key, {})
+        every = asked.get("every")
+        if every is not None and not 0 < float(every) <= end - start:
+            issues.append(
                 Issue(
                     "model.invalid_output_time",
-                    pointer,
-                    f"the output times must increase, and lie between {start:g} s and {end:g} s",
-                    found=f"{at:g} s",
+                    f"/solver/time/{key}/every",
+                    f"the time between {what}s must be positive and at most {end - start:g} s",
+                    found=f"{float(every):g} s",
                 )
-            ]
-        before = at
-    return []
+            )
+        before = -math.inf
+        for i, at in enumerate(float(t) for t in asked.get("times", [])):
+            if not (start <= at <= end and before < at):
+                issues.append(
+                    Issue(
+                        "model.invalid_output_time",
+                        f"/solver/time/{key}/times/{i}",
+                        f"the {what} times must increase, and lie between {start:g} s and "
+                        f"{end:g} s",
+                        found=f"{at:g} s",
+                    )
+                )
+                break
+            before = at
+    return issues
 
 
 def _adaptive_issues(time: dict[str, Any], span: float) -> list[Issue]:

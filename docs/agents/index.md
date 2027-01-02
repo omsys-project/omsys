@@ -59,6 +59,7 @@ A refusal from a backend names the installed backends that can run the case. Use
 - `backend`: `"auto"` chooses by explicit rules recorded in `run.json`.
 - `wall_time`: ask for less than the user's limit.
 - `retry_alternatives`: after a failed solve, try the solver settings the case leaves open, then, with `"auto"`, the other backends. Every attempt is recorded.
+- `continues`: the directory of an earlier run of this case in time, to go on from its latest checkpoint. Give a long case `checkpoints: { every: ... }` under `solver.time`, so that a run stopped at its wall time is not lost.
 
 A solve may outlast the time your client waits for a tool. `start` runs `run` or `verify` as a job and returns at once; `status` with a `wait` follows it, `logs` shows what the engine writes, and `cancel` stops it ([long runs](../reference/mcp.md#long-runs)). The finished job's `outcome` is the document `run` would have returned.
 

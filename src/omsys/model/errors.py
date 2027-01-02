@@ -394,7 +394,8 @@ register(
     ErrorCode(
         "model.invalid_output_time",
         "error",
-        "An output time is outside the run, out of order, or not at the end of a time step.",
+        "An output time or a checkpoint is outside the run, out of order, or not at the end of a "
+        "time step.",
         "Give times within the run that the steps reach, or let the steps adapt.",
     ),
     ErrorCode(

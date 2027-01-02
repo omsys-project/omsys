@@ -390,6 +390,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.not_well_posed",
         "backend.start_conflict",
         "backend.step_too_short",
+        "backend.checkpoint_mismatch",
         "backend.unsupported_time_stepping",
         "backend.symmetry_not_flat",
         "backend.conflicting_supports",
@@ -410,6 +411,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "run.report_failed",
         "run.backend_for_each_block",
         "run.no_coupled_retry",
+        "run.cannot_continue",  # in tests/test_continue.py
         "run.coupling_not_converged",
         "run.other_block_stopped",
         "run.record_unreadable",

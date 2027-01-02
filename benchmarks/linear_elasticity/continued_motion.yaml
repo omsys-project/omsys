@@ -1,0 +1,31 @@
+benchmark: omsys-benchmark/v1
+title: A stretching block in two runs
+description: >-
+  A moving body whose run is stopped half way and continued must move as if it had not been.
+problem: |
+  The block of *motion_bdf2* that stretches back and forth, $u = (A\,x \sin t,\ 0)$ with
+  $A = 1$ mm/m, on a finer mesh.
+
+  BDF2 computes a step from the displacement and the velocity at the two times before it. Keeping
+  only the last of each would change the displacement at $t = 1$ s by 8.3 µm, which is 1 % of
+  it. With all four, every number of the steps that follow is the same, and so is the
+  result.
+source: >-
+  The unstopped run is the reference. That its own result is right is checked by motion_bdf2.
+case: continued_motion.case.yaml
+exact:
+  displacement: ["0.001*x*sin(t)", "0", "0"]
+command:
+  name: continue
+  stop: 0.5 s
+rules:
+  - rule: result
+    pointer: /fields/displacement/difference
+    expected: 0
+    tolerance: 1.0e-12
+    reason: the steps after the checkpoint are the same; the bound leaves room for rounding
+  - rule: result
+    pointer: /fields/velocity/difference
+    expected: 0
+    tolerance: 1.0e-12
+    reason: as for the displacement

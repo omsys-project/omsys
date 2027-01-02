@@ -1353,6 +1353,20 @@
             }
           ]
         },
+        "checkpoint": {
+          "description": "The time in s of the latest checkpoint the run kept, which `omsys run --continue` goes on from; null when it kept none (ADR 0134).",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "continued_from": {
+          "description": "The time in s the run started from, when it continued another: its results start there, and run.json's `continues` names the runs before (ADR 0134). Null for a run of its own.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "blocks": {
           "description": "For a case of several physics blocks, the run of each physics block, in a run directory of its own; `backend`, `checks` and `selection` are then null. Null otherwise (ADR 0091).",
           "oneOf": [

@@ -137,6 +137,10 @@ class TimeSettings(Message):
     """Who chose the scheme: the case, the backend's default, or omsys (ADR 0080)."""
     written: list[float] | None = None
     """The times to write results at; None for every step (ADR 0120)."""
+    checkpoints: list[float] | None = None
+    """The times to keep what a later run goes on from; None for never (ADR 0134)."""
+    resume: float | None = None
+    """The time to go on from, from the checkpoint in the native case."""
     adaptive: AdaptiveSettings | None = None
 
 

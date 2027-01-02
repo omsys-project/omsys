@@ -671,12 +671,14 @@ def run(
     backend: str | None = None,
     wall_time: str | float | None = None,
     retry_alternatives: bool = False,
+    continues: Path | str | None = None,
 ) -> Outcome:
     """Run a case into a new run directory: validate, mesh, solve, record and report.
 
     ``wall_time`` asks for less than the limit's wall time, such as ``"10 min"``.
     ``retry_alternatives`` tries other solver settings, and under ``auto`` other
-    backends, after a failed solve (ADR 0080).
+    backends, after a failed solve (ADR 0080). ``continues`` names an earlier run of the case
+    to go on from, at its latest checkpoint (ADR 0134).
     """
     missing = _unreadable(case_file)
     if missing is not None:
@@ -701,6 +703,7 @@ def run(
             requested_wall_time=requested,
             alternatives=_others(name, component),
             retry_alternatives=retry_alternatives,
+            continues=None if continues is None else Path(continues),
         )
     except RunDirectoryNotEmpty as err:
         return Outcome(None, [err.issue])
@@ -732,10 +735,17 @@ def run(
         or (name if name != AUTO else (done.record["selection"] or {}).get("chosen")),
         "selection": _selection(done.record.get("selection")),
         "attempts": _attempts(done.record.get("attempts")),
+        "checkpoint": (done.record.get("checkpoint") or {}).get("time"),
+        "continued_from": _continued_from(done.record.get("continues")),
         "blocks": blocks,
     }
     outcome.issues = list(done.issues)
     return outcome
+
+
+def _continued_from(runs: list[dict[str, Any]] | None) -> float | None:
+    """Return the time in s a run started from when it continued another (ADR 0134)."""
+    return None if runs is None else float(runs[-1]["until"])
 
 
 def _ran(record: dict[str, Any]) -> str | None:
@@ -1291,6 +1301,7 @@ def start(
     backend: str | None = None,
     wall_time: str | float | None = None,
     retry_alternatives: bool = False,
+    continues: Path | None = None,
     quantities: Sequence[str] | None = None,
     levels: int | None = None,
     ratio: float | None = None,
@@ -1316,6 +1327,7 @@ def start(
             None, [_invalid_job("`retry_alternatives` is for `run` only", "false", "true")]
         )
     asked = {
+        "continues": None if continues is None else str(continues.absolute()),
         "quantities": quantities,
         "levels": levels,
         "ratio": ratio,
@@ -1329,6 +1341,7 @@ def start(
         "tolerance": tolerance,
     }
     takers = {
+        "run": ("continues",),
         "study": ("quantities", "levels", "ratio"),
         "sweep": ("quantities", "vary"),
         "uncertainty": ("quantities", "vary", "samples", "seed"),

@@ -2541,6 +2541,7 @@
         },
         "output": { "$ref": "#/$defs/output_times" },
         "adaptive": { "$ref": "#/$defs/adaptive_steps" },
+        "checkpoints": { "$ref": "#/$defs/checkpoint_times" },
         "scheme": {
           "description": "Time integration scheme.",
           "type": "string",
@@ -2559,6 +2560,30 @@
       "properties": {
         "every": {
           "description": "The time between two outputs.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "times": {
+          "description": "The times, in increasing order.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/quantity",
+            "x-omsys-dimension": "time"
+          }
+        }
+      }
+    },
+    "checkpoint_times": {
+      "title": "CheckpointTimes",
+      "description": "When to keep what a later run needs to go on from there, besides the end: either `every` or `times`. Only the latest is kept. Each is a whole number of steps from the start. Without it nothing is kept, and the run cannot be continued.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "every": {
+          "description": "The time between two checkpoints.",
           "$ref": "#/$defs/quantity",
           "x-omsys-dimension": "time"
         },

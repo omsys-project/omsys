@@ -31,6 +31,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A conductivity that depends on the temperature](heat_transfer/conductivity_of_temperature.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table in the temperature](heat_transfer/conductivity_table.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table on one and on two MPI ranks](heat_transfer/conductivity_two_ranks.md) | temperature L2 error ≤ 0.013 K·m^(d/2) |
+| [Heating a block in two runs](heat_transfer/continued_run.md) | temperature difference 0 ± 1e-09 |
 | [The critical radius of insulation, found by a search](heat_transfer/critical_radius.md) | parameters radius 0.02 ± 0.0005; objective 384.657 ± 0.05 |
 | [Steady heat conduction with a fixed temperature and insulated sides](heat_transfer/fixed_temperature.md) | temperature nodal error ≤ 1e-09 K |
 | [Steady heat conduction with a fixed temperature, solved iteratively](heat_transfer/fixed_temperature_iterative.md) | temperature nodal error ≤ 1e-06 K |
@@ -78,6 +79,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Tension and bending of a block of quadratic hexahedra](linear_elasticity/bent_block.md) | displacement nodal error ≤ 1e-13 m; displacement L2 error ≤ 1e-13 m·m^(d/2) |
 | [A cylinder of two materials, under pressure and warmed](linear_elasticity/compound_cylinder.md) | displacement L2 rate 2 ± 0.1 |
 | [Displacement expressions that fold to constants hold the plate](linear_elasticity/constant_expressions.md) | displacement nodal error ≤ 2.5e-14 m |
+| [A stretching block in two runs](linear_elasticity/continued_motion.md) | displacement difference 0 ± 1e-12; velocity difference 0 ± 1e-12 |
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
 | [A cylinder heated from inside, its temperature solved first](linear_elasticity/cylinder_heat.md) | heat temperature L2 rate 2 ± 0.1; stress displacement L2 rate 2 ± 0.1 |
 | [A mesh study of a cylinder under internal pressure](linear_elasticity/cylinder_mesh_study.md) | mesh study of probe displacement.x at 0.1, 0, order 2 ± 0.4; displacement L2 rate 2 ± 0.1 |

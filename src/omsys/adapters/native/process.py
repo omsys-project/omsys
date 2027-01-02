@@ -17,6 +17,7 @@ from collections.abc import Iterable
 
 from omsys.model.errors import Issue
 from omsys.pipeline.interfaces import (
+    CHECKPOINT_FILE,
     Diagnostics,
     EngineMessage,
     FieldInfo,
@@ -40,7 +41,7 @@ def run_solver(
     """
     log = native.directory / "engine.log"
     written = [f"{name}.vtkhdf" for name in fields]
-    for stale in ("results.json", "diagnostics.json", *written, TIMED_OUT):
+    for stale in ("results.json", "diagnostics.json", CHECKPOINT_FILE, *written, TIMED_OUT):
         (native.directory / stale).unlink(missing_ok=True)
     start = time.monotonic()
     with log.open("wb") as out:

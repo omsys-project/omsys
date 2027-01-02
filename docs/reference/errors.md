@@ -18,6 +18,7 @@ returns this list.
 | `assumption.small_strain` | warning | The strain is larger than the small strains the model takes. | Check the loads, their units and the stiffness. A strain that grows as the mesh gets finer is that of a sharp corner or a point support, not of the body. |
 | `backend.boundary_not_in_mesh` | error | A boundary condition's region has no facets in the mesh the engine read. | Check the region's selector and the mesh; the condition would have no effect. |
 | `backend.cannot_run` | error | The backend cannot run the case, for the reasons the other issues give; `alternatives` lists the installed backends that can. | Choose a backend from `alternatives`, or change the case. |
+| `backend.checkpoint_mismatch` | error | The checkpoint a run was to start from belongs to another mesh or another problem. | Continue a run with the case it had, or run the case from its start. |
 | `backend.conflicting_supports` | error | Where two boundaries meet, one is a plane of symmetry and the other is moved through it. | Prescribe a displacement that stays in the plane. |
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
 | `backend.field_not_on_mesh` | error | A field of another physics block has no value at a node of this block's mesh. | Report this with the case: both blocks are meshed the same way. |
@@ -46,7 +47,7 @@ returns this list.
 | `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
 | `backend.unsupported_property` | error | The backend does not take a material property that depends on the position or on the temperature, as the case gives it. | Choose another backend, or give a constant. |
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
-| `backend.unsupported_time_stepping` | error | The case chooses output times or lets the time steps adapt, and the backend cannot. | Remove the setting, or use a backend that offers it. |
+| `backend.unsupported_time_stepping` | error | The case chooses output times, adaptive steps or checkpoints, and the backend has none. | Remove the setting, or use a backend that offers it. |
 | `check.balance_failed` | error | What flows into the body does not add up: the result does not satisfy its equations. | Check the convergence of the run and the loads and conditions of the case, and in a flow the time step. If they are right, the backend's result is wrong: report it with the run directory. |
 | `check.depends_on_tolerance` | error | The states of a dynamic system change too much when its tolerance does, so their values cannot be trusted. | Lower `solver.tolerance` or end the run earlier. In a system where a small change of the start grows without end, no tolerance gives the states late in the run. |
 | `check.not_checked` | warning | A check after the solve could not be made; the reason says why. | Nothing is known to be wrong with the result. Read the reason: a coarse mesh is to be refined, and results that could not be read need the verify extra. |
@@ -139,7 +140,7 @@ returns this list.
 | `model.domain_left_out` | error | A domain is listed in `leave_out`, and a physics is solved on it. | Remove it from `leave_out`, or from the physics. |
 | `model.geometry_not_allowed` | error | `geometry` is given together with an existing mesh file. | Remove `geometry`, or generate the mesh with `mesh: {generator: gmsh, size: ...}`. |
 | `model.geometry_required` | error | A generated mesh needs a `geometry` to mesh. | Add `geometry`, or give an existing mesh with `mesh: {file: ...}`. |
-| `model.invalid_output_time` | error | An output time is outside the run, out of order, or not at the end of a time step. | Give times within the run that the steps reach, or let the steps adapt. |
+| `model.invalid_output_time` | error | An output time or a checkpoint is outside the run, out of order, or not at the end of a time step. | Give times within the run that the steps reach, or let the steps adapt. |
 | `model.invalid_time_range` | error | The end time is not after the start time. | Make `solver.time.end` greater than `solver.time.start`. |
 | `model.invalid_time_step` | error | The time step is not positive or is longer than the whole run. | Give a step between 0 and `end - start`. |
 | `model.missing_parameter` | error | A physics block lacks a parameter the run needs, e.g. an initial value for a transient run. | Add the parameter named in `expected`. |
@@ -192,6 +193,7 @@ returns this list.
 | `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |
 | `run.backend_for_each_block` | error | The backends were named block by block, and not one for each physics block. | Write `--backend BLOCK=NAME,BLOCK=NAME` with each block once, or one name for all. |
+| `run.cannot_continue` | error | A run cannot go on from the one named: that run kept no checkpoint, or the case, its files, its end or the backend do not allow it. | Do what the issue says, or run the case from its start. |
 | `run.coupling_not_converged` | error | The two solvers of a `strong` coupling did not agree within `max_iterations`. | Shorten the time step, raise `max_iterations`, or change the `acceleration` or which block gives the temperature. |
 | `run.directory_not_empty` | error | The run directory already holds files. | Choose a new or empty directory; a run never overwrites another. |
 | `run.dry_run_unsupported` | error | The backend cannot count the unknowns of a case without solving it. | Choose a backend whose manifest has `dry_run`; `omsys backends` lists them. |

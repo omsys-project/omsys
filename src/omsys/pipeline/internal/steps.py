@@ -259,7 +259,7 @@ def _time_stepping_issues(backend: str, case: SICase, support: PhysicsSupport) -
     """
     time = case.case.solver.time if case.case.solver else None
     offered = support.time_stepping if case.coupling is None else []
-    return [
+    issues = [
         Issue(
             "backend.unsupported_time_stepping",
             f"/solver/time/{option}",
@@ -268,9 +268,20 @@ def _time_stepping_issues(backend: str, case: SICase, support: PhysicsSupport) -
             found=option,
             fix=f"remove `{option}`",
         )
-        for option in ("output", "adaptive")
+        for option in ("output", "adaptive", "checkpoints")
         if time is not None and getattr(time, option) is not None and option not in offered
     ]
+    if not issues and time is not None and None not in (time.adaptive, time.checkpoints):
+        issues.append(
+            Issue(
+                "backend.unsupported_time_stepping",
+                "/solver/time/checkpoints",
+                "a run whose steps adapt keeps no checkpoints",
+                found="checkpoints",
+                fix="remove `checkpoints`, or `adaptive`",
+            )
+        )
+    return issues
 
 
 def _property_issues(manifest: Manifest, case: SICase, physics: str, material: str) -> list[Issue]:

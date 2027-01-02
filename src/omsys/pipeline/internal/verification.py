@@ -45,6 +45,7 @@ from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.optimisation import OptimisationResult, optimise_case
 from omsys.pipeline.internal.query import QueryError, interpolate, read_file
 from omsys.pipeline.internal.run import Backends, Component, RunResult, claim, run_case
+from omsys.pipeline.internal.stopped import StoppedResult, compare_stopped
 from omsys.pipeline.internal.study import InvalidQuantity, estimate, measure, parse_quantity
 from omsys.pipeline.internal.uncertainty import UncertaintyResult, uncertainty_of
 
@@ -499,9 +500,10 @@ def _verify_command(benchmark: _Benchmark, directory: Path, **settings: Any) -> 
     return _verdict(benchmark, directory, [level], rules, issues)
 
 
-COMMANDS: dict[str, Callable[..., UncertaintyResult | OptimisationResult]] = {
+COMMANDS: dict[str, Callable[..., UncertaintyResult | OptimisationResult | StoppedResult]] = {
     "uncertainty": uncertainty_of,
     "optimise": optimise_case,
+    "continue": compare_stopped,
 }
 """What a benchmark's ``command`` can name: the commands that make a result from many runs."""
 

@@ -264,7 +264,8 @@ def build_server() -> MCPServer:
             '`selection`. `wall_time` asks for less than the user\'s limit, e.g. "10 min". '
             "`retry_alternatives` tries the solver settings the case leaves open, then, "
             'with "auto", the other backends, after a failed solve; every attempt is '
-            "recorded. Returns the status, the backend, how it was chosen, the attempts "
+            "recorded. `continues` goes on from the checkpoint of a run that was stopped or is "
+            "to last longer. Returns the status, the backend, how it was chosen, the attempts "
             "and the run directory; "
             "read run.json there for the full record."
         ),
@@ -287,6 +288,13 @@ def build_server() -> MCPServer:
                 'with "auto", the other backends; every attempt is recorded.'
             ),
         ] = False,
+        continues: Annotated[
+            str | None,
+            _shown(
+                "The directory of an earlier run of this case in time, to go on from its latest "
+                "checkpoint. The case may have a later end."
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -297,6 +305,7 @@ def build_server() -> MCPServer:
                 backend=backend,
                 wall_time=wall_time,
                 retry_alternatives=retry_alternatives,
+                continues=None if continues is None else Path(continues),
             ),
         )
 
@@ -728,6 +737,9 @@ def build_server() -> MCPServer:
         retry_alternatives: Annotated[
             bool, _shown("For `run` only: as its argument of this name.")
         ] = False,
+        continues: Annotated[
+            str | None, _shown("For `run` only: as its argument of this name.")
+        ] = None,
         quantities: Annotated[
             list[str] | None, _shown("For `study`, `sweep` and `uncertainty`: as theirs.")
         ] = None,
@@ -754,6 +766,7 @@ def build_server() -> MCPServer:
                 backend=backend,
                 wall_time=wall_time,
                 retry_alternatives=retry_alternatives,
+                continues=None if continues is None else Path(continues),
                 quantities=quantities,
                 levels=levels,
                 ratio=ratio,

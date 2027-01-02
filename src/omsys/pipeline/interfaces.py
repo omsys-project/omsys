@@ -214,6 +214,20 @@ class GivenField(Message):
     computed, and the file does not exist."""
 
 
+class Checkpoint(Message):
+    """What a run in time kept for a later run to go on from (ADR 0134)."""
+
+    time: float
+    file: Path
+    """In the backend's own form: only the backend that wrote it reads it."""
+
+
+CHECKPOINT_FILE = "checkpoint.json"
+"""The file in the native case in which an engine names its latest checkpoint, a
+:class:`Checkpoint` whose ``file`` is relative to the native case. It is replaced whole, and only
+once the checkpoint is: omsys reads it however the run ended (ADR 0134)."""
+
+
 class SICase(Message):
     """The case as backends receive it: every number in SI (ADR 0013, ADR 0051).
 
@@ -238,6 +252,10 @@ class SICase(Message):
     given: dict[str, GivenField] = Field(default_factory=dict)
     """The fields this block takes from blocks solved before it, by the JSON pointer of the
     input that says ``from``. ``case`` then holds this block only."""
+    continued: Checkpoint | None = None
+    """Where the run starts when it continues another: at this time, which the steps of the
+    case reach, from this file, on the mesh that run had. Results start there too. Not part
+    of ``case_hash``."""
 
     @property
     def monolithic(self) -> bool:
@@ -403,8 +421,8 @@ class CouplingSupport(Message):
     solver in a container without a network, which can connect to nothing."""
 
 
-TimeSteppingOption = Literal["output", "adaptive"]
-"""The optional parts of `solver.time`, by their names in the case (ADR 0120)."""
+TimeSteppingOption = Literal["output", "adaptive", "checkpoints"]
+"""The optional parts of `solver.time`, by their names in the case (ADR 0120, ADR 0134)."""
 
 
 class PhysicsSupport(Message):
@@ -431,7 +449,8 @@ class PhysicsSupport(Message):
     (ADR 0108)."""
     time_stepping: list[TimeSteppingOption] = Field(default_factory=list)
     """What it offers besides a fixed step with every step written: chosen times to write at,
-    and steps that adapt. A case that asks for another is refused (ADR 0120)."""
+    steps that adapt, and checkpoints, which it must also be able to start from. A case that
+    asks for another is refused (ADR 0120, ADR 0134)."""
 
 
 class CharacterSupport(Message):
@@ -1006,8 +1025,14 @@ register(
     ErrorCode(
         "backend.unsupported_time_stepping",
         "error",
-        "The case chooses output times or lets the time steps adapt, and the backend cannot.",
+        "The case chooses output times, adaptive steps or checkpoints, and the backend has none.",
         "Remove the setting, or use a backend that offers it.",
+    ),
+    ErrorCode(
+        "backend.checkpoint_mismatch",
+        "error",
+        "The checkpoint a run was to start from belongs to another mesh or another problem.",
+        "Continue a run with the case it had, or run the case from its start.",
     ),
     ErrorCode(
         "backend.step_too_short",

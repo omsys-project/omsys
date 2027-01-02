@@ -58,8 +58,16 @@ from omsys.model.generated import plain
 from omsys.model.generated.omsys_v0_1 import WeakForm
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
-from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SISystem, SolverChoices
-from omsys.pipeline.internal import coupling, histories, sequence, statement, systems
+from omsys.pipeline.interfaces import (
+    CHECKPOINT_FILE,
+    Checkpoint,
+    Manifest,
+    Mesh,
+    SICase,
+    SISystem,
+    SolverChoices,
+)
+from omsys.pipeline.internal import continuation, coupling, histories, sequence, statement, systems
 from omsys.pipeline.internal.assumptions import assumptions
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.credibility import summary
@@ -246,6 +254,7 @@ def run_case(
     source_directory: Path | None = None,
     alternatives: Alternatives | None = None,
     retry_alternatives: bool = False,
+    continues: Path | None = None,
 ) -> RunResult:
     """Run ``case_file`` into the new or empty ``directory`` and write ``run.json``.
 
@@ -255,11 +264,14 @@ def run_case(
     ``backend`` given as candidates by name has omsys choose among them (ADR 0079).
     ``retry_alternatives`` tries other solver settings, then other accepted backends,
     after a failed solve, recording every attempt (ADR 0080).
+    ``continues`` is the directory of an earlier run of the case, to go on from its latest
+    checkpoint (ADR 0134).
     """
     case_file, directory = case_file.absolute(), directory.absolute()  # steps run elsewhere
     claim(directory, "run")
     builder = _Record(directory, case_file, source_directory)
     builder.retry = retry_alternatives
+    builder.earlier = None if continues is None else continues.absolute()
     try:
         builder.run(mesher, backend, limits, requested_wall_time, jobs_directory, alternatives)
     except Exception as err:  # recorded: a run directory always holds its run.json
@@ -354,6 +366,12 @@ class _Record:
         self.pictures: dict[str, Any] | None = None
         self.retry = False
         """``--retry-alternatives``: try the alternatives after a failed solve (ADR 0080)."""
+        self.earlier: Path | None = None
+        """The run this one continues (ADR 0134)."""
+        self.native: Path | None = None
+        """The native case of the last attempt to solve."""
+        self.continues: list[dict[str, Any]] | None = None
+        """That run and those it continued itself, the first one first."""
         self.attempts: list[dict[str, Any]] | None = None
         self.choices: dict[str, Any] | None = None
         self.ranked: list[tuple[str, Component, Preflight]] = []
@@ -390,7 +408,7 @@ class _Record:
             if requested_wall_time is not None:
                 wall_time = min(wall_time, requested_wall_time)
             self.deadline = self.clock + wall_time
-        if not self.validate():
+        if not self.validate() or not self.resume():
             return
         self.environment(Environment("omsys", python=(sys.executable,)))
         if self.system is not None:
@@ -423,6 +441,22 @@ class _Record:
         except StepFailed as failed:
             self.add([failed.issue])
             self.status = "failed"
+
+    def resume(self) -> bool:
+        """Start from the checkpoint of the run to continue, if there is one to continue."""
+        if self.earlier is None:
+            return True
+        assert self.validation is not None
+        try:
+            found = continuation.find(self.earlier, self.validation, self.input_files, self.si)
+        except continuation.CannotContinue as err:
+            self.add([err.issue])
+            self.status = "refused"
+            return False
+        assert self.si is not None
+        self.si = self.si.model_copy(update={"continued": found.checkpoint})
+        self.continues = found.runs(self.directory)
+        return True
 
     def slot(self, jobs_directory: Path | None) -> AbstractContextManager[Path | None]:
         """Return the job slot the run holds while it meshes and solves (ADR 0053)."""
@@ -539,6 +573,12 @@ class _Record:
             remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
         self.describe_backend(checked.manifest, backend)
         self.add(checked.issues)
+        if self.continues is not None and checked.ok:
+            before = self.continues[-1]["backend"]
+            if before != checked.manifest.name:
+                self.add([continuation.other_backend(before, checked.manifest.name)])
+                self.status = "refused"
+                return None
         if not checked.ok:
             self.status = "refused"
             return None
@@ -555,7 +595,10 @@ class _Record:
         """Mesh the case and check the mesh; None, with the status set, when it cannot run."""
         assert self.si is not None
         self.status = "failed"
-        mesh = self.make_mesh(mesher, self.si)
+        if self.earlier is None:
+            mesh = self.make_mesh(mesher, self.si)
+        else:
+            self.mesh, mesh = continuation.copy_mesh(self.earlier, self.directory)
         if mesh is None:
             return None
         self.checks.append("mesh")
@@ -873,7 +916,7 @@ class _Record:
             return attempts
         if first is not None:
             attempts += [(name, backend, checked, alt) for alt in alternatives(si, first)]
-        for other, component, answer in self.ranked:
+        for other, component, answer in self.ranked if self.earlier is None else ():
             own = choices_of(answer.manifest)
             attempts.append((other, component, answer, own))
             if own is not None:
@@ -920,6 +963,7 @@ class _Record:
                 answer = dataclasses.replace(answer, resources=resources)
             case = si if choices is None else si.model_copy(update={"choices": choices})
             native = self.directory / ("native" if n == 1 else f"native-{n}")
+            self.native = native
             run = execute(
                 remote, answer, case, mesh, native, limits, BackendRun(), disk_root=self.whole
             )
@@ -1326,6 +1370,8 @@ class _Record:
             "status": self.status,
             "case": self.case_record(),
             "analysis": analysis,
+            "continues": self.continues,
+            "checkpoint": self.checkpoint(),
             "formulation": self.formulation(),
             "character": self.character(analysis),
             "mesh": self.mesh,
@@ -1357,6 +1403,19 @@ class _Record:
         blocks = {name: block.record() for name, block in self.blocks.items()}
         record["credibility"] = summary(record, blocks)
         return record
+
+    def checkpoint(self) -> dict[str, Any] | None:
+        """Return the latest checkpoint the engine kept, however the run ended (ADR 0134)."""
+        listed = None if self.native is None else self.native / CHECKPOINT_FILE
+        if self.native is None or listed is None or not listed.is_file():
+            return None
+        kept = Checkpoint.from_json(listed.read_bytes())
+        file = self.native / kept.file
+        return {
+            "time": kept.time,
+            "file": _inside(file, self.directory),
+            "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
+        }
 
     def mesh_summary(self) -> dict[str, Any] | None:
         """Return the size of the mesh and of its regions, once there is one."""

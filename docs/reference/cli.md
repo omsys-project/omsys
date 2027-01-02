@@ -5,7 +5,7 @@ Every command prints text for people. With `--json`, it prints one JSON document
 ```text
 omsys check CASE [--backend NAME [--wall-time TIME]] [--strict]
                                                validate a case; with --backend, check it against that backend and the limits
-omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME] [--retry-alternatives]
+omsys run CASE [--backend NAME] [--output DIR] [--wall-time TIME] [--retry-alternatives] [--continue RUN]
                                                run a case into a new run directory
 omsys dry-run CASE [--backend NAME] [--wall-time TIME]
                                                mesh a case and count the unknowns of each
@@ -91,6 +91,22 @@ Where the case leaves the linear solver or the time scheme out, omsys chooses it
 ```bash
 omsys run case.yaml --backend auto --retry-alternatives
 ```
+
+### Continuing a run
+
+`--continue` goes on from the latest checkpoint of an earlier run, which may have been stopped at its wall time or is to last longer ([ADR 0134](../adr/0134-continuing-a-run.md)). The case chooses when to keep one:
+
+```yaml
+solver:
+  time: { end: 2 h, step: 1 s, checkpoints: { every: 10 min } }
+```
+
+```bash
+omsys run case.yaml --output first --wall-time "1 h"
+omsys run case.yaml --output second --continue first
+```
+
+The result is that of one run that was never stopped. So the case must be the same but for its `end`, `output` and `checkpoints`, how the equations are solved and the resources; the mesh is the earlier run's, and the backend must be the same. Otherwise the run is refused with `run.cannot_continue`. Its results start at the time of the checkpoint, those before are in the earlier run, and `continues` in `run.json` names every run before. FEniCSx keeps checkpoints for heat conduction and for elasticity in time, with fixed steps.
 
 `--wall-time` gives the run less time than the [wall-time limit](configuration.md), such as `"10 min"`; a plain number is seconds. The time counts from the start of the run, over meshing and solving. More than the limit is refused before anything runs. For `verify` and `compare`, it bounds the run of each refinement level.
 

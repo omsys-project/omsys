@@ -519,6 +519,8 @@ def test_run_and_report_commands(fakes: Path, capsys: pytest.CaptureFixture[str]
         "backend": "fake",
         "selection": None,  # the backend was not chosen by omsys: it is the only one
         "attempts": None,  # no --retry-alternatives
+        "checkpoint": None,
+        "continued_from": None,  # no --continue
         "blocks": None,  # not a coupled case
     }
     record = json.loads((fakes / "runs" / "case-1" / "run.json").read_text("utf-8"))

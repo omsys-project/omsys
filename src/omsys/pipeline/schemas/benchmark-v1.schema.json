@@ -101,7 +101,7 @@
       }
     },
     "command": {
-      "description": "Runs the case through a command that makes its result from many runs, in place of the runs of `refinement`, and judges that result by `result` rules (ADR 0132). Its settings are those of the command.",
+      "description": "Runs the case through a command that makes its result from many runs, in place of the runs of `refinement`, and judges that result by `result` rules (ADR 0132). `continue` compares a run that is stopped and continued with one that is not (ADR 0134). Its settings are those of the command.",
       "type": "object",
       "required": [
         "name"
@@ -110,7 +110,8 @@
         "name": {
           "enum": [
             "uncertainty",
-            "optimise"
+            "optimise",
+            "continue"
           ]
         }
       },
@@ -137,6 +138,18 @@
           },
           "then": {
             "$ref": "#/$defs/optimise"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "continue"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/continue"
           }
         }
       ]
@@ -924,6 +937,23 @@
           "description": "Why this rate or tolerance holds.",
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "continue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "stop"
+      ],
+      "properties": {
+        "name": {
+          "const": "continue"
+        },
+        "stop": {
+          "description": "When the first of the two runs ends, such as 5 min: a whole number of steps after the start. The second goes on from there to the end of the case.",
+          "type": "string"
         }
       }
     }

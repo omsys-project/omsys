@@ -873,6 +873,22 @@ class OutputTimes(BaseModel):
     """
 
 
+class CheckpointTimes(BaseModel):
+    """When to keep what a later run needs to go on from there, besides the end: either `every` or `times`. Only the latest is kept. Each is a whole number of steps from the start. Without it nothing is kept, and the run cannot be continued."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    every: Annotated[Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "time"})] = None
+    """
+    The time between two checkpoints.
+    """
+    times: Annotated[list[Quantity] | None, Field(min_length=1)] = None
+    """
+    The times, in increasing order.
+    """
+
+
 class AdaptiveSteps(BaseModel):
     """Choose each time step so that the error the scheme makes in it stays below a tolerance. The error is estimated by taking each step once whole and once in two halves."""
 
@@ -1070,6 +1086,7 @@ class TimeStepping(BaseModel):
     """
     output: OutputTimes | None = None
     adaptive: AdaptiveSteps | None = None
+    checkpoints: CheckpointTimes | None = None
     scheme: Literal["implicit_euler", "bdf2", "crank_nicolson"] = "implicit_euler"
     """
     Time integration scheme.

@@ -125,6 +125,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - `omsys uncertainty`, and the MCP tool `uncertainty`: give parameters distributions, and omsys solves samples and gives the mean, the spread, percentiles and correlations of the quantities asked for (ADR 0132).
 - A benchmark can judge the result of a command over many runs, with `command` and `result` rules (ADR 0132).
 - `omsys optimise`, and the MCP tool `optimise`: search the values of parameters between limits that make a quantity or a parameter smallest or largest, under constraints (ADR 0133).
+- `solver.time.checkpoints` keeps what a later run needs to go on, and `omsys run --continue RUN` goes on from there, for heat conduction and elasticity on FEniCSx. The record names the runs before (ADR 0134).
 - Evaluation plan (proposed; a pilot of 12 sessions has run): why omsys may help an AI agent, which part of that is not shown yet, and an experiment of 18 problems comparing an agent with omsys, with the engines alone and with no tools (`docs/evaluation`).
 
 ### Changed

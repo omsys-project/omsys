@@ -611,6 +611,35 @@ def _selection(record: dict[str, Any]) -> list[Block]:
     return blocks
 
 
+def _continued(record: dict[str, Any]) -> list[Block]:
+    """Say which runs the result came from, when this one continued another (ADR 0134)."""
+    runs = record.get("continues")
+    if not runs:
+        return []
+    return [
+        Heading(3, "Continued run"),
+        Paragraph(
+            (
+                f"This run started at {number(runs[-1]['until'])} s from the checkpoint of "
+                "another, on the same mesh. Its results and the checks of this report are from "
+                "that time on.",
+            )
+        ),
+        Table(
+            ("Run before", "Until (s)", "Engine", "SHA-256 of its record"),
+            tuple(
+                (
+                    (Code(r["directory"] or "on another drive"),),
+                    (number(r["until"]),),
+                    (r["engine"],),
+                    (Code(r["record_sha256"]),),
+                )
+                for r in runs
+            ),
+        ),
+    ]
+
+
 def _choices(record: dict[str, Any]) -> list[Block]:
     """Show the solver settings omsys chose and every attempt to solve (ADR 0080)."""
     blocks: list[Block] = []
@@ -706,7 +735,7 @@ def _backend(record: dict[str, Any]) -> list[Block]:
             Paragraph(("Native case files:",)),
             Bullets(tuple((Code(path),) for path in backend["native"])),
         ]
-    return blocks + _choices(record) + _selection(record)
+    return blocks + _continued(record) + _choices(record) + _selection(record)
 
 
 _RESIDUALS: Text = (

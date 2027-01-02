@@ -376,12 +376,16 @@ def time_settings(case: SICase, default: Scheme = "implicit_euler") -> TimeSetti
         scheme=scheme,
         chosen_by=scheme_by,
         written=None if t.output is None else written_times(t.output, start, end),
+        checkpoints=(
+            None if t.checkpoints is None else written_times(t.checkpoints, start, end)[1:]
+        ),
+        resume=None if case.continued is None else case.continued.time,
         adaptive=adaptive,
     )
 
 
 def written_times(output: Any, start: float, end: float) -> list[float]:
-    """Return when to write results: at the start, when the case asks for it, and at the end."""
+    """Return when to write: at the start, when the case asks for it, and at the end."""
     if output.every is not None:
         every = float(plain(output.every))
         asked = [start + n * every for n in range(1, math.ceil((end - start) / every))]
@@ -518,6 +522,10 @@ def physics_settings(problem: PhysicsProblem) -> dict[str, Any]:
         }
         if t.written is not None:
             settings["time"]["written"] = t.written
+        if t.checkpoints is not None:
+            settings["time"]["checkpoints"] = t.checkpoints
+        if t.resume is not None:
+            settings["time"]["continued_from"] = t.resume
         if t.adaptive is not None:
             settings["time"]["adaptive"] = t.adaptive.model_dump(mode="json")
     return settings

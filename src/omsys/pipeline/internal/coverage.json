@@ -51,6 +51,7 @@
     "transient": {
       "fenicsx": [
         "heat_transfer/adaptive_steps",
+        "heat_transfer/continued_run",
         "heat_transfer/heat_capacity_bdf2",
         "heat_transfer/heat_capacity_crank_nicolson",
         "heat_transfer/moving_boundary",
@@ -192,6 +193,7 @@
     },
     "transient": {
       "fenicsx": [
+        "linear_elasticity/continued_motion",
         "linear_elasticity/motion_bdf2",
         "linear_elasticity/motion_crank_nicolson",
         "linear_elasticity/motion_implicit_euler",

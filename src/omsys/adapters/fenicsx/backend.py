@@ -39,6 +39,7 @@ from omsys.pipeline.interfaces import (
     SystemOutcome,
 )
 
+from .checkpoints import RESUME
 from .problem import FenicsxProblem, petsc_options_for
 from .system import integrate
 
@@ -92,7 +93,7 @@ class FenicsxBackend:
                     monolithic=True,
                     several_domains=True,
                     properties=["constant", "position", "temperature"],
-                    time_stepping=["output", "adaptive"],
+                    time_stepping=["output", "adaptive", "checkpoints"],
                 ),
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "symmetry", "traction", "pressure"],
@@ -101,7 +102,7 @@ class FenicsxBackend:
                     coupling=CouplingSupport(takes=["force"], gives=["displacement"]),
                     several_domains=True,
                     properties=["constant", "position"],
-                    time_stepping=["output"],
+                    time_stepping=["output", "checkpoints"],
                 ),
                 "plasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "symmetry", "traction", "pressure"],
@@ -142,6 +143,8 @@ class FenicsxBackend:
         errors = [i for i in validate_case(case) if i.severity == "error"]
         if errors:
             raise ValueError(errors[0].message)
+        if case.continued is not None:
+            shutil.copyfile(case.continued.file, directory / RESUME)
         problem = build_problem(case, mesh)
         (directory / "problem.json").write_text(problem.model_dump_json(indent=2), encoding="utf-8")
         return NativeCase(
