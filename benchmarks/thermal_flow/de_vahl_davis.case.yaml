@@ -1,0 +1,30 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: square_cavity.geo}
+mesh: {generator: gmsh, size: 0.02}
+materials:
+  # Pr = 0.71, and with the gravity and temperatures below Ra = 1e4
+  fluid:
+    density: 1 kg/m^3
+    dynamic_viscosity: 7.1e-4 Pa*s
+    conductivity: 1e-3 W/(m*K)
+    specific_heat: 1 J/(kg*K)
+    volumetric_expansion: 7.1e-4 1/K
+physics:
+  flow:
+    type: thermal_flow
+    region: air
+    material: fluid
+    gravity: {y: -10 m/s^2}
+    reference_temperature: 300 K
+    initial_velocity: {x: 0 m/s}
+    initial_temperature: 300 K
+    boundary_conditions:
+      - {boundary: warm, type: velocity, value: {x: 0 m/s}}
+      - {boundary: warm, type: temperature, value: 300.5 K}
+      - {boundary: cold, type: velocity, value: {x: 0 m/s}}
+      - {boundary: cold, type: temperature, value: 299.5 K}
+      - {boundary: bottom, type: velocity, value: {x: 0 m/s}}
+      - {boundary: top, type: velocity, value: {x: 0 m/s}}
+solver:
+  time: {end: 400 s, step: 10 s}

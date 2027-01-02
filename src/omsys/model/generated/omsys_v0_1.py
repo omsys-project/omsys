@@ -596,6 +596,17 @@ class VelocityCondition(BaseModel):
     """
 
 
+class Gravity(BaseModel):
+    """An acceleration by component, the same everywhere; components left out are 0."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    x: Quantity | None = None
+    y: Quantity | None = None
+    z: Quantity | None = None
+
+
 class OpenBoundaryCondition(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -931,6 +942,18 @@ class ThermalFlow(BaseModel):
     ] = None
     """
     Temperature at the start.
+    """
+    gravity: Annotated[
+        Gravity | None, Field(json_schema_extra={"x-omsys-dimension": "acceleration"})
+    ] = None
+    """
+    The acceleration of gravity g, which makes warm fluid rise (the Boussinesq approximation): `{ y: -9.81 m/s^2 }`. It needs `reference_temperature` and the material's `volumetric_expansion`. Without it, the temperature does not act on the flow.
+    """
+    reference_temperature: Annotated[
+        Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})
+    ] = None
+    """
+    The temperature T_ref at which the fluid has the density given, and no buoyancy. Given together with `gravity`.
     """
     boundary_conditions: Annotated[list[ThermalFlowBc], Field(min_length=1)]
     """

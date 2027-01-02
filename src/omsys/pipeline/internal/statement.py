@@ -259,6 +259,13 @@ class _Words:
                 for p in needed
             )
             sentences.append(f"`{region}` is made of `{of}`: {properties}.")
+        if block.get("gravity") is not None:
+            at = f"/physics/{name}"
+            reference = self.written(f"{at}/reference_temperature", block["reference_temperature"])
+            sentences.append(
+                f"Gravity acts with {self.vector(f'{at}/gravity', block['gravity'])}, and the "
+                f"fluid's weight changes with its temperature above {reference}."
+            )
         if block["type"] == "linear_elasticity" and block.get("temperature") is not None:
             at, source = f"/physics/{name}", blocks_taken_from(block).get("temperature")
             written = (

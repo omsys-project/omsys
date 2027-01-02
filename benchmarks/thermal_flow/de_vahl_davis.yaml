@@ -1,0 +1,51 @@
+benchmark: omsys-benchmark/v1
+title: Natural convection in a square cavity (de Vahl Davis)
+description: >-
+  Checks the coupling in both directions, where the flow carries the heat that drives it. Two
+  velocities at Ra = 1e4 must be within 1 % of the benchmark solution.
+problem: |
+  Air, $Pr = 0.71$, fills a square cavity. The left side is warm, the right side cold, and no heat
+  passes the top and the bottom. The Rayleigh number is
+
+  $$Ra = \frac{g \beta\, \Delta T L^3}{\nu \alpha} = \frac{10 \cdot 7.1 \cdot 10^{-4} \cdot 1 \cdot 1}{7.1 \cdot 10^{-4} \cdot 10^{-3}} = 10^4.$$
+
+  The fluid rises along the warm side and sinks along the cold one. Velocities are in units of
+  $\alpha / L = 10^{-3}$ m/s. On the vertical line through the middle the largest horizontal
+  velocity is 16.178, at $y = 0.823$, and on the horizontal line the largest vertical velocity
+  is 19.617, at $x = 0.119$.
+
+  The case runs in time from rest for 400 s, 0.4 of the time $L^2 / \alpha$ heat takes to
+  spread over the cavity, by when the flow is steady. Near a maximum the velocity hardly changes
+  with the place, so the three digits of the positions are enough.
+source: >-
+  G. de Vahl Davis, "Natural convection of air in a square cavity: a bench mark numerical
+  solution", International Journal for Numerical Methods in Fluids 3 (1983) 249-264.
+case: de_vahl_davis.case.yaml
+published:
+  source:
+    authors: [G. de Vahl Davis]
+    title: "Natural convection of air in a square cavity: a bench mark numerical solution"
+    publication: International Journal for Numerical Methods in Fluids 3, 249-264
+    year: 1983
+  values:
+    - name: largest_horizontal_velocity
+      field: velocity
+      component: 0
+      point: [0.5, 0.823, 0]
+      value: 0.016178
+      location: Ra = 1e4, u_max on the vertical mid-plane
+    - name: largest_vertical_velocity
+      field: velocity
+      component: 1
+      point: [0.119, 0.5, 0]
+      value: 0.019617
+      location: Ra = 1e4, v_max on the horizontal mid-plane
+rules:
+  - rule: point_value
+    value: largest_horizontal_velocity
+    tolerance: 0.01
+    reason: omsys's own bound; the paper gives five digits with no band at this Rayleigh number
+  - rule: point_value
+    value: largest_vertical_velocity
+    tolerance: 0.01
+    reason: omsys's own bound; the paper gives five digits with no band at this Rayleigh number

@@ -1,0 +1,28 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.04}
+materials:
+  fluid:
+    density: 2 kg/m^3
+    dynamic_viscosity: 0.4 Pa*s
+    conductivity: 1.2 W/(m*K)
+    specific_heat: 3 J/(kg*K)
+    volumetric_expansion: 0.01 1/K
+physics:
+  flow:
+    type: thermal_flow
+    region: domain
+    material: fluid
+    gravity: {y: -10 m/s^2}
+    reference_temperature: 300 K
+    initial_velocity: {y: {expression: "2*x*(1 - x)", unit: m/s}}
+    initial_temperature: 310 K
+    boundary_conditions:
+      - {boundary: ymin, type: velocity, value: {y: {expression: "2*x*(1 - x)", unit: m/s}}}
+      - {boundary: ymin, type: temperature, value: 310 K}
+      - {boundary: xmin, type: velocity, value: {x: 0 m/s}}
+      - {boundary: xmax, type: velocity, value: {x: 0 m/s}}
+      - {boundary: ymax, type: pressure, value: 0 Pa}
+solver:
+  time: {end: 5 s, step: 0.5 s}

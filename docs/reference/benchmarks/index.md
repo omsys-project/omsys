@@ -70,8 +70,11 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A negative pressure pulls a plate as a traction does](linear_elasticity/pressure_tension.md) | displacement nodal error ≤ 2.5e-14 m |
 | [A plate standing under its own weight, on second-order elements](linear_elasticity/standing_plate.md) | displacement nodal error ≤ 5e-18 m; stress nodal error ≤ 1 Pa; von_mises_stress nodal error ≤ 1 Pa |
 | [Uniaxial tension solved iteratively on one and on two MPI ranks](linear_elasticity/tension_two_ranks.md) | displacement nodal error ≤ 1e-10 m |
+| [Natural convection in a square cavity (de Vahl Davis)](thermal_flow/de_vahl_davis.md) | largest_horizontal_velocity ≤ 0.01 relative; largest_vertical_velocity ≤ 0.01 relative |
 | [The BDF2 scheme in a flow that carries heat](thermal_flow/decaying_channel_bdf2.md) | velocity nodal error ≤ 0.002 m/s at t = 1 s; temperature nodal error ≤ 0.02 K at t = 1 s |
 | [Order of the implicit Euler scheme in a flow that carries heat](thermal_flow/decaying_channel_implicit_euler.md) | velocity L2 rate in time 1 ± 0.1; temperature L2 rate in time 1 ± 0.1 |
 | [A decaying vortex that carries heat](thermal_flow/decaying_vortex.md) | velocity nodal error ≤ 0.02 m/s at t = 1 s; pressure nodal error ≤ 0.2 Pa at t = 1 s; temperature nodal error ≤ 0.1 K at t = 1 s |
 | [Developed flow in a channel heated through its wall](thermal_flow/heated_channel.md) | velocity nodal error ≤ 0.03 m/s at t = 2 s; pressure nodal error ≤ 0.3 Pa at t = 2 s; temperature nodal error ≤ 0.12 K at t = 2 s |
 | [Kovasznay flow that carries heat](thermal_flow/kovasznay_heat.md) | velocity L2 rate 2 ± 0.1; temperature L2 rate 2 ± 0.1 |
+| [Natural convection between a warm and a cold plate](thermal_flow/warm_and_cold_plate.md) | velocity L2 rate 2 ± 0.1; pressure nodal error ≤ 0.03 Pa |
+| [Warm fluid rising through an open channel](thermal_flow/warm_riser.md) | velocity nodal error ≤ 0.01 m/s at t = 5 s; pressure nodal error ≤ 0.04 Pa at t = 5 s |

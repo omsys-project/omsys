@@ -1152,6 +1152,19 @@
         }
       }
     },
+    "gravity": {
+      "title": "Gravity",
+      "description": "An acceleration by component, the same everywhere; components left out are 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "x-omsys-at-least-one-of": ["x", "y", "z"],
+      "properties": {
+        "x": { "$ref": "#/$defs/quantity" },
+        "y": { "$ref": "#/$defs/quantity" },
+        "z": { "$ref": "#/$defs/quantity" }
+      }
+    },
     "thermal_flow": {
       "title": "ThermalFlow",
       "description": "Laminar flow of an incompressible fluid that carries heat, in time (catalog entry `thermal_flow`).",
@@ -1176,6 +1189,16 @@
         "initial_temperature": {
           "description": "Temperature at the start.",
           "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "temperature"
+        },
+        "gravity": {
+          "description": "The acceleration of gravity g, which makes warm fluid rise (the Boussinesq approximation): `{ y: -9.81 m/s^2 }`. It needs `reference_temperature` and the material's `volumetric_expansion`. Without it, the temperature does not act on the flow.",
+          "$ref": "#/$defs/gravity",
+          "x-omsys-dimension": "acceleration"
+        },
+        "reference_temperature": {
+          "description": "The temperature T_ref at which the fluid has the density given, and no buoyancy. Given together with `gravity`.",
+          "$ref": "#/$defs/quantity",
           "x-omsys-dimension": "temperature"
         },
         "boundary_conditions": {
@@ -1205,10 +1228,11 @@
       "x-omsys-catalog": {
         "name": "thermal_flow",
         "summary": "Laminar flow of an incompressible fluid that carries heat, in time.",
-        "equation": "ρ (∂u/∂t + (u·∇)u) = −∇p + μ ∇²u,  ∇·u = 0,  ρ c_p (∂T/∂t + u·∇T) = ∇·(k ∇T)",
+        "equation": "ρ (∂u/∂t + (u·∇)u) = −∇p + μ ∇²u − ρ β (T − T_ref) g,  ∇·u = 0,  ρ c_p (∂T/∂t + u·∇T) = ∇·(k ∇T)",
         "assumptions": [
-          "Incompressible: the density is constant, so the velocity is free of divergence.",
-          "No buoyancy: the temperature does not act on the flow, and there is no body force.",
+          "Incompressible: the density is constant but for its weight, so the velocity is free of divergence.",
+          "With `gravity`, the Boussinesq approximation: the weight of the fluid falls linearly with the temperature. Without it, the temperature does not act on the flow.",
+          "The pressure leaves out the weight of the fluid at rest at T_ref: it is the pressure less ρ g·x.",
           "Newtonian fluid with a constant viscosity, and no turbulence model.",
           "Fourier's law with isotropic conductivity k; the heat made by viscous friction is left out.",
           "Material properties constant (omsys/v0.1).",
@@ -1217,6 +1241,18 @@
           "On a two-dimensional mesh, nothing varies or flows across the plane."
         ],
         "assumption_checks": [
+          {
+            "name": "small_density_change",
+            "assumption": "The density changes little with the temperature (Boussinesq approximation).",
+            "measure": "largest relative change of the density, β |T − T_ref|",
+            "field": "temperature",
+            "bound": "at_most",
+            "limit": 0.1,
+            "input": "gravity",
+            "unit": "",
+            "source": "D. D. Gray and A. Giorgini, \"The validity of the Boussinesq approximation for liquids and gases\", International Journal of Heat and Mass Transfer 19 (1976) 545-551, with errors of up to 10 %.",
+            "means": "the change of the density then acts on more than the weight"
+          },
           {
             "name": "below_highest_temperature",
             "assumption": "The material's properties are those at the temperatures reached.",
@@ -1254,6 +1290,29 @@
             "dimension": "temperature",
             "required_for": ["transient"],
             "description": "Temperature at the start."
+          },
+          {
+            "name": "gravity",
+            "symbol": "g",
+            "dimension": "acceleration",
+            "required_for": [],
+            "description": "Acceleration of gravity, by component; without it, there is no buoyancy."
+          },
+          {
+            "name": "reference_temperature",
+            "symbol": "T_ref",
+            "dimension": "temperature",
+            "required_for": [],
+            "description": "Temperature without buoyancy; required with `gravity`."
+          }
+        ],
+        "features": [
+          {
+            "name": "buoyancy",
+            "input": "gravity",
+            "needs": ["reference_temperature"],
+            "material_properties": ["volumetric_expansion"],
+            "description": "Warm fluid rises and cold fluid sinks (natural convection)."
           }
         ],
         "material_properties": [
@@ -1284,6 +1343,12 @@
             "dimension": "specific_heat_capacity",
             "required_for": ["transient"],
             "range": { "exclusive_minimum": 0 }
+          },
+          {
+            "name": "volumetric_expansion",
+            "symbol": "β",
+            "dimension": "thermal_expansion",
+            "required_for": []
           },
           {
             "name": "lowest_temperature",
@@ -1344,7 +1409,7 @@
             "symbol": "p",
             "dimension": "stress",
             "rank": "scalar",
-            "description": "Pressure; with a mean of 0 over the domain where no boundary prescribes it."
+            "description": "Pressure, less the weight of the fluid at rest; with a mean of 0 over the domain where no boundary prescribes it."
           },
           {
             "name": "temperature",

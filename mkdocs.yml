@@ -119,11 +119,14 @@ nav:
           - reference/benchmarks/linear_elasticity/pressure_tension.md
           - reference/benchmarks/linear_elasticity/standing_plate.md
           - reference/benchmarks/linear_elasticity/tension_two_ranks.md
+          - reference/benchmarks/thermal_flow/de_vahl_davis.md
           - reference/benchmarks/thermal_flow/decaying_channel_bdf2.md
           - reference/benchmarks/thermal_flow/decaying_channel_implicit_euler.md
           - reference/benchmarks/thermal_flow/decaying_vortex.md
           - reference/benchmarks/thermal_flow/heated_channel.md
           - reference/benchmarks/thermal_flow/kovasznay_heat.md
+          - reference/benchmarks/thermal_flow/warm_and_cold_plate.md
+          - reference/benchmarks/thermal_flow/warm_riser.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md
           - MFEM: reference/backends/mfem.md

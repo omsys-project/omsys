@@ -1,8 +1,8 @@
 """Transient, laminar, incompressible flow with OpenFOAM, alone or carrying heat.
 
 A flow alone runs in ``pimpleFoam`` (ADR 0112). One that carries heat runs in
-``buoyantBoussinesqPimpleFoam`` without gravity: the release has no other that solves the
-temperature with the flow (ADR 0093). Three things differ from the case as given, and are
+``buoyantBoussinesqPimpleFoam``, which solves the temperature with the flow (ADR 0093), with
+gravity where the case gives it (ADR 0113). Three things differ from the case as given, and are
 undone in the results: OpenFOAM's clock starts at 0, its pressure is divided by the
 density and counted from the mean prescribed, and its temperature is counted from the mean
 at the start. The last two keep a field that does not vary exactly at 0. OpenFOAM measures
@@ -38,6 +38,7 @@ from omsys.adapters.openfoam.foam import (
     read_internal,
     read_steps,
     times_written,
+    vectors,
     write,
     write_mesh,
 )
@@ -275,10 +276,14 @@ class TransientSolver(PlaneSolver):
         """Return the values at the nodes after one time step, by field."""
         cells = len(self.mesh.cells)
         velocity = self.finite(read_internal(folder / "U", cells, 3), folder)
-        name = self.pressure_name
-        pressure = self.finite(read_internal(folder / name, cells, 1), folder)
+        pressure = self.cell_pressure(folder)
         speeds, level = self.flow_at_nodes(velocity, self.problem.density * pressure, inner)
         return {"velocity": speeds, "pressure": level}
+
+    def cell_pressure(self, folder: Path) -> np.ndarray:
+        """Return the pressure over the density in each cell, cells x 1."""
+        found = read_internal(folder / self.pressure_name, len(self.mesh.cells), 1)
+        return self.finite(found, folder)
 
     def finite(self, values: np.ndarray, folder: Path) -> np.ndarray:
         """Return the values, or stop the run where one is not a number."""
@@ -308,6 +313,8 @@ class ThermalSolver(TransientSolver):
             if condition.tag not in self.mesh.boundaries:  # every outer facet has a flow condition
                 raise CaseIssue(_inside(condition))
         self.temperature_level = 0.0
+        if problem.gravity is not None:
+            self.wall_pressure = "fixedFluxPressure"  # the weight crosses the wall too
 
     # --- what the case gives ----------------------------------------------------------------
 
@@ -378,8 +385,12 @@ class ThermalSolver(TransientSolver):
         problem = self.problem
         viscosity = problem.dynamic_viscosity / problem.density
         spread = problem.conductivity / (problem.density * problem.specific_heat)
+        reference = 0.0
+        if problem.gravity is not None:
+            reference = problem.reference_temperature - self.temperature_level
         prandtl = f"{viscosity / spread:.17g}"
-        return f"{super().properties()}\nbeta 0;\nTRef 0;\nPr {prandtl};\nPrt 1;"
+        weight = f"beta {problem.expansion:.17g};\nTRef {reference:.17g};"
+        return f"{super().properties()}\n{weight}\nPr {prandtl};\nPrt 1;"
 
     def write_case(self, case: Path) -> None:
         """Write everything but the mesh: fields, properties, schemes and solver settings."""
@@ -387,7 +398,7 @@ class ThermalSolver(TransientSolver):
         write(
             case / "constant" / "g",
             "uniformDimensionedVectorField",
-            "dimensions [0 1 -2 0 0 0 0];\nvalue (0 0 0);",
+            f"dimensions [0 1 -2 0 0 0 0];\nvalue {vectors([self.problem.gravity or (0, 0, 0)])};",
         )
 
     def write_coupling(self, case: Path) -> str:
@@ -421,6 +432,38 @@ class ThermalSolver(TransientSolver):
     def part(self) -> CouplingPart | None:
         """Return this run's part in a coupled one."""
         return self.problem.coupling
+
+    # --- the weight of the fluid (ADR 0113) ---------------------------------------------------
+
+    def depth(self, points: np.ndarray) -> np.ndarray:
+        """Return g·x at points, points x 1, which OpenFOAM calls ``gh``."""
+        return points @ np.array(self.problem.gravity or (0.0, 0.0, 0.0))[:, None]
+
+    def open_pressure(self, tag: int, level: np.ndarray) -> str:
+        """Return OpenFOAM's condition for a pressure over the density, faces x 1.
+
+        OpenFOAM is given the whole pressure there, with the weight of the fluid at rest, and
+        takes the weight at the temperature it finds from it.
+        """
+        if self.problem.gravity is None:
+            return super().open_pressure(tag, level)
+        edges = self.mesh.boundaries[tag]
+        middles = (self.mesh.corners[edges[:, 0]] + self.mesh.corners[edges[:, 1]]) / 2
+        whole = listed_scalars(level + self.depth(middles))
+        return f"type prghPressure;\nrho rhok;\np {whole};\nvalue uniform 0;"
+
+    def cell_pressure(self, folder: Path) -> np.ndarray:
+        """Return the pressure over the density in each cell, less the fluid's weight at rest.
+
+        OpenFOAM's ``p_rgh`` leaves out the weight at the temperature in the cell instead.
+        """
+        found = super().cell_pressure(folder)
+        problem = self.problem
+        if problem.gravity is None:
+            return found
+        heat = self.finite(read_internal(folder / "T", len(self.mesh.cells), 1), folder)
+        above = heat + self.temperature_level - problem.reference_temperature
+        return found - problem.expansion * above * self.depth(self.mesh.centres)
 
     # --- the results ------------------------------------------------------------------------
 

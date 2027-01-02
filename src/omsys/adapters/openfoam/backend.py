@@ -109,6 +109,7 @@ class OpenfoamBackend:
                         "heat_flux",
                     ],
                     analyses=["transient"],
+                    features=["buoyancy"],
                     coupling=CouplingSupport(
                         takes=["heat_flux"], gives=["temperature"], listens=True
                     ),
@@ -227,6 +228,11 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem:
     start = value(case, f"{base}/initial_temperature", physics.initial_temperature)
     if start is None or common["time"] is None:  # the catalog entry asks for both
         raise TypeError("a thermal flow without a start")
+    if physics.gravity is not None:
+        g = vector_components(case, f"{base}/gravity", physics.gravity)
+        common["gravity"] = tuple(g.get(axis, 0.0) for axis in ("x", "y", "z"))
+        common["expansion"] = float(properties["volumetric_expansion"])
+        common["reference_temperature"] = float(plain(physics.reference_temperature))
     return ThermalFlowProblem(
         **common,
         conductivity=float(properties["conductivity"]),
@@ -270,8 +276,12 @@ def settings_of(problem: FlowProblem) -> dict[str, Any]:
         settings["application"] = "buoyantBoussinesqPimpleFoam" if thermal else "pimpleFoam"
         settings["time"] = problem.time.model_dump(mode="json")
         settings["nonlinear_solver"]["method"] = "PIMPLE, repeated in each time step"
-    if thermal:
-        settings["gravity"] = "none: the temperature does not act on the flow"
+    if isinstance(problem, ThermalFlowProblem):
+        settings["gravity"] = (
+            "none: the temperature does not act on the flow"
+            if problem.gravity is None
+            else "the fluid's weight changes linearly with its temperature (Boussinesq)"
+        )
         settings["node_values"]["temperature"] = (
             "interpolated: the value of the cell around each node, carried to it by a linear "
             "least-squares fit; the temperature prescribed on a boundary that has one"

@@ -1,0 +1,50 @@
+benchmark: omsys-benchmark/v1
+title: Natural convection between a warm and a cold plate
+description: >-
+  Checks that the temperature drives the flow, with gravity at an angle to the plates, and that
+  the pressure leaves out the weight of the fluid at rest. The L2 error of the velocity must
+  fall as h^2.
+problem: |
+  A fluid with $\rho = 2$ kg/m³, $\mu = 0.4$ Pa s and $\beta = 0.01$ 1/K fills the gap between
+  two long plates 1 m apart, one at 290 K and one at 310 K. Gravity, $\mathbf g = (6, -8)$ m/s²,
+  is at an angle to them. The temperature is that of conduction, $T = 290 + 20\,x$, as the flow
+  runs along the plates only. With $s = x - 0.5$ and $T_{ref} = 300$ K,
+
+  $$0 = \mu \frac{d^2 u_y}{dx^2} - \rho \beta\,(T - T_{ref})\,g_y, \qquad 0 = -\frac{\partial p}{\partial x} - \rho \beta\,(T - T_{ref})\,g_x.$$
+
+  With no flow on the plates and none in total, the solution is
+
+  $$u_y = \tfrac43 \left(\tfrac{s}{4} - s^3\right), \qquad p = 0.1 - 1.2\,s^2,$$
+
+  the pressure with a mean of 0. The warm side rises and the cold side sinks.
+
+  The case takes a square of the gap, with the exact velocity and temperature on the sides the
+  flow crosses, and starts from rest. At 5 s the start has died out: its slowest part falls as
+  $e^{-0.2\,\pi^2 t}$ or faster. Without buoyancy nothing would drive the flow inside, so the velocity would not follow this
+  one and the pressure would have another form.
+source: >-
+  Free convection between vertical plates at two temperatures: G. K. Batchelor, "Heat transfer
+  by free convection across a closed cavity between vertical boundaries at different
+  temperatures", Quarterly of Applied Mathematics 12 (1954) 209-233. Checked by substitution.
+case: warm_and_cold_plate.case.yaml
+exact:
+  velocity: ["0", "4/3*((x - 0.5)/4 - (x - 0.5)^3)", "0"]
+  pressure: "0.1 - 1.2*(x - 0.5)^2"
+  temperature: "290 + 20*x"
+refinement:
+  pointer: /mesh/size
+  values: [0.04, 0.01]
+rules:
+  - rule: convergence_rate
+    field: velocity
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: >-
+      central schemes with a correction for skewed faces are second-order accurate; the sizes are
+      a factor of 4 apart, as the error over h^2 scatters between irregular meshes
+  - rule: max_error
+    field: pressure
+    norm: nodal
+    tolerance: 0.03
+    reason: omsys's own bound, a tenth of the 0.3 Pa the pressure varies by

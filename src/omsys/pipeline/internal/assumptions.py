@@ -144,11 +144,20 @@ def lowest(fields: dict[str, FieldOf], part: Part) -> Found:
     return _temperatures(fields, part, modules()[0].min), limit
 
 
+def density_change(fields: dict[str, FieldOf], part: Part) -> Found:
+    """Return the largest relative change of the density with the temperature."""
+    np, _ = modules()
+    assert part.warmer is not None, "checked with gravity only"
+    above = part.warmer(np.array([_temperatures(fields, part, best) for best in (np.min, np.max)]))
+    return float(np.max(np.abs(above))) * abs(_given(part.material, "volumetric_expansion")), None
+
+
 MEASURES: dict[str, Callable[[dict[str, FieldOf], Part], Found]] = {
     "small_displacement": displacement,
     "small_strain": strain,
     "below_yield": von_mises,
     "below_highest_temperature": highest,
+    "small_density_change": density_change,
     "above_lowest_temperature": lowest,
 }
 
@@ -167,7 +176,11 @@ def assumptions(
     for name, block in sorted((case.get("physics") or {}).items()):
         entry = catalog_entries()[block["type"]][CATALOG_KEY]
         warmer = _warmer(si, name, block)
+        if block.get("gravity") is not None:
+            warmer = _above(block["reference_temperature"])
         for check in entry.get("assumption_checks", []):
+            if "input" in check and block.get(check["input"]) is None:
+                continue  # of a part of the model the case does not use
             parts = _parts(directory, record, si, block, case["materials"], warmer)
             if check["name"] in OF_THE_WHOLE_BODY:
                 parts = [Part({})]
@@ -198,6 +211,11 @@ def _warmer(si: SICase, name: str, block: Block) -> Warmer:
         return np.broadcast_to(found + conversion.offset - reference, (len(points),))
 
     return at
+
+
+def _above(reference: float) -> Warmer:
+    """Return how far temperatures, not points, are above the reference."""
+    return lambda temperatures: temperatures - reference
 
 
 def _parts(
@@ -278,6 +296,14 @@ def _evaluate(directory: Path, record: dict[str, Any], part: Part, check: Block)
 
 
 register(
+    ErrorCode(
+        "assumption.small_density_change",
+        "warning",
+        "The density changes too much with the temperature for the Boussinesq approximation, "
+        "which counts the change in the fluid's weight only.",
+        "Check the temperatures, `reference_temperature` and `volumetric_expansion`. If they are "
+        "right, the flow needs a compressible model, which omsys does not have yet.",
+    ),
     ErrorCode(
         "assumption.small_displacement",
         "warning",
