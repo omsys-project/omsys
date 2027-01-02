@@ -24,6 +24,7 @@ NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark
 ONE_PROCESS = "backend.unsupported_resources"  # MFEM runs on one process (ADR 0070)
 STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
 NO_FLOW = NO_SOLIDS = "backend.unsupported_physics"  # one solves solids, the other flow
+SIMPLICES_ONLY = "mfem.unsupported_element"  # MFEM sees the cells once the mesh is there
 NO_COUPLING = "backend.unsupported_coupling"
 COUPLED = [name for name in NAMES if name.startswith("coupled/")]
 MIXED = {
@@ -45,11 +46,14 @@ REFUSED = {
         **{name: NO_FLOW for name in FLOWS},
         **{name: NO_COUPLING for name in COUPLED},
         "heat_transfer/linear_two_ranks": ONE_PROCESS,
+        "heat_transfer/manufactured_hexahedra": SIMPLICES_ONLY,
+        "heat_transfer/manufactured_quadrilaterals": SIMPLICES_ONLY,
         "heat_transfer/manufactured_two_ranks": ONE_PROCESS,
         "heat_transfer/moving_boundary": STEADY_ONLY,
         "heat_transfer/time_order_bdf2": STEADY_ONLY,
         "heat_transfer/time_order_crank_nicolson": STEADY_ONLY,
         "heat_transfer/time_order_implicit_euler": STEADY_ONLY,
+        "linear_elasticity/bent_block": SIMPLICES_ONLY,
         "linear_elasticity/tension_two_ranks": ONE_PROCESS,
     },
 }
@@ -91,16 +95,14 @@ def test_benchmark(engine: str, name: str, tmp_path: Path) -> None:
     assert done.result is not None, done.issues
     code = REFUSED.get(engine, {}).get(name)
     if code is not None:
-        # Each level is refused by the manifest with that code, or runs and succeeds;
-        # one at least is refused.
+        # Each level is refused with that code, by the manifest or once the mesh is there,
+        # or runs and succeeds; one at least is refused.
         statuses = []
         for level in done.result["levels"]:
             record = json.loads((tmp_path / "runs" / level["directory"] / "run.json").read_text())
             statuses.append(record["status"])
-            if record["status"] == "refused":
+            if record["status"] != "succeeded":
                 assert code in [i["code"] for i in record["issues"]], record["issues"]
-            else:
-                assert record["status"] == "succeeded", record["issues"]
-        assert "refused" in statuses
+        assert set(statuses) != {"succeeded"}
         return
     assert done.passed, [i.message for i in done.issues]

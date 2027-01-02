@@ -1,0 +1,20 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: bent_block.geo}
+mesh: {generator: gmsh, size: 0.5, order: 2}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.25}
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: steel
+    boundary_conditions:
+      - boundary: held
+        type: displacement
+        x: 0 m
+        y: {expression: "-6.25e-5*y - 6.25e-5*(y^2 - z^2)", unit: m}
+        z: {expression: "-6.25e-5*z - 1.25e-4*y*z", unit: m}
+      - boundary: pulled
+        type: traction
+        value: {x: {expression: "5e7 + 1e8*y", unit: Pa}}

@@ -132,7 +132,7 @@ returns this list.
 | `query.unknown_block` | error | The run has no physics block of that name with results of its own. | Use one of the blocks listed, or none for a run that is not coupled. |
 | `query.unknown_field` | error | The run has no result field of that name. | Use one of the fields listed; `contents` lists them. |
 | `query.unknown_region` | error | The run's mesh has no region of that name. | Use one of the regions listed; `contents` lists them. |
-| `query.unsupported_result` | error | The result or mesh file is in a form a query does not read, so it is refused rather than read approximately. | Query a result of Lagrange lines, triangles or tetrahedra of order 1 or 2, in one piece; or query the whole mesh when its regions cannot be read. |
+| `query.unsupported_result` | error | The result or mesh file is in a form a query does not read, so it is refused rather than read approximately. | Query a result on cells of order 1 or 2 (triangles, quadrilaterals, tetrahedra, hexahedra), in one piece; or query the whole mesh when its regions cannot be read. |
 | `reference.unknown_material` | error | A material name is not defined under `materials`. | Use a defined material (see `alternatives`) or define it. |
 | `reference.unknown_region` | error | A region name is not defined. | Use a defined region (see `alternatives`) or define it under `regions`. |
 | `reference.wrong_region_kind` | error | A boundary is used where a domain region is needed, or the reverse. | Use a region of the kind given in `expected`. |

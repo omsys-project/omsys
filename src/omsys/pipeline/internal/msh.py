@@ -13,6 +13,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from omsys.pipeline.internal.elements import BY_GMSH
+
 
 class MeshUnreadable(Exception):
     """The file is not an ASCII Gmsh mesh of format 4.1, or it is malformed."""
@@ -165,9 +167,8 @@ def _nodes(text: str) -> dict[int, tuple[float, float, float]]:
     return nodes
 
 
-NODES_PER_TYPE = {15: 1, 1: 2, 8: 3, 2: 3, 9: 6, 4: 4, 11: 10}
-"""Nodes of the Gmsh element types a query reads: point, lines, triangles and
-tetrahedra of order 1 and 2."""
+NODES_PER_TYPE = {15: 1, **{of: kind.nodes for of, kind in BY_GMSH.items()}}
+"""Nodes of the Gmsh element types a query reads: points and the kinds in ``elements``."""
 
 
 def _elements(

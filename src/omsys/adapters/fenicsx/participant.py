@@ -78,8 +78,8 @@ class Participant:
     def give(self, u: fem.Function, residual: Any, others: np.ndarray) -> bool:
         """Give the values of ``u`` to the other solver; return whether to repeat the step.
 
-        ``residual`` is the linear form of the system's residual at ``u``, and ``others`` the
-        degrees of freedom that conditions of the case fix on other boundaries.
+        ``residual`` is the linear forms that add up to the system's residual at ``u``, and
+        ``others`` the degrees of freedom that conditions of the case fix on other boundaries.
         """
         self._write(u, residual, others)
         self.precice.advance(self.precice.get_max_time_step_size())
@@ -117,7 +117,8 @@ class Participant:
         b.scatter_reverse(la.InsertMode.add)
         if residual is not None:
             r = la.vector(index_map, 1, dtype=PETSc.ScalarType)
-            fem.assemble_vector(r.array, fem.form(residual))
+            for form in residual:
+                fem.assemble_vector(r.array, fem.form(form))
             r.scatter_reverse(la.InsertMode.add)
             where = np.setdiff1d(self.mine, others)
             b.array[where] = -r.array[where]

@@ -25,6 +25,8 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Steady heat conduction solved iteratively, with each preconditioner](heat_transfer/linear_iterative.md) | temperature nodal error ≤ 1e-06 K |
 | [Steady heat conduction solved iteratively with the default preconditioner](heat_transfer/linear_iterative_default.md) | temperature nodal error ≤ 1e-06 K |
 | [Steady heat conduction on one and on two MPI ranks](heat_transfer/linear_two_ranks.md) | temperature nodal error ≤ 1e-08 K; temperature L2 error ≤ 1e-08 K·m^(d/2) |
+| [Steady heat conduction on quadratic hexahedra, manufactured solution](heat_transfer/manufactured_hexahedra.md) | temperature L2 rate 3 ± 0.1 |
+| [Steady heat conduction on quadrilaterals, manufactured solution](heat_transfer/manufactured_quadrilaterals.md) | temperature L2 rate 2 ± 0.1 |
 | [Steady heat conduction on the unit square, manufactured solution](heat_transfer/manufactured_square.md) | temperature L2 rate 2 ± 0.1 |
 | [A manufactured solution on one and on two MPI ranks](heat_transfer/manufactured_two_ranks.md) | temperature L2 error ≤ 0.0028 K·m^(d/2) |
 | [Transient heat conduction with a temperature rising linearly in time](heat_transfer/moving_boundary.md) | temperature nodal error ≤ 1e-08 K at t = 1 s |
@@ -35,6 +37,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Order of the implicit Euler scheme in time](heat_transfer/time_order_implicit_euler.md) | temperature L2 rate in time 1 ± 0.1; temperature nodal error ≤ 0.05 K at t = 1 s |
 | [Lid-driven cavity at Re = 100: the centreline velocities of Ghia, Ghia and Shin](incompressible_flow/ghia_cavity.md) | u_vertical_centreline ≤ 0.01 m/s; v_horizontal_centreline ≤ 0.01 m/s |
 | [Kovasznay flow, an exact solution of the Navier-Stokes equations](incompressible_flow/kovasznay.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
+| [Tension and bending of a block of quadratic hexahedra](linear_elasticity/bent_block.md) | displacement nodal error ≤ 1e-13 m; displacement L2 error ≤ 1e-13 m·m^(d/2) |
 | [Displacement expressions that fold to constants hold the plate](linear_elasticity/constant_expressions.md) | displacement nodal error ≤ 2.5e-14 m |
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
 | [NAFEMS LE1: the elliptic membrane](linear_elasticity/nafems_le1.md) | stress_yy_at_d ≤ 0.01 relative |

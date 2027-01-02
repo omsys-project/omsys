@@ -91,7 +91,7 @@ Every rule on a [coupled case](coupling.md) names the physics block it measures,
 
 To check that several rank counts give the right answer, refine over `/resources/ranks` and give a `max_error` rule: every rank count must meet it.
 
-The L2 norm is the integral of the squared difference over the domain, on the result as written: values at the nodes of linear triangles or tetrahedra, interpolated linearly in each cell, over all components of the field. Other results are refused with `verify.unsupported_result`, as is a file without a step at the `time` asked for.
+The L2 norm is the integral of the squared difference over the domain, on the result as written: values at the nodes of triangles, quadrilaterals, tetrahedra or hexahedra of order 1 or 2, interpolated in each cell by its own shape functions, over all components of the field. Other results are refused with `verify.unsupported_result`, as is a file without a step at the `time` asked for.
 
 ## Results
 

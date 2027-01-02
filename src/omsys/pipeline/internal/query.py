@@ -2,8 +2,8 @@
 
 Reads the run's ``run.json``, its result files (VTKHDF) and, for a region, the mesh it
 was solved on. A field is evaluated with the shape functions of its own cells,
-Lagrange simplices of order 1 or 2, curved ones included, so every number is the
-written result or an exact integral or interpolation of it. Anything else is refused
+Lagrange elements of order 1 or 2, curved ones included, so every number is the
+written result or an integral or interpolation of it. Anything else is refused
 with ``query.unsupported_result`` rather than approximated.
 
 It needs numpy and h5py, the ``verify`` extra, except for the convergence history and
@@ -20,7 +20,8 @@ from typing import Any
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import ErrorCode, Issue, register
 
-from .fields import ReaderUnavailable, UnsupportedResult, modules, quadrature, read_field
+from .elements import BY_GMSH, BY_NODES, BY_VTK, READ, Kind
+from .fields import ReaderUnavailable, UnsupportedResult, modules, read_field, rule, shape
 from .msh import GmshMesh, MeshUnreadable, read_gmsh
 
 KINDS = ("contents", "stats", "probe", "integral", "convergence", "checks")
@@ -32,37 +33,6 @@ COMPONENTS = {
     "tensor": ["xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"],
 }
 """Component names, in the order result files hold them."""
-
-# VTK cell types read: lines, triangles and tetrahedra, linear or quadratic.
-VTK_CELLS = {
-    3: 1,  # VTK_LINE
-    21: 1,  # VTK_QUADRATIC_EDGE
-    68: 1,  # VTK_LAGRANGE_CURVE
-    5: 2,  # VTK_TRIANGLE
-    22: 2,  # VTK_QUADRATIC_TRIANGLE
-    69: 2,  # VTK_LAGRANGE_TRIANGLE
-    10: 3,  # VTK_TETRA
-    24: 3,  # VTK_QUADRATIC_TETRA
-    71: 3,  # VTK_LAGRANGE_TETRAHEDRON
-}
-
-EDGES = {
-    # (dimension, nodes): the corners each further node lies between, in VTK's order
-    (1, 2): [],
-    (1, 3): [(0, 1)],
-    (2, 3): [],
-    (2, 6): [(0, 1), (1, 2), (2, 0)],
-    (3, 4): [],
-    (3, 10): [(0, 1), (1, 2), (0, 2), (0, 3), (1, 3), (2, 3)],
-}
-"""Gmsh orders the lines and triangles of order 2 as VTK does; its tetrahedra are read
-from the result files only."""
-
-GMSH_FACETS = {1: (1, 2), 8: (1, 3), 2: (2, 3), 9: (2, 6)}
-"""Gmsh element types of boundary facets: (dimension, nodes)."""
-
-GMSH_CELLS = {2: 2, 9: 2, 4: 3, 11: 3}
-"""Gmsh element types of cells, by dimension; their corners come first."""
 
 MATCH = 1e-9
 """Nodes of the mesh and of a result file are the same when closer than this, relative
@@ -155,6 +125,11 @@ class Cells:
     nodes: Any
     """cells x nodes, indices of result points."""
 
+    @property
+    def kind(self) -> Kind:
+        """Return the kind of these cells."""
+        return BY_NODES[(self.dimension, self.nodes.shape[1])]
+
 
 @dataclass
 class Read:
@@ -223,19 +198,12 @@ def read_file(file: Path, name: str, time: float | None) -> Read:
     types = np.asarray(raw.types)
     cells: list[Cells] = []
     dimension = 0
-    for kind in np.unique(types):
-        if int(kind) not in VTK_CELLS:
-            raise _unsupported(
-                f"{file.name} has cells of VTK type {int(kind)}; a query reads lines, "
-                "triangles and tetrahedra of order 1 or 2"
-            )
     for (kind, count), _ in _groups(types, counts):
-        d = VTK_CELLS[kind]
-        if (d, count) not in EDGES:
+        if (kind, count) not in BY_VTK:
             raise _unsupported(
-                f"{file.name} has cells of VTK type {kind} with {count} nodes; "
-                "a query reads Lagrange simplices of order 1 or 2"
+                f"{file.name} has cells of VTK type {kind} with {count} nodes; omsys reads {READ}"
             )
+        d = BY_VTK[(kind, count)].dimension
         chosen = np.flatnonzero((types == kind) & (counts == count))
         index = offsets[chosen][:, None] + np.arange(count)[None, :]
         cells.append(Cells(dimension=d, nodes=np.asarray(raw.connectivity)[index]))
@@ -243,7 +211,7 @@ def read_file(file: Path, name: str, time: float | None) -> Read:
     top = [c for c in cells if c.dimension == dimension]
     points = np.asarray(raw.points, dtype=float)
     for c in top:
-        _check_edges(points, c)
+        _check_order(points, c)
     return Read(
         points=points,
         values=np.asarray(raw.values, dtype=float),
@@ -260,53 +228,27 @@ def _groups(types: Any, counts: Any) -> list[tuple[tuple[int, int], int]]:
     return sorted(pairs.items())
 
 
-def _check_edges(points: Any, cells: Cells) -> None:
-    """Refuse cells whose further nodes are not near the middle of their edges.
+def _check_order(points: Any, cells: Cells) -> None:
+    """Refuse cells whose further nodes are not near the middle of their corners.
 
     The shape functions assume VTK's order of those nodes; a file in another order
     would otherwise be integrated wrongly without a sign.
     """
     np, _ = _modules()
-    edges = EDGES[(cells.dimension, cells.nodes.shape[1])]
-    corners = cells.dimension + 1
-    for i, (a, b) in enumerate(edges):
-        xa, xb = points[cells.nodes[:, a]], points[cells.nodes[:, b]]
-        mid = points[cells.nodes[:, corners + i]]
-        off = np.linalg.norm(mid - (xa + xb) / 2, axis=1)
-        if np.any(off > 0.25 * np.linalg.norm(xb - xa, axis=1)):
+    kind = cells.kind
+    for i, between in enumerate(kind.middles):
+        x = points[cells.nodes[:, between]]  # cells x corners x 3
+        mid = points[cells.nodes[:, kind.corners + i]]
+        off = np.linalg.norm(mid - x.mean(axis=1), axis=1)
+        size = np.linalg.norm(x - x[:, :1], axis=2).max(axis=1)
+        if np.any(off > 0.25 * size):
             raise _unsupported(
                 "the nodes of the quadratic cells are not in VTK's order, so the field "
                 "cannot be interpolated in them"
             )
 
 
-# --- shape functions and integration ---------------------------------------------------
-
-
-def shape(dimension: int, nodes: int, bary: Any) -> tuple[Any, Any]:
-    """Return the shape functions and their derivatives at barycentric points.
-
-    ``bary`` is points x (dimension + 1). The derivatives are with respect to the
-    reference coordinates ``λ1 … λd``, with ``λ0 = 1 - Σ λk``: points x nodes x d.
-    """
-    np, _ = _modules()
-    edges = EDGES[(dimension, nodes)]
-    q = bary.shape[0]
-    n = np.zeros((q, nodes))
-    dl = np.zeros((q, nodes, dimension + 1))  # with respect to each λ
-    corners = dimension + 1
-    for i in range(corners):
-        if edges:
-            n[:, i] = bary[:, i] * (2 * bary[:, i] - 1)
-            dl[:, i, i] = 4 * bary[:, i] - 1
-        else:
-            n[:, i] = bary[:, i]
-            dl[:, i, i] = 1.0
-    for k, (a, b) in enumerate(edges):
-        n[:, corners + k] = 4 * bary[:, a] * bary[:, b]
-        dl[:, corners + k, a] = 4 * bary[:, b]
-        dl[:, corners + k, b] = 4 * bary[:, a]
-    return n, dl[:, :, 1:] - dl[:, :, :1]
+# --- integration -----------------------------------------------------------------------
 
 
 @dataclass
@@ -327,8 +269,8 @@ def integrate(points: Any, values: Any, dimension: int, nodes: Any) -> Integral:
     np, _ = _modules()
     if nodes.shape[0] == 0:
         return Integral([0.0] * values.shape[1], 0.0 if values.shape[1] == 3 else None, 0.0)
-    bary, weights = quadrature(dimension)
-    n, dn = shape(dimension, nodes.shape[1], bary)
+    at, weights = rule(dimension, nodes.shape[1])
+    n, dn = shape(dimension, nodes.shape[1], at)
     x = points[nodes]  # cells x nodes x 3
     v = values[nodes]  # cells x nodes x components
     jacobian = np.einsum("qnd,cnk->cqkd", dn, x)  # cells x q x 3 x d
@@ -420,15 +362,13 @@ def _domain(read: Read, group: Any, to_result: dict[int, int]) -> list[Any]:
     np, _ = _modules()
     wanted: set[frozenset[int]] = set()
     for kind, nodes in group.elements:
-        if kind not in GMSH_CELLS:
-            raise _unsupported(f"the region's elements are of Gmsh type {kind}")
-        corners = nodes[: GMSH_CELLS[kind] + 1]
+        corners = nodes[: BY_GMSH[kind].corners]
         if any(c not in to_result for c in corners):
             raise _unsupported("the result has no value at some nodes of the region")
         wanted.add(frozenset(to_result[c] for c in corners))
     blocks = []
     for cells in read.cells:
-        corners = cells.nodes[:, : cells.dimension + 1].tolist()
+        corners = cells.nodes[:, : cells.kind.corners].tolist()
         keep = np.asarray([frozenset(c) in wanted for c in corners], dtype=bool)
         blocks.append(cells.nodes[keep])
     if sum(b.shape[0] for b in blocks) != len(wanted):
@@ -438,13 +378,11 @@ def _domain(read: Read, group: Any, to_result: dict[int, int]) -> list[Any]:
 
 def _boundary(group: Any, to_result: dict[int, int]) -> list[Any]:
     np, _ = _modules()
-    by_kind: dict[tuple[int, int], list[list[int]]] = {}
+    by_kind: dict[int, list[list[int]]] = {}
     for kind, nodes in group.elements:
-        if kind not in GMSH_FACETS:
-            raise _unsupported(f"the boundary's elements are of Gmsh type {kind}")
         if any(n not in to_result for n in nodes):
             raise _unsupported("the result has no value at some nodes of the boundary")
-        by_kind.setdefault(GMSH_FACETS[kind], []).append([to_result[n] for n in nodes])
+        by_kind.setdefault(kind, []).append([to_result[n] for n in nodes])
     return [np.asarray(rows, dtype=np.int64) for _, rows in sorted(by_kind.items())]
 
 
@@ -607,42 +545,66 @@ def interpolate(data: Read, p: Any) -> Any | None:
     found = _locate(data, p)
     if found is None:
         return None
-    cells, index, bary = found
-    n, _ = shape(cells.dimension, cells.nodes.shape[1], bary[None, :])
+    cells, index, at = found
+    n, _ = shape(cells.dimension, cells.nodes.shape[1], at[None, :])
     return n[0] @ data.values[cells.nodes[index]]
 
 
 def _locate(data: Read, p: Any) -> tuple[Cells, int, Any] | None:
-    """Find a cell holding ``p`` and its barycentric coordinates there."""
-    np, _ = _modules()
+    """Find a cell holding ``p`` and its reference coordinates there, as ``shape`` takes them."""
     tolerance = MATCH * _size(data.points)
     for cells in data.cells:
-        d = cells.dimension
         x = data.points[cells.nodes]  # cells x nodes x 3
-        base = x[:, 0, :]
-        axes = x[:, 1 : d + 1, :] - base[:, None, :]  # cells x d x 3
-        gram = np.einsum("cdk,cek->cde", axes, axes)
-        rhs = np.einsum("cdk,ck->cd", axes, p[None, :] - base)
-        good = np.abs(np.linalg.det(gram)) > 0
-        guess = np.zeros((x.shape[0], d))
-        guess[good] = np.linalg.solve(gram[good], rhs[good][..., None])[..., 0]
-        lam = np.concatenate([1 - guess.sum(axis=1, keepdims=True), guess], axis=1)
-        candidates = np.flatnonzero(good & (lam.min(axis=1) > -0.25))
-        order = candidates[np.argsort(-lam[candidates].min(axis=1))]
-        for index in order.tolist():
-            solved = _newton(x[index], d, guess[index], p, tolerance)
+        candidates, starts = (_near_simplices if cells.kind.simplex else _near_boxes)(
+            cells.kind, x, p, tolerance
+        )
+        for index in candidates.tolist():
+            solved = _newton(cells.kind, x[index], starts[index], p, tolerance)
             if solved is not None:
                 return cells, index, solved
     return None
 
 
-def _newton(x: Any, d: int, start: Any, p: Any, tolerance: float) -> Any | None:
+def _near_simplices(kind: Kind, x: Any, p: Any, tolerance: float) -> tuple[Any, Any]:
+    """Return the cells that may hold ``p``, the likeliest first, and where in each."""
+    np, _ = _modules()
+    d = kind.dimension
+    base = x[:, 0, :]
+    axes = x[:, 1 : d + 1, :] - base[:, None, :]  # cells x d x 3
+    gram = np.einsum("cdk,cek->cde", axes, axes)
+    rhs = np.einsum("cdk,ck->cd", axes, p[None, :] - base)
+    good = np.abs(np.linalg.det(gram)) > 0
+    guess = np.zeros((x.shape[0], d))
+    guess[good] = np.linalg.solve(gram[good], rhs[good][..., None])[..., 0]
+    lam = np.concatenate([1 - guess.sum(axis=1, keepdims=True), guess], axis=1)
+    candidates = np.flatnonzero(good & (lam.min(axis=1) > -0.25))
+    return candidates[np.argsort(-lam[candidates].min(axis=1))], guess
+
+
+def _near_boxes(kind: Kind, x: Any, p: Any, tolerance: float) -> tuple[Any, Any]:
+    """Return the cells that may hold ``p``, the nearest first, and the middle of each.
+
+    The map of a quadrilateral or hexahedron is not linear, so the cells are chosen by
+    the box around their nodes, widened by a quarter for sides that bulge.
+    """
+    np, _ = _modules()
+    low, high = x.min(axis=1), x.max(axis=1)
+    margin = 0.25 * (high - low).max(axis=1, keepdims=True) + tolerance
+    candidates = np.flatnonzero(np.all((p >= low - margin) & (p <= high + margin), axis=1))
+    far = np.linalg.norm(x[candidates].mean(axis=1) - p, axis=1)
+    return candidates[np.argsort(far)], np.full((x.shape[0], kind.dimension), 0.5)
+
+
+def _newton(kind: Kind, x: Any, start: Any, p: Any, tolerance: float) -> Any | None:
     """Invert the cell's map at ``p``; None when ``p`` is not in the cell."""
     np, _ = _modules()
+
+    def given(xi: Any) -> Any:
+        return np.concatenate([[1 - xi.sum()], xi]) if kind.simplex else xi
+
     xi = start.copy()
     for _ in range(30):
-        bary = np.concatenate([[1 - xi.sum()], xi])
-        n, dn = shape(d, x.shape[0], bary[None, :])
+        n, dn = shape(kind.dimension, kind.nodes, given(xi)[None, :])
         at = n[0] @ x
         jacobian = x.T @ dn[0]  # 3 x d
         residual = p - at
@@ -650,12 +612,15 @@ def _newton(x: Any, d: int, start: Any, p: Any, tolerance: float) -> Any | None:
             break
         step, *_ = np.linalg.lstsq(jacobian, residual, rcond=None)
         xi = xi + step
+        if not kind.simplex:  # a map that is not linear may send a step far away
+            xi = np.clip(xi, -0.5, 1.5)
     else:
         return None
-    bary = np.concatenate([[1 - xi.sum()], xi])
-    if np.linalg.norm(residual) > tolerance or bary.min() < -1e-9:
+    found = given(xi)
+    if found.min() < -1e-9 or found.max() > 1 + 1e-9:
         return None
-    return np.clip(bary, 0.0, 1.0) / np.clip(bary, 0.0, 1.0).sum()
+    found = np.clip(found, 0.0, 1.0)
+    return found / found.sum() if kind.simplex else found
 
 
 def contents(directory: Path, record: dict[str, Any]) -> dict[str, Any]:
@@ -876,8 +841,8 @@ register(
         "error",
         "The result or mesh file is in a form a query does not read, so it is refused "
         "rather than read approximately.",
-        "Query a result of Lagrange lines, triangles or tetrahedra of order 1 or 2, in one "
-        "piece; or query the whole mesh when its regions cannot be read.",
+        "Query a result on cells of order 1 or 2 (triangles, quadrilaterals, tetrahedra, "
+        "hexahedra), in one piece; or query the whole mesh when its regions cannot be read.",
     ),
     ErrorCode(
         "query.reader_unavailable",
@@ -888,4 +853,4 @@ register(
 )
 
 
-__all__ = ["KINDS", "QueryError", "integrate", "query", "shape"]
+__all__ = ["KINDS", "QueryError", "integrate", "query"]
