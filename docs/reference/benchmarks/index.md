@@ -36,6 +36,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Order of the BDF2 scheme in time](heat_transfer/time_order_bdf2.md) | temperature L2 rate in time 2 ± 0.1; temperature nodal error ≤ 0.005 K at t = 1 s |
 | [Order of the Crank-Nicolson scheme in time](heat_transfer/time_order_crank_nicolson.md) | temperature L2 rate in time 2 ± 0.1; temperature nodal error ≤ 0.001 K at t = 1 s |
 | [Order of the implicit Euler scheme in time](heat_transfer/time_order_implicit_euler.md) | temperature L2 rate in time 1 ± 0.1; temperature nodal error ≤ 0.05 K at t = 1 s |
+| [A thin thermal layer at a wall, on a mesh that is finer there](heat_transfer/wall_layer.md) | temperature L2 error ≤ 0.21 K·m^(d/2) |
 | [Lid-driven cavity at Re = 100: the centreline velocities of Ghia, Ghia and Shin](incompressible_flow/ghia_cavity.md) | u_vertical_centreline ≤ 0.01 m/s; v_horizontal_centreline ≤ 0.01 m/s |
 | [Kovasznay flow, an exact solution of the Navier-Stokes equations](incompressible_flow/kovasznay.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
 | [Kovasznay flow on right triangles that lean one way and the other in turn](incompressible_flow/kovasznay_alternating.md) | velocity L2 rate 2 ± 0.1 |

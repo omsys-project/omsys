@@ -451,6 +451,21 @@ def _mesh(record: dict[str, Any]) -> list[Block]:
                 ),
             )
         )
+    if mesh.get("refinements"):  # records before ADR 0101 have none
+        blocks.append(
+            Table(
+                ("Finer near", "Size (m)", "Over a distance of (m)", "Mean edge in the mesh (m)"),
+                tuple(
+                    (
+                        (Code(r["near"]),),
+                        (number(r["size"]),),
+                        (number(r["distance"]),),
+                        (number(r["edge"]),),
+                    )
+                    for r in mesh["refinements"]
+                ),
+            )
+        )
     return blocks
 
 

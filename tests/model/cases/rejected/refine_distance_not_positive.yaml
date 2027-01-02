@@ -1,0 +1,23 @@
+# issue: schema.out_of_range "/mesh/refine/0/distance"
+schema: omsys/v0.1
+problem:
+  kind: field
+geometry:
+  shape: rectangle
+  min: [0, 0]
+  max: [1, 1]
+mesh:
+  generator: gmsh
+  size: 10 mm
+  refine:
+    - { near: domain, size: 1 mm, distance: 0 mm }
+materials:
+  steel:
+    conductivity: 45
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: steel
+    boundary_conditions:
+      - { boundary: xmin, type: temperature, value: 300 K }

@@ -25,6 +25,18 @@ Start from an example, and read the catalog entry and the parts of the schema yo
 
 A case file is YAML (or JSON) following the schema. Write every quantity with its unit, such as `10 cm`, `20 degC` or `210 GPa`; omsys converts them to SI and checks each against the dimension its place needs. A bare number is read as SI, and `check` with `strict` warns about each one. A load or a condition may be a formula in space and time ([expressions](../reference/expressions.md)), and a material may be read from a file ([materials](../reference/materials.md)). Name regions and boundaries as the geometry defines them: a rectangle's edges are `xmin`, `xmax`, `ymin` and `ymax`, and a `.geo` file names its own physical groups. A STEP file names nothing: select its parts under `regions`. Lengths in a `.geo` file are in metres; a STEP file states its own unit, which omsys converts.
 
+Make the mesh fine only where the solution changes quickly, such as at a hole, a wall or a clamped edge:
+
+```yaml
+mesh:
+  generator: gmsh
+  size: 10 mm
+  refine:
+    - {near: hole, size: 1 mm, distance: 20 mm}
+```
+
+The size is 1 mm on the region `hole` and grows evenly to 10 mm at 20 mm from it ([ADR 0101](../adr/0101-finer-mesh-near-regions.md)).
+
 ## Check and fix
 
 `check` validates the case without meshing or solving. With `backend`, it also checks the case against that engine and the user's limits; with `"auto"`, it returns the backend a run would choose, and why. Each issue has:

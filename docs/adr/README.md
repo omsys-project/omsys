@@ -107,3 +107,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0098](0098-quadrilaterals-and-hexahedra.md) | Results on quadrilaterals and hexahedra | Accepted |
 | [0099](0099-values-along-a-line.md) | Values along a line, at several points, and with units | Accepted |
 | [0100](0100-schema-parts-and-examples.md) | Parts of a schema, shipped examples, and the unit of geometry files | Accepted |
+| [0101](0101-finer-mesh-near-regions.md) | A finer mesh near named regions | Accepted |
