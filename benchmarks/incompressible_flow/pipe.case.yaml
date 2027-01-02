@@ -1,0 +1,17 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: pipe.geo}
+mesh: {generator: gmsh, size: 0.2}  # the benchmark sets it for each level
+materials:
+  oil: {density: 2 kg/m^3, dynamic_viscosity: 0.1 Pa*s}
+physics:
+  flow:
+    type: incompressible_flow
+    region: domain
+    material: oil
+    boundary_conditions:
+      - {boundary: inlet, type: velocity, value: {x: {expression: "1 - y^2 - z^2", unit: m/s}}}
+      - {boundary: outlet, type: pressure, value: 0 Pa}
+      - {boundary: wall, type: velocity, value: {x: 0 m/s}}
+      - {boundary: low_y, type: slip}
+      - {boundary: low_z, type: slip}

@@ -1,0 +1,52 @@
+benchmark: omsys-benchmark/v1
+title: Kovasznay flow, tilted in space
+description: >-
+  Checks flow in three dimensions: every component of the velocity changes along every axis. The
+  L2 error of the velocity must fall as h^2.
+problem: |
+  Steady, laminar flow of an incompressible fluid of density $\rho = 2$ kg/m³ and dynamic
+  viscosity $\mu = 0.05$ Pa·s in a cube of 1 m around the origin. It is the flow of the
+  [benchmark in a plane](kovasznay.md), at a Reynolds number of 40, with that plane tilted. With
+
+  $$\xi = \tfrac13 (2x + 2y + z), \qquad \eta = \tfrac13 (-2x + y + 2z), \qquad \zeta = \tfrac13 (x - 2y + 2z)$$
+
+  as coordinates, also at right angles to each other, and
+  $\lambda = Re/2 - \sqrt{Re^2/4 + 4\pi^2}$, the velocity along them is
+
+  $$u_\xi = 1 - e^{\lambda \xi}\cos 2\pi \eta, \qquad u_\eta = \frac{\lambda}{2\pi} e^{\lambda \xi} \sin 2\pi \eta, \qquad u_\zeta = \tfrac12.$$
+
+  Nothing changes along $\zeta$, so the steady speed along it leaves the equations of the plane
+  flow as they are. The pressure is $\frac{\rho}{2}(c - e^{2\lambda\xi})$, where
+
+  $$c = \left(\frac{\sinh(2\lambda/3)}{2\lambda/3}\right)^2 \frac{\sinh(\lambda/3)}{\lambda/3}$$
+
+  gives it a mean of 0 over the cube. The velocity is prescribed on all six sides.
+source: >-
+  Exact solution: L. I. G. Kovasznay, "Laminar flow behind a two-dimensional grid", Proc.
+  Camb. Phil. Soc. 44(1), 58-62, 1948, here rotated. Order of central finite volume schemes:
+  J. H. Ferziger and M. Peric, "Computational methods for fluid dynamics", 3rd ed., Springer,
+  2002, chapters 4 and 8.
+case: kovasznay_in_space.case.yaml
+exact:
+  velocity:
+    - "(2*(1 - exp((20 - sqrt(400 + 4*pi^2))*((2*x + 2*y + z)/3))*cos(2*pi*((-2*x + y + 2*z)/3))) - 2*((20 - sqrt(400 + 4*pi^2))/(2*pi)*exp((20 - sqrt(400 + 4*pi^2))*((2*x + 2*y + z)/3))*sin(2*pi*((-2*x + y + 2*z)/3))) + 0.5)/3"
+    - "(2*(1 - exp((20 - sqrt(400 + 4*pi^2))*((2*x + 2*y + z)/3))*cos(2*pi*((-2*x + y + 2*z)/3))) + ((20 - sqrt(400 + 4*pi^2))/(2*pi)*exp((20 - sqrt(400 + 4*pi^2))*((2*x + 2*y + z)/3))*sin(2*pi*((-2*x + y + 2*z)/3))) - 1)/3"
+    - "((1 - exp((20 - sqrt(400 + 4*pi^2))*((2*x + 2*y + z)/3))*cos(2*pi*((-2*x + y + 2*z)/3))) + 2*((20 - sqrt(400 + 4*pi^2))/(2*pi)*exp((20 - sqrt(400 + 4*pi^2))*((2*x + 2*y + z)/3))*sin(2*pi*((-2*x + y + 2*z)/3))) + 1)/3"
+  pressure: "(sinh(2*(20 - sqrt(400 + 4*pi^2))/3)/(2*(20 - sqrt(400 + 4*pi^2))/3))^2*sinh((20 - sqrt(400 + 4*pi^2))/3)/((20 - sqrt(400 + 4*pi^2))/3) - exp(2*(20 - sqrt(400 + 4*pi^2))*((2*x + 2*y + z)/3))"
+refinement:
+  pointer: /mesh/size
+  values: [0.1, 0.033]
+rules:
+  - rule: convergence_rate
+    field: velocity
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: central schemes with a correction for skewed faces are second-order accurate
+  - rule: max_error
+    field: pressure
+    norm: l2
+    tolerance: 0.05
+    reason: >-
+      omsys's own bound for every mesh, a twentieth of the dynamic pressure of 1 Pa; no rate is
+      asked, as that of the pressure is an estimate (ADR 0084)

@@ -24,4 +24,4 @@ Kovasznay's exact solution, as for triangles: the order of accuracy on irregular
 
 ## Consequences
 
-- Flow in three dimensions stays refused; it is decided separately.
+- Flow in three dimensions is decided separately ([0116](0116-flow-in-three-dimensions.md)).

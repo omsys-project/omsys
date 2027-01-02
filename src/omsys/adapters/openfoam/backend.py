@@ -244,7 +244,7 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem:
     )
 
 
-CELLS = "one around each mesh node, built from the elements (ADR 0096, ADR 0115)"
+CELLS = "one around each mesh node, built from the elements (ADR 0096, ADR 0115, ADR 0116)"
 
 
 PRESSURE_AT_NODES = (
@@ -347,12 +347,12 @@ def validate_case(case: SICase) -> list[Issue]:
             )
         )
     issues += _time_dependent(case)
-    if known_dimension(case) == 3:
+    if case.coupling is not None and known_dimension(case) == 3:
         issues.append(
             Issue(
                 "openfoam.two_dimensions_only",
                 "/geometry",
-                "the OpenFOAM backend solves flow in two dimensions only",
+                "the OpenFOAM backend solves a flow beside a solid in two dimensions only",
                 expected="2",
                 found="3",
                 fix="pose the flow in a plane",
@@ -430,7 +430,8 @@ register(
     ErrorCode(
         "openfoam.two_dimensions_only",
         "error",
-        "The case is three-dimensional, and the OpenFOAM backend solves flow in 2D only.",
+        "The case is three-dimensional, and the OpenFOAM backend solves a flow coupled to a "
+        "solid in 2D only.",
         "Pose the flow in a plane.",
     ),
     ErrorCode(
@@ -449,8 +450,9 @@ register(
     ErrorCode(
         "openfoam.unsupported_element",
         "error",
-        "The mesh has elements other than triangles and quadrilaterals of order 1.",
-        "Mesh with elements of order 1.",
+        "The mesh has elements other than triangles and quadrilaterals, or in 3D tetrahedra, of "
+        "order 1.",
+        "Mesh with elements of order 1, and in 3D with tetrahedra.",
     ),
     ErrorCode(
         "openfoam.boundary_inside",

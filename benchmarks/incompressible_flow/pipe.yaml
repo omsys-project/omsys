@@ -1,0 +1,36 @@
+benchmark: omsys-benchmark/v1
+title: Flow through a pipe
+description: >-
+  Checks a curved wall, planes of symmetry and an outlet in three dimensions. The L2 error of the
+  velocity must fall as h^2.
+problem: |
+  Steady, laminar flow along $x$ through a pipe of radius 1 m and length 2 m, of a fluid with
+  $\rho = 2$ kg/m³ and $\mu = 0.1$ Pa·s. The flow is developed at the inlet and stays so:
+
+  $$u_x = 1 - y^2 - z^2, \qquad \frac{dp}{dx} = -4 \mu = -0.4 \text{ Pa/m}, \qquad p = 0.4\,(2 - x),$$
+
+  with a pressure of 0 at the outlet. The case takes a quarter of the pipe, with `slip` on the
+  two planes of symmetry. The wall is made of flat triangles, which are off the circle by
+  $O(h^2)$, so the order of the error stays 2.
+source: >-
+  Hagen-Poiseuille flow: F. M. White, "Viscous fluid flow", 2nd ed., McGraw-Hill, 1991,
+  section 3-3. Checked by substitution.
+case: pipe.case.yaml
+exact:
+  velocity: ["1 - y^2 - z^2", "0", "0"]
+  pressure: "0.4*(2 - x)"
+refinement:
+  pointer: /mesh/size
+  values: [0.2, 0.07]
+rules:
+  - rule: convergence_rate
+    field: velocity
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: central schemes with a correction for skewed faces are second-order accurate
+  - rule: max_error
+    field: pressure
+    norm: l2
+    tolerance: 0.02
+    reason: omsys's own bound, a fortieth of the 0.8 Pa the pressure falls by

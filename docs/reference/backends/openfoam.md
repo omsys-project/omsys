@@ -30,7 +30,7 @@ The container has no network and sees only the run's OpenFOAM case, `native/open
 | Physics | velocity, slip and pressure conditions; for `thermal_flow`, temperature and heat flux conditions too. Values are constants or [expressions](../expressions.md) in x and y, not in t |
 | Analyses | `incompressible_flow` steady and transient, `thermal_flow` transient |
 | Time schemes | `implicit_euler` (default) and `bdf2` |
-| Mesh | Gmsh `.msh` 4.1 with physical groups; triangles and quadrilaterals of order 1, also in one mesh, in the x-y plane, in one piece |
+| Mesh | Gmsh `.msh` 4.1 with physical groups; triangles and quadrilaterals of order 1, also in one mesh, in the x-y plane, or tetrahedra of order 1 ([ADR 0116](../../adr/0116-flow-in-three-dimensions.md)); in one piece. A coupled flow is solved in 2D only |
 | Schemes | second-order central differences, corrected for skewed and non-orthogonal faces |
 | Ranks | one: `parallel: false` |
 | Coupled runs | `thermal_flow`: takes a heat flux, gives a temperature |
@@ -76,7 +76,7 @@ The backend carries each cell's value to its node with a linear function fitted 
 - On the boundary, the velocity is the one the case prescribes. At a corner where two conditions meet, it is that of the first in the case.
 - Along a boundary, the pressure is fitted to cells that have no face on the boundary, and extrapolated. It is less accurate than the velocity, most of all along a boundary the flow crosses: on [Kovasznay flow](../benchmarks/incompressible_flow/kovasznay.md) the velocity converges at order 2 and the pressure at about 1.5.
 - Nodes on a boundary have the velocity, pressure or temperature prescribed there, and the pressure is extrapolated only to `velocity` and `slip` boundaries. Its mean over the domain is 0 where no boundary has a `pressure` condition, and it is not shifted where one has.
-- Any mesh of triangles and quadrilaterals will do, regular or not. To build the cells, a quadrilateral is split into two triangles; the results are on the quadrilateral ([ADR 0115](../../adr/0115-flow-on-quadrilaterals.md)). The order falls towards 1 where obtuse triangles lie along a boundary and all lean one way.
+- Any mesh of triangles and quadrilaterals will do, regular or not. In 2D, to build the cells, a quadrilateral is split into two triangles; the results are on the quadrilateral ([ADR 0115](../../adr/0115-flow-on-quadrilaterals.md)). The order falls towards 1 where obtuse triangles lie along a boundary and all lean one way.
 - Along a `slip` boundary where the speed varies, the velocity is accurate to the first order only ([ADR 0093](../../adr/0093-thermal-flow.md)).
 
 ## Errors

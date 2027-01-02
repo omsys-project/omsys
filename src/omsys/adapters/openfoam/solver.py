@@ -28,6 +28,7 @@ from omsys.adapters.native.outputs import (
 )
 from omsys.adapters.native.problem import Axis, Value, boundary_not_in_mesh, not_finite
 from omsys.adapters.native.vtkhdf import write_field
+from omsys.adapters.openfoam import space
 from omsys.adapters.openfoam.cells import (
     around_nodes,
     counterclockwise,
@@ -47,7 +48,6 @@ from omsys.adapters.openfoam.foam import (
     read_internal,
     read_iterations,
     write_case,
-    write_mesh,
 )
 from omsys.adapters.openfoam.problem import (
     FLOW_FIELDS,
@@ -57,6 +57,7 @@ from omsys.adapters.openfoam.problem import (
     ThermalFlowProblem,
 )
 from omsys.adapters.openfoam.relay import PortUnavailable
+from omsys.adapters.openfoam.space import SpaceMesh
 from omsys.model.errors import Issue
 from omsys.model.expressions import evaluate
 from omsys.pipeline.interfaces import ConvergenceRecord, CouplingPart, EngineMessage
@@ -64,11 +65,14 @@ from omsys.pipeline.interfaces import ConvergenceRecord, CouplingPart, EngineMes
 FOLDER = "openfoam"
 """The OpenFOAM case, in the native case; the container sees nothing else."""
 
-AXES: tuple[Axis, ...] = ("x", "y")
-ELEMENTS = {1: {1: 2}, 2: {2: 3, 3: 4}}
-"""By dimension, Gmsh's types of the straight elements taken, and how many nodes each has."""
+AXES: tuple[Axis, ...] = ("x", "y", "z")
+ELEMENTS = {(2, 1): {1: 2}, (2, 2): {2: 3, 3: 4}, (3, 2): {2: 3}, (3, 3): {4: 4}}
+"""By the dimension of the flow and of the elements, Gmsh's types of those taken, and how many
+nodes each has."""
+SOLVED_ON = {2: "triangles and quadrilaterals", 3: "tetrahedra"}
 VTK_LAGRANGE = {3: 69, 4: 70}
 """VTK's type of a triangle and of a quadrilateral, by the number of nodes."""
+VTK_LAGRANGE_TETRAHEDRON = 71
 
 FLAT = 1e-9
 """The largest extent of the mesh along z, over its largest extent, taken as flat."""
@@ -77,20 +81,17 @@ NET_FLOW = 1e-9
 """The largest net flow through the boundary, over the integral of the speed on it.
 OpenFOAM stops on a relative imbalance of 1e-8."""
 
-_ABSCISSAE, _WEIGHTS = np.polynomial.legendre.leggauss(8)
-"""The rule a boundary velocity is averaged with over a face, exact to degree 15."""
-
 UNIFORM = 1e-9
 """The largest variation of the boundary velocity, over its size, taken as none.
 OpenFOAM normalises residuals by how much the fields vary, so with none they are round-off
 divided by round-off, and never small."""
 
-RINGS = 6
-"""The fewest cells a value at a node is fitted to; with fewer around it, their
+RINGS = {2: 6, 3: 12}
+"""By dimension, the fewest cells a value at a node is fitted to; with fewer around it, their
 neighbours join."""
 
 
-class PlaneSolver:
+class FlowSolver:
     """What every flow problem needs: its mesh, and cell values carried to the nodes."""
 
     fields: tuple[str, ...]
@@ -187,35 +188,71 @@ class PlaneSolver:
 
     # --- the mesh ---------------------------------------------------------------------------
 
-    def read_mesh(self) -> PlaneMesh:
-        """Return the mesh of the domain, and the edges of every condition."""
-        if self.problem.dimension != 2:
-            raise CaseIssue(three_dimensions("/mesh"))
+    def read_mesh(self) -> PlaneMesh | SpaceMesh:
+        """Return the mesh of the domain, and the facets of every condition."""
+        width = self.problem.dimension
         gmsh.initialize(interruptible=False)
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             gmsh.open(str(self.directory / self.problem.mesh))
             tags, coordinates, _ = gmsh.model.mesh.getNodes()
-            elements = _group(2, self.problem.domain_tag, "/mesh")
-            edges = {c.tag: _group(1, c.tag, "/mesh")[2] for c in self.problem.conditions}
+            elements = _group(width, width, self.problem.domain_tag, "/mesh")
+            sides = {
+                c.tag: _group(width, width - 1, c.tag, "/mesh")[width]
+                for c in self.problem.conditions
+            }
         finally:
             gmsh.finalize()
         used, listed = np.unique(
             np.concatenate([rows.ravel() for rows in elements.values()]), return_inverse=True
         )
-        triangles = listed[: elements[3].size].reshape(-1, 3)
-        quadrilaterals = listed[elements[3].size :].reshape(-1, 4)
         order = np.argsort(tags)
         places = order[np.searchsorted(tags, used, sorter=order)]
         points = np.asarray(coordinates, dtype=float).reshape(-1, 3)[places]
+        if width == 3:
+            return self.fill(points, listed.reshape(-1, 4), used, sides)
         self.check_plane(points)
+        triangles = listed[: elements[3].size].reshape(-1, 3)
+        quadrilaterals = listed[elements[3].size :].reshape(-1, 4)
         triangles = counterclockwise(points, triangles)
         quadrilaterals = counterclockwise(points, quadrilaterals)
         self.elements = [*triangles.tolist(), *quadrilaterals.tolist()]
         self.types = [VTK_LAGRANGE[len(row)] for row in self.elements]
         self.shares = shares(points, triangles) + shares(points, quadrilaterals)
         both = [triangles, split(points, quadrilaterals)]
-        return self.connect(points, np.concatenate(both), used, edges)
+        return self.connect(points, np.concatenate(both), used, sides)
+
+    def fill(
+        self,
+        points: np.ndarray,
+        tetrahedra: np.ndarray,
+        used: np.ndarray,
+        sides: dict[int, np.ndarray],
+    ) -> SpaceMesh:
+        """Find the facets of every condition, and build the cells around the nodes."""
+        tetrahedra = space.orient(points, tetrahedra)
+        self.elements = tetrahedra.tolist()
+        self.types = [VTK_LAGRANGE_TETRAHEDRON] * len(tetrahedra)
+        size = np.abs(space.volumes(points, tetrahedra)) / 4
+        self.shares = np.bincount(tetrahedra.ravel(), np.repeat(size, 4), len(points))
+        rows, other = space.facets(tetrahedra)
+        inner = np.flatnonzero(other > np.arange(len(other)))
+        pairs = np.stack([inner // 4, other[inner] // 4], axis=1)
+        self.check_one_piece(len(tetrahedra), [(int(a), int(b)) for a, b in pairs])
+        places = np.sort(rows, axis=1).tolist()
+        outer = {tuple(places[f]): f for f in np.flatnonzero(other < 0).tolist()}
+        found: dict[int, np.ndarray] = {}
+        for condition in self.problem.conditions:
+            placed = np.sort(np.searchsorted(used, sides[condition.tag]), axis=1).tolist()
+            if not placed:
+                raise CaseIssue(boundary_not_in_mesh(condition))
+            numbers = [outer.pop(tuple(row), -1) for row in placed]
+            if min(numbers) < 0:
+                raise CaseIssue(_inside(condition))
+            found[condition.tag] = np.array(numbers, dtype=np.int64)
+        if outer:  # the core finds this before the run (ADR 0084)
+            raise ValueError(f"{len(outer)} boundary facets have no condition")
+        return space.around_nodes(points, tetrahedra, found)
 
     def check_plane(self, points: np.ndarray) -> None:
         """Refuse a surface that is not flat in x and y, the only axes solved for."""
@@ -233,13 +270,14 @@ class PlaneSolver:
                 )
             )
 
-    def check_one_piece(self, cells: int, internal: list[tuple[int, int, int, int]]) -> None:
+    def check_one_piece(self, cells: int, pairs: list[tuple[int, int]]) -> None:
         """Refuse cells that do not all hang together: each piece has a pressure of its own.
 
-        Two pieces that share a corner only are apart, since nothing flows through a corner.
+        Two pieces that share no more than a corner, or in three dimensions an edge, are apart,
+        since nothing flows through it.
         """
         neighbours: list[list[int]] = [[] for _ in range(cells)]
-        for _, _, one, other in internal:
+        for one, other in pairs:
             neighbours[one].append(other)
             neighbours[other].append(one)
         reached, waiting = {0}, [0]
@@ -272,12 +310,12 @@ class PlaneSolver:
         for cell, (a, b, c) in enumerate(triangles.tolist()):
             for edge in ((a, b), (b, c), (c, a)):
                 left[edge] = cell
-        internal = [
-            (a, b, cell, left[b, a])
+        pairs = [
+            (cell, left[b, a])
             for (a, b), cell in left.items()
             if (b, a) in left and cell < left[b, a]
         ]
-        self.check_one_piece(len(triangles), internal)
+        self.check_one_piece(len(triangles), pairs)
         outer = {edge: cell for edge, cell in left.items() if edge[::-1] not in left}
         sides: dict[int, list[tuple[int, int]]] = {}
         for condition in self.problem.conditions:
@@ -306,31 +344,31 @@ class PlaneSolver:
         finite volume takes what flows through a face, so a flow that is balanced stays so
         on the mesh.
         """
-        edges = self.mesh.boundaries[tag]
-        a, b = self.mesh.corners[edges[:, 0]], self.mesh.corners[edges[:, 1]]
-        along = b - a
-        found: np.ndarray | None = None
-        for s, weight in zip(_ABSCISSAE, _WEIGHTS, strict=True):
-            part = weight / 2 * values(a + (s + 1) / 2 * along)
-            found = part if found is None else found + part
-        assert found is not None
+        places, on, shares, areas = self.mesh.rule(tag)
+        given = shares[:, None] * values(places)
+        found = np.stack([np.bincount(on, column, len(areas)) for column in given.T], axis=1)
         if found.shape[1] != 3:
             return found, 0.0, 0.0
-        net = float(np.sum(found[:, 0] * along[:, 1] - found[:, 1] * along[:, 0]))
-        speed = float(np.sum(np.linalg.norm(found, axis=1) * np.linalg.norm(along, axis=1)))
-        return found, net, speed
+        net = float(np.sum(found * areas))
+        sizes = np.linalg.norm(areas, axis=1)
+        return found, net, float(np.linalg.norm(found, axis=1) @ sizes)
+
+    def middles(self, tag: int) -> np.ndarray:
+        """Return the middle of each face of a boundary, faces x 3."""
+        return self.on_faces(tag, lambda points: points)[0]
 
     def check_net_flow(self, net: float, speed: float) -> None:
         """Refuse prescribed velocities that let more into a closed domain than out of it."""
+        unit = f"m^{self.problem.dimension}/s"
         if abs(net) > NET_FLOW * speed:
             raise CaseIssue(
                 Issue(
                     "backend.net_boundary_flow",
                     f"{self.problem.physics}/boundary_conditions",
-                    f"the velocities prescribed let {abs(net):.6g} m^2/s more flow "
+                    f"the velocities prescribed let {abs(net):.6g} {unit} more flow "
                     f"{'out of' if net > 0 else 'into'} the domain than "
                     f"{'into' if net > 0 else 'out of'} it, which no incompressible flow can",
-                    found=f"{net:.6g} m^2/s",
+                    found=f"{net:.6g} {unit}",
                     fix="change the velocities so that as much flows in as out",
                 )
             )
@@ -348,10 +386,9 @@ class PlaneSolver:
         for condition in self.problem.conditions:  # a slip boundary the flow crosses turns it
             if condition.type != "slip":
                 continue
-            edges = self.mesh.points[self.mesh.edges[condition.tag]]
-            along = edges[:, 1] - edges[:, 0]
-            across = given[0, 0] * along[:, 1] - given[0, 1] * along[:, 0]
-            if float(np.abs(across).max()) > UNIFORM * largest * float(np.abs(along).max()):
+            areas = self.mesh.rule(condition.tag)[3]
+            across = np.abs(areas @ given[0])
+            if float(across.max()) > UNIFORM * largest * float(np.linalg.norm(areas, axis=1).max()):
                 return
         levels = list(self.pressures.values())
         if levels and float(np.ptp(np.concatenate(levels))) > 0:
@@ -396,10 +433,10 @@ class PlaneSolver:
         Those on a boundary with no ``pressure`` condition are left out, as the pressure is
         less accurate there (ADR 0084).
         """
-        everywhere = np.arange(len(self.mesh.cells))
+        everywhere = np.arange(self.mesh.count)
         beside = [self.mesh.owners[c.tag] for c in self.problem.conditions if c.type != "pressure"]
         inner = np.setdiff1d(everywhere, np.concatenate([np.zeros(0, dtype=int), *beside]))
-        if len(inner) < RINGS:
+        if len(inner) < RINGS[self.problem.dimension]:
             self.warn_few_cells()
             return everywhere
         return inner
@@ -413,8 +450,9 @@ class PlaneSolver:
         condition the pressure has the mean 0 (ADR 0083).
         """
         mesh = self.mesh
-        flat = self.at_nodes(velocity[:, :2], np.arange(len(mesh.cells)))
-        speeds = np.hstack([flat, np.zeros((len(flat), 1))])
+        speeds = np.zeros((len(mesh.points), 3))
+        width = self.problem.dimension
+        speeds[:, :width] = self.at_nodes(velocity[:, :width], np.arange(mesh.count))
         found = self.at_nodes(pressure, inner) + self.pressure_level
         for condition in reversed(self.problem.conditions):  # the first in the case wins
             nodes = np.unique(mesh.edges[condition.tag])
@@ -461,9 +499,11 @@ class PlaneSolver:
     def node_weights(self, use: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return what each cell's value counts at each node, as nodes, cells and weights."""
         mesh = self.mesh
-        centres = mesh.centres[:, :2]
-        beside: list[set[int]] = [{cell} for cell in range(len(mesh.cells))]
-        for one, other in mesh.internal[:, 2:].tolist():
+        width = self.problem.dimension
+        centres = mesh.centres[:, :width]
+        fewest = RINGS[width]
+        beside: list[set[int]] = [{cell} for cell in range(mesh.count)]
+        for one, other in mesh.pairs().tolist():
             beside[one].add(other)
             beside[other].add(one)
         own: list[list[int]] = [[] for _ in mesh.points]
@@ -475,16 +515,16 @@ class PlaneSolver:
             if mine[0] in usable:
                 near = np.array(sorted(beside[mine[0]] & usable - {mine[0]}), dtype=np.int64)
                 steps = centres[near] - centres[mine[0]]
-                if len(near) >= 2 and _wide(steps):
+                if len(near) >= width and _wide(steps):
                     nodes.append(np.full(len(near) + 1, node))
                     listed.append(np.append(near, mine[0]))
-                    found.append(_carried(steps, mesh.points[node, :2] - centres[mine[0]]))
+                    found.append(_carried(steps, mesh.points[node, :width] - centres[mine[0]]))
                     continue
             cells = set().union(*(beside[c] for c in mine))
             while True:
                 chosen = np.array(sorted(cells & usable), dtype=np.int64)
-                offsets = centres[chosen] - mesh.points[node, :2]
-                if len(chosen) >= RINGS and _spread(offsets):
+                offsets = centres[chosen] - mesh.points[node, :width]
+                if len(chosen) >= fewest and _spread(offsets):
                     break
                 wider = set().union(*(beside[c] for c in cells))
                 if wider == cells:
@@ -500,7 +540,7 @@ class PlaneSolver:
         return np.concatenate(nodes), np.concatenate(listed), np.concatenate(found)
 
 
-class Solver(PlaneSolver):
+class Solver(FlowSolver):
     """Steady flow, with ``simpleFoam``."""
 
     fields = FLOW_FIELDS
@@ -509,8 +549,8 @@ class Solver(PlaneSolver):
     def __init__(self, directory: Path, problem: FlowProblem) -> None:
         """Read the problem's mesh."""
         super().__init__(directory, problem)
-        cells = len(self.mesh.cells)
-        self.dofs = {"velocity": len(AXES) * cells, "pressure": cells}
+        cells = self.mesh.count
+        self.dofs = {"velocity": problem.dimension * cells, "pressure": cells}
 
     def prepare(self) -> None:
         """Work out what OpenFOAM is given, which a dry run refuses too."""
@@ -524,18 +564,19 @@ class Solver(PlaneSolver):
         problem, start = self.problem, time.monotonic()
         self.prepare()
         case = self.directory / FOLDER
-        write_mesh(case, self.mesh)
+        self.mesh.write(case)
         write_case(
             case,
             *self.flow_patches(),
             problem.dynamic_viscosity / problem.density,
             problem.nonlinear.relative_tolerance,
             problem.nonlinear.max_iterations,
+            flat=problem.dimension == 2,
         )
         self.timings["write_case"] = time.monotonic() - start
         self.check(*self.run(case, "simpleFoam", wall_time))
         start = time.monotonic()
-        cells = len(self.mesh.cells)
+        cells = self.mesh.count
         final = last_time(case)
         if final is None:
             raise FileNotFoundError(f"simpleFoam wrote no fields in {case}")
@@ -643,12 +684,12 @@ def with_cells(
     )
 
 
-def _group(dimension: int, tag: int, pointer: str) -> dict[int, np.ndarray]:
+def _group(flow: int, dimension: int, tag: int, pointer: str) -> dict[int, np.ndarray]:
     """Return the node tags of a physical group's elements, by how many nodes an element has.
 
     Each is an array, elements x nodes.
     """
-    known = ELEMENTS[dimension]
+    known = ELEMENTS[flow, dimension]
     found = {n: [np.empty((0, n), dtype=np.int64)] for n in known.values()}
     for entity in gmsh.model.getEntitiesForPhysicalGroup(dimension, tag):
         kinds, _, nodes = gmsh.model.mesh.getElements(dimension, entity)
@@ -660,25 +701,13 @@ def _group(dimension: int, tag: int, pointer: str) -> dict[int, np.ndarray]:
                         "openfoam.unsupported_element",
                         pointer,
                         f"the mesh has elements of type {name!r}; the OpenFOAM backend solves "
-                        "on straight triangles and quadrilaterals",
+                        f"on straight {SOLVED_ON[flow]}",
                         found=name,
-                        fix="mesh with elements of order 1",
+                        fix=f"mesh with {SOLVED_ON[flow]} of order 1",
                     )
                 )
             found[known[kind]].append(np.asarray(listed, dtype=np.int64).reshape(-1, known[kind]))
     return {n: np.concatenate(rows) for n, rows in found.items()}
-
-
-def three_dimensions(pointer: str) -> Issue:
-    """Return the issue of a case in three dimensions."""
-    return Issue(
-        "openfoam.two_dimensions_only",
-        pointer,
-        "the OpenFOAM backend solves flow in two dimensions only",
-        found="3",
-        expected="2",
-        fix="pose the flow in a plane",
-    )
 
 
 def _inside(condition: FlowBoundary | HeatBoundary) -> Issue:
@@ -740,14 +769,14 @@ def point_function(
         except (ValueError, ArithmeticError):
             found = math.nan
         if not math.isfinite(found):
-            where = f"{what} at ({x:g}, {y:g}) m"
+            where = f"{what} at ({x:g}, {y:g}, {z:g}) m"
             raise CaseIssue(not_finite(pointer, where))
         return found
 
     return at
 
 
-def solver_of(directory: Path) -> PlaneSolver:
+def solver_of(directory: Path) -> FlowSolver:
     """Return the solver of the native case in ``directory``."""
     text = (directory / "problem.json").read_bytes()
     given = json.loads(text)
@@ -771,7 +800,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--wall-time", type=float)
     given = parser.parse_args(argv)
     issues: list[Issue] = []
-    solver: PlaneSolver | None = None
+    solver: FlowSolver | None = None
     fields: list[str] = []
     status = 0
     try:

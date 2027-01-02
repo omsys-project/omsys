@@ -19,6 +19,10 @@ EMPTY = "planes"
 """The patch of the two sides of the one-cell layer, across which nothing is solved."""
 
 
+_ABSCISSAE, _WEIGHTS = np.polynomial.legendre.leggauss(8)
+"""The rule a boundary value is averaged with over a face, exact to degree 15."""
+
+
 def patch(tag: int) -> str:
     """Return the patch of a boundary: by tag, since region names are the user's own."""
     return f"boundary_{tag}"
@@ -52,6 +56,66 @@ class PlaneMesh:
     internal: np.ndarray
     """faces x 4: the two corners, with the first cell on the left, and both cells."""
 
+    @property
+    def count(self) -> int:
+        """Return the number of cells."""
+        return len(self.cells)
+
+    def pairs(self) -> np.ndarray:
+        """Return the two cells of each inner face."""
+        return self.internal[:, 2:]
+
+    def sizes(self) -> np.ndarray:
+        """Return the length of each inner face."""
+        a, b = self.internal[:, 0], self.internal[:, 1]
+        return np.asarray(np.linalg.norm(self.corners[b] - self.corners[a], axis=1))
+
+    def rule(self, tag: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Return points on a boundary to integrate with, and the area vectors of its faces.
+
+        The points are rows, with the face each is on and its share of that face. The area is
+        a length here.
+        """
+        edges = self.boundaries[tag]
+        a, b = self.corners[edges[:, 0]], self.corners[edges[:, 1]]
+        along = b - a
+        places = [a + (s + 1) / 2 * along for s in _ABSCISSAE]
+        shares = np.repeat(_WEIGHTS / 2, len(edges))
+        across = np.stack([along[:, 1], -along[:, 0], np.zeros(len(edges))], axis=1)
+        return (
+            np.concatenate(places),
+            np.tile(np.arange(len(edges)), len(places)),
+            shares,
+            across,
+        )
+
+    def write(self, directory: Path) -> None:
+        """Write ``constant/polyMesh``: the cells as a layer of prisms, one cell thick."""
+        n = len(self.corners)
+        edges = np.concatenate([self.internal[:, :2], *self.boundaries.values()])
+        lengths = np.linalg.norm(self.corners[edges[:, 1]] - self.corners[edges[:, 0]], axis=1)
+        above = self.corners + np.array([0.0, 0.0, float(lengths.mean())])
+        # OpenFOAM's upper order
+        internal = self.internal[np.lexsort((self.internal[:, 3], self.internal[:, 2]))]
+
+        def upright(edge: np.ndarray) -> str:  # seen from outside the cell on the left
+            a, b = int(edge[0]), int(edge[1])
+            return f"4({a} {b} {b + n} {a + n})"
+
+        faces = [upright(e) for e in internal]
+        owner = internal[:, 2].tolist()
+        patches = []
+        for tag, boundary in self.boundaries.items():
+            patches.append((patch(tag), "patch", len(boundary), len(faces)))
+            faces += [upright(e) for e in boundary]
+            owner += self.owners[tag].tolist()
+        patches.append((EMPTY, "empty", 2 * len(self.cells), len(faces)))
+        faces += [f"{len(c)}({' '.join(str(i) for i in reversed(c))})" for c in self.cells]
+        faces += [f"{len(c)}({' '.join(str(i + n) for i in c)})" for c in self.cells]
+        owner += 2 * list(range(len(self.cells)))
+        points = np.concatenate([self.corners, above])
+        write_faces(directory, points, faces, owner, internal[:, 3].tolist(), patches)
+
 
 def vectors(rows: Iterable[Sequence[float]]) -> str:
     """Return rows of three numbers as OpenFOAM writes vectors."""
@@ -76,36 +140,24 @@ def listed_vectors(values: np.ndarray) -> str:
     return f"nonuniform List<vector>\n{len(values)}\n(\n{vectors(values)}\n)"
 
 
-def write_mesh(directory: Path, mesh: PlaneMesh) -> None:
-    """Write ``constant/polyMesh``: the cells as a layer of prisms, one cell thick."""
-    n = len(mesh.corners)
-    edges = np.concatenate([mesh.internal[:, :2], *mesh.boundaries.values()])
-    lengths = np.linalg.norm(mesh.corners[edges[:, 1]] - mesh.corners[edges[:, 0]], axis=1)
-    above = mesh.corners + np.array([0.0, 0.0, float(lengths.mean())])
-    order = np.lexsort((mesh.internal[:, 3], mesh.internal[:, 2]))  # OpenFOAM's upper order
-    internal = mesh.internal[order]
+def empty_planes(flat: bool) -> str:
+    """Return the condition on the two sides of the layer a flow in a plane is solved in."""
+    return f"    {EMPTY}\n    {{\n        type empty;\n    }}\n" if flat else ""
 
-    def upright(edge: np.ndarray) -> str:  # seen from outside the cell on the left
-        a, b = int(edge[0]), int(edge[1])
-        return f"4({a} {b} {b + n} {a + n})"
 
-    faces = [upright(e) for e in internal]
-    owner = internal[:, 2].tolist()
-    patches = []
-    for tag, boundary in mesh.boundaries.items():
-        patches.append((patch(tag), "patch", len(boundary), len(faces)))
-        faces += [upright(e) for e in boundary]
-        owner += mesh.owners[tag].tolist()
-    patches.append((EMPTY, "empty", 2 * len(mesh.cells), len(faces)))
-    faces += [f"{len(c)}({' '.join(str(i) for i in reversed(c))})" for c in mesh.cells]
-    faces += [f"{len(c)}({' '.join(str(i + n) for i in c)})" for c in mesh.cells]
-    owner += 2 * list(range(len(mesh.cells)))
-
+def write_faces(
+    directory: Path,
+    points: np.ndarray,
+    faces: list[str],
+    owner: list[int],
+    neighbour: list[int],
+    patches: list[tuple[str, str, int, int]],
+) -> None:
+    """Write ``constant/polyMesh``; a patch is its name, its type, its faces and the first."""
     poly = directory / "constant" / "polyMesh"
-    points = np.concatenate([mesh.corners, above])
     write(poly / "points", "vectorField", f"{len(points)}\n(\n{vectors(points)}\n)")
     write(poly / "faces", "faceList", f"{len(faces)}\n(\n" + "\n".join(faces) + "\n)")
-    for name, cells in (("owner", owner), ("neighbour", internal[:, 3].tolist())):
+    for name, cells in (("owner", owner), ("neighbour", neighbour)):
         listed = "\n".join(str(c) for c in cells)
         write(poly / name, "labelList", f"{len(cells)}\n(\n{listed}\n)")
     body = "".join(
@@ -123,12 +175,14 @@ def write_case(
     kinematic_viscosity: float,
     tolerance: float,
     max_iterations: int,
+    flat: bool,
 ) -> None:
     """Write everything but the mesh: fields, properties, schemes and solver settings.
 
-    ``velocity`` and ``pressure`` hold the conditions on every patch of a boundary.
+    ``velocity`` and ``pressure`` hold the conditions on every patch of a boundary. ``flat``
+    says that the flow is in a plane.
     """
-    empty = f"    {EMPTY}\n    {{\n        type empty;\n    }}\n"
+    empty = empty_planes(flat)
     write(
         directory / "0" / "U",
         "volVectorField",

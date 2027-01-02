@@ -29,7 +29,7 @@ from omsys.adapters.native.problem import not_finite
 from omsys.adapters.native.vtkhdf import write_field
 from omsys.adapters.openfoam.container import PRECICE_LIBRARY
 from omsys.adapters.openfoam.foam import (
-    EMPTY,
+    empty_planes,
     judged,
     largest,
     listed_scalars,
@@ -40,7 +40,6 @@ from omsys.adapters.openfoam.foam import (
     times_written,
     vectors,
     write,
-    write_mesh,
 )
 from omsys.adapters.openfoam.problem import (
     FLOW_FIELDS,
@@ -50,9 +49,8 @@ from omsys.adapters.openfoam.problem import (
     ThermalFlowProblem,
 )
 from omsys.adapters.openfoam.solver import (
-    AXES,
     FOLDER,
-    PlaneSolver,
+    FlowSolver,
     _inside,
     scalar_at,
     vector_at,
@@ -64,13 +62,13 @@ MARGIN = 0.5
 """The share of the tolerance OpenFOAM stops at."""
 
 
-class TransientSolver(PlaneSolver):
+class TransientSolver(FlowSolver):
     """A flow in time, from its files to its result files."""
 
     fields: tuple[str, ...] = FLOW_FIELDS
     application = "pimpleFoam"
     systems: ClassVar[dict[str, tuple[str, ...]]] = {
-        "velocity": ("Ux", "Uy"),
+        "velocity": ("Ux", "Uy", "Uz"),
         "pressure": ("p",),
     }
     """The equations OpenFOAM names in its log, by field."""
@@ -79,8 +77,8 @@ class TransientSolver(PlaneSolver):
     def __init__(self, directory: Path, problem: FlowProblem) -> None:
         """Read the problem's mesh."""
         super().__init__(directory, problem)
-        cells = len(self.mesh.cells)
-        self.dofs = {"velocity": len(AXES) * cells, "pressure": cells}
+        cells = self.mesh.count
+        self.dofs = {"velocity": problem.dimension * cells, "pressure": cells}
         assert problem.time is not None
         self.time = problem.time
         span = self.time.end - self.time.start
@@ -120,12 +118,13 @@ class TransientSolver(PlaneSolver):
     def write_case(self, case: Path) -> None:
         """Write everything but the mesh: fields, properties, schemes and solver settings."""
         problem = self.problem
+        planes = empty_planes(problem.dimension == 2)
         for field, kind_of, dimensions, start, boundary in self.boundary_fields():
             write(
                 case / "0" / field,
                 kind_of,
                 f"dimensions [{dimensions}];\ninternalField {start};\nboundaryField\n{{\n"
-                f"{boundary}{EMPTY}\n{{\ntype empty;\n}}\n}}",
+                f"{boundary}{planes}}}",
             )
         write(case / "constant" / "transportProperties", "dictionary", self.properties())
         write(case / "constant" / "turbulenceProperties", "dictionary", "simulationType laminar;")
@@ -167,10 +166,9 @@ class TransientSolver(PlaneSolver):
         """
         mesh, problem = self.mesh, self.problem
         centres = mesh.centres
-        a, b, one, other = mesh.internal.T
-        lengths = np.linalg.norm(mesh.corners[b] - mesh.corners[a], axis=1)
+        one, other = mesh.pairs().T
         apart = np.linalg.norm(centres[other] - centres[one], axis=1)
-        exchange = 2 * problem.dynamic_viscosity * float(np.sum(lengths / apart))
+        exchange = 2 * problem.dynamic_viscosity * float(np.sum(mesh.sizes() / apart))
         inertia = problem.density * float(mesh.areas.sum()) / self.step
         r = inertia / (inertia + exchange)
         share = math.sqrt(r)
@@ -183,7 +181,7 @@ class TransientSolver(PlaneSolver):
         start = time.monotonic()
         self.prepare()
         case = self.directory / FOLDER
-        write_mesh(case, self.mesh)
+        self.mesh.write(case)
         self.write_case(case)
         self.timings["write_case"] = time.monotonic() - start
         done = self.run(case, self.application, wall_time, self.part())
@@ -271,7 +269,7 @@ class TransientSolver(PlaneSolver):
 
     def at_step(self, folder: Path, inner: np.ndarray) -> dict[str, np.ndarray]:
         """Return the values at the nodes after one time step, by field."""
-        cells = len(self.mesh.cells)
+        cells = self.mesh.count
         velocity = self.finite(read_internal(folder / "U", cells, 3), folder)
         pressure = self.cell_pressure(folder)
         speeds, level = self.flow_at_nodes(velocity, self.problem.density * pressure, inner)
@@ -279,7 +277,7 @@ class TransientSolver(PlaneSolver):
 
     def cell_pressure(self, folder: Path) -> np.ndarray:
         """Return the pressure over the density in each cell, cells x 1."""
-        found = read_internal(folder / self.pressure_name, len(self.mesh.cells), 1)
+        found = read_internal(folder / self.pressure_name, self.mesh.count, 1)
         return self.finite(found, folder)
 
     def finite(self, values: np.ndarray, folder: Path) -> np.ndarray:
@@ -295,7 +293,7 @@ class ThermalSolver(TransientSolver):
     fields = THERMAL_FIELDS
     application = "buoyantBoussinesqPimpleFoam"
     systems: ClassVar[dict[str, tuple[str, ...]]] = {
-        "velocity": ("Ux", "Uy"),
+        "velocity": ("Ux", "Uy", "Uz"),
         "pressure": ("p_rgh",),
         "temperature": ("T",),
     }
@@ -305,9 +303,9 @@ class ThermalSolver(TransientSolver):
     def __init__(self, directory: Path, problem: ThermalFlowProblem) -> None:
         """Read the problem's mesh."""
         super().__init__(directory, problem)
-        self.dofs["temperature"] = len(self.mesh.cells)
+        self.dofs["temperature"] = self.mesh.count
         for condition in problem.heat:
-            if condition.tag not in self.mesh.boundaries:  # every outer facet has a flow condition
+            if condition.tag not in self.mesh.owners:  # every outer facet has a flow condition
                 raise CaseIssue(_inside(condition))
         self.temperature_level = 0.0
         if problem.gravity is not None:
@@ -444,9 +442,7 @@ class ThermalSolver(TransientSolver):
         """
         if self.problem.gravity is None:
             return super().open_pressure(tag, level)
-        edges = self.mesh.boundaries[tag]
-        middles = (self.mesh.corners[edges[:, 0]] + self.mesh.corners[edges[:, 1]]) / 2
-        whole = listed_scalars(level + self.depth(middles))
+        whole = listed_scalars(level + self.depth(self.middles(tag)))
         return f"type prghPressure;\nrho rhok;\np {whole};\nvalue uniform 0;"
 
     def cell_pressure(self, folder: Path) -> np.ndarray:
@@ -458,7 +454,7 @@ class ThermalSolver(TransientSolver):
         problem = self.problem
         if problem.gravity is None:
             return found
-        heat = self.finite(read_internal(folder / "T", len(self.mesh.cells), 1), folder)
+        heat = self.finite(read_internal(folder / "T", self.mesh.count, 1), folder)
         above = heat + self.temperature_level - problem.reference_temperature
         return found - problem.expansion * above * self.depth(self.mesh.centres)
 
@@ -471,7 +467,7 @@ class ThermalSolver(TransientSolver):
 
     def at_step(self, folder: Path, inner: np.ndarray) -> dict[str, np.ndarray]:
         """Return the values at the nodes after one time step, by field."""
-        mesh, cells = self.mesh, len(self.mesh.cells)
+        mesh, cells = self.mesh, self.mesh.count
         heat = self.finite(read_internal(folder / "T", cells, 1), folder) + self.temperature_level
         temperature = self.at_nodes(heat, np.arange(cells))
         for hot in reversed(self.problem.heat):  # the first in the case wins

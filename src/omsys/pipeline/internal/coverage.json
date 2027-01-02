@@ -93,9 +93,11 @@
         "incompressible_flow/ghia_cavity",
         "incompressible_flow/kovasznay",
         "incompressible_flow/kovasznay_alternating",
+        "incompressible_flow/kovasznay_in_space",
         "incompressible_flow/kovasznay_layers",
         "incompressible_flow/kovasznay_leaning",
         "incompressible_flow/kovasznay_quadrilaterals",
+        "incompressible_flow/pipe",
         "incompressible_flow/suction_channel"
       ]
     }
@@ -150,6 +152,7 @@
         "thermal_flow/heated_channel",
         "thermal_flow/kovasznay_heat",
         "thermal_flow/warm_and_cold_plate",
+        "thermal_flow/warm_and_cold_plate_in_space",
         "thermal_flow/warm_riser"
       ]
     }

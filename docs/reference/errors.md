@@ -144,10 +144,10 @@ returns this list.
 | `openfoam.port_unavailable` | error | In a coupled run, the port on which the other solver reaches OpenFOAM is taken. | Run it again: another port is chosen. |
 | `openfoam.setting_not_available` | error | The case gives a solver setting that OpenFOAM's segregated solver cannot apply. | Remove it, or use `solver.nonlinear` as the message says. |
 | `openfoam.time_dependent_condition` | error | A condition on the boundary of a flow depends on time, which the OpenFOAM backend cannot apply. | Give a value without `t`. |
-| `openfoam.two_dimensions_only` | error | The case is three-dimensional, and the OpenFOAM backend solves flow in 2D only. | Pose the flow in a plane. |
+| `openfoam.two_dimensions_only` | error | The case is three-dimensional, and the OpenFOAM backend solves a flow coupled to a solid in 2D only. | Pose the flow in a plane. |
 | `openfoam.uniform_flow` | error | The velocity prescribed does not vary, and OpenFOAM's residuals cannot tell when such a flow has converged. | Prescribe a velocity that varies, such as 0 on a wall. |
 | `openfoam.unknown_option` | error | `solver.backend_options.openfoam` is given, but the backend has no options. | Remove it. |
-| `openfoam.unsupported_element` | error | The mesh has elements other than triangles and quadrilaterals of order 1. | Mesh with elements of order 1. |
+| `openfoam.unsupported_element` | error | The mesh has elements other than triangles and quadrilaterals, or in 3D tetrahedra, of order 1. | Mesh with elements of order 1, and in 3D with tetrahedra. |
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |

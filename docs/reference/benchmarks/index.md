@@ -50,9 +50,11 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Lid-driven cavity at Re = 100: the centreline velocities of Ghia, Ghia and Shin](incompressible_flow/ghia_cavity.md) | u_vertical_centreline ≤ 0.01 m/s; v_horizontal_centreline ≤ 0.01 m/s |
 | [Kovasznay flow, an exact solution of the Navier-Stokes equations](incompressible_flow/kovasznay.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
 | [Kovasznay flow on right triangles that lean one way and the other in turn](incompressible_flow/kovasznay_alternating.md) | velocity L2 rate 2 ± 0.1 |
+| [Kovasznay flow, tilted in space](incompressible_flow/kovasznay_in_space.md) | velocity L2 rate 2 ± 0.1; pressure L2 error ≤ 0.05 Pa·m^(d/2) |
 | [Kovasznay flow on triangles and thin layers of quadrilaterals](incompressible_flow/kovasznay_layers.md) | velocity L2 error ≤ 0.002 m/s·m^(d/2); pressure L2 error ≤ 0.006 Pa·m^(d/2) |
 | [Kovasznay flow on right triangles that all lean the same way](incompressible_flow/kovasznay_leaning.md) | velocity L2 rate 2 ± 0.1 |
 | [Kovasznay flow on quadrilaterals](incompressible_flow/kovasznay_quadrilaterals.md) | velocity L2 rate 2 ± 0.1; pressure L2 rate 1.5 ± 0.3 |
+| [Flow through a pipe](incompressible_flow/pipe.md) | velocity L2 rate 2 ± 0.1; pressure L2 error ≤ 0.02 Pa·m^(d/2) |
 | [Steady flow through a channel with porous walls](incompressible_flow/suction_channel.md) | velocity L2 rate 2 ± 0.1 |
 | [Tension and bending of a block of quadratic hexahedra](linear_elasticity/bent_block.md) | displacement nodal error ≤ 1e-13 m; displacement L2 error ≤ 1e-13 m·m^(d/2) |
 | [A cylinder of two materials, under pressure and warmed](linear_elasticity/compound_cylinder.md) | displacement L2 rate 2 ± 0.1 |
@@ -79,4 +81,5 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Developed flow in a channel heated through its wall](thermal_flow/heated_channel.md) | velocity nodal error ≤ 0.03 m/s at t = 2 s; pressure nodal error ≤ 0.3 Pa at t = 2 s; temperature nodal error ≤ 0.12 K at t = 2 s |
 | [Kovasznay flow that carries heat](thermal_flow/kovasznay_heat.md) | velocity L2 rate 2 ± 0.1; temperature L2 rate 2 ± 0.1 |
 | [Natural convection between a warm and a cold plate](thermal_flow/warm_and_cold_plate.md) | velocity L2 rate 2 ± 0.1; pressure nodal error ≤ 0.03 Pa |
+| [Natural convection between a warm and a cold plate, in space](thermal_flow/warm_and_cold_plate_in_space.md) | velocity L2 rate 2 ± 0.1; pressure nodal error ≤ 0.05 Pa |
 | [Warm fluid rising through an open channel](thermal_flow/warm_riser.md) | velocity nodal error ≤ 0.01 m/s at t = 5 s; pressure nodal error ≤ 0.04 Pa at t = 5 s |

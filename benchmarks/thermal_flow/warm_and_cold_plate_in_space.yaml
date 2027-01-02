@@ -1,0 +1,41 @@
+benchmark: omsys-benchmark/v1
+title: Natural convection between a warm and a cold plate, in space
+description: >-
+  Checks a flow driven by its temperature in three dimensions, in time, with gravity at an angle
+  to every axis. The L2 error of the velocity must fall as h^2.
+problem: |
+  The [benchmark in a plane](warm_and_cold_plate.md) with a third axis: a fluid with
+  $\rho = 2$ kg/m³, $\mu = 0.4$ Pa s and $\beta = 0.01$ 1/K between two plates 1 m apart at
+  290 K and 310 K, and gravity $\mathbf g = (6, -8, 4)$ m/s². With $s = x - 0.5$ the solution is
+
+  $$T = 290 + 20\,x, \qquad u_y = \tfrac43 \left(\tfrac{s}{4} - s^3\right), \qquad u_z = -\tfrac23 \left(\tfrac{s}{4} - s^3\right), \qquad p = 0.1 - 1.2\,s^2,$$
+
+  as each component of the velocity follows from the component of gravity along it.
+
+  The case takes a cube of the gap, with the exact velocity and temperature on the four sides the
+  flow crosses, and starts from rest. At 5 s the start has died out.
+source: >-
+  Free convection between vertical plates at two temperatures: G. K. Batchelor, "Heat transfer
+  by free convection across a closed cavity between vertical boundaries at different
+  temperatures", Quarterly of Applied Mathematics 12 (1954) 209-233. Checked by substitution.
+case: warm_and_cold_plate_in_space.case.yaml
+exact:
+  velocity: ["0", "4/3*((x - 0.5)/4 - (x - 0.5)^3)", "-2/3*((x - 0.5)/4 - (x - 0.5)^3)"]
+  pressure: "0.1 - 1.2*(x - 0.5)^2"
+  temperature: "290 + 20*x"
+refinement:
+  pointer: /mesh/size
+  values: [0.07, 0.035]
+rules:
+  - rule: convergence_rate
+    field: velocity
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: >-
+      central schemes with a correction for skewed faces are second-order accurate
+  - rule: max_error
+    field: pressure
+    norm: nodal
+    tolerance: 0.05
+    reason: omsys's own bound for every mesh, a sixth of the 0.3 Pa the pressure varies by

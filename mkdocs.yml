@@ -99,9 +99,11 @@ nav:
           - reference/benchmarks/incompressible_flow/ghia_cavity.md
           - reference/benchmarks/incompressible_flow/kovasznay.md
           - reference/benchmarks/incompressible_flow/kovasznay_alternating.md
+          - reference/benchmarks/incompressible_flow/kovasznay_in_space.md
           - reference/benchmarks/incompressible_flow/kovasznay_layers.md
           - reference/benchmarks/incompressible_flow/kovasznay_leaning.md
           - reference/benchmarks/incompressible_flow/kovasznay_quadrilaterals.md
+          - reference/benchmarks/incompressible_flow/pipe.md
           - reference/benchmarks/incompressible_flow/suction_channel.md
           - reference/benchmarks/linear_elasticity/bent_block.md
           - reference/benchmarks/linear_elasticity/compound_cylinder.md
@@ -128,6 +130,7 @@ nav:
           - reference/benchmarks/thermal_flow/heated_channel.md
           - reference/benchmarks/thermal_flow/kovasznay_heat.md
           - reference/benchmarks/thermal_flow/warm_and_cold_plate.md
+          - reference/benchmarks/thermal_flow/warm_and_cold_plate_in_space.md
           - reference/benchmarks/thermal_flow/warm_riser.md
       - Backends:
           - FEniCSx: reference/backends/fenicsx.md

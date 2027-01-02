@@ -110,14 +110,36 @@ def test_settings_it_cannot_apply_are_refused(extra: str, code: str, pointer: st
     assert [(i.code, i.pointer) for i in issues] == [(code, pointer)]
 
 
-def test_three_dimensions_are_refused() -> None:
-    text = CAVITY.replace(
-        "    boundary_conditions:\n",
-        "    boundary_conditions:\n"
-        "      - {boundary: zmin, type: velocity, value: {x: 0 m/s}}\n"
-        "      - {boundary: zmax, type: velocity, value: {x: 0 m/s}}\n",
-    ).replace(geometry(CAVITY), "geometry: {shape: box, min: [0, 0, 0], max: [1, 1, 1]}")
-    assert [i.code for i in validate_case(case_from(text))] == ["openfoam.two_dimensions_only"]
+BOX = (VALID / "flow_in_a_box.yaml").read_text("utf-8")
+
+
+def test_a_flow_in_a_box_runs_and_keeps_its_balance(tmp_path: Path) -> None:
+    result = run_on("openfoam", tmp_path, BOX)
+    assert result.ok, result.issues
+    dofs, nodes = result.record["diagnostics"]["dofs"], result.record["mesh"]["nodes"]
+    assert dofs == {"velocity": 3 * nodes, "pressure": nodes}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "code"),
+    [
+        ("size: 0.25", "size: 0.5, order: 2", "openfoam.unsupported_element"),
+        ("y: 0.5 m/s", "z: 0.5 m/s", "backend.net_boundary_flow"),
+    ],
+)
+def test_what_a_flow_in_a_box_cannot_be_is_refused(
+    tmp_path: Path, old: str, new: str, code: str
+) -> None:
+    assert old in BOX
+    run = solve(case_from(BOX.replace(old, new)), tmp_path, "openfoam")
+    assert [i.code for i in run.issues] == [code]
+
+
+def test_a_coupled_flow_in_three_dimensions_is_refused() -> None:
+    whole = case_from((COUPLED / "channel_on_slab.case.yaml").read_text("utf-8"), COUPLED)
+    beside = parts(whole)["flow"].coupling
+    case = case_from(BOX).model_copy(update={"coupling": beside})
+    assert "openfoam.two_dimensions_only" in [i.code for i in validate_case(case)]
 
 
 def geometry(text: str) -> str:

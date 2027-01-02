@@ -1,4 +1,4 @@
-"""The OpenFOAM backend: steady, laminar, incompressible flow in 2D (ADR 0084).
+"""The OpenFOAM backend: laminar, incompressible flow (ADR 0084).
 
 OpenFOAM runs only in its official container image. The adapter's Python runs outside
 it, in the ``openfoam`` environment. Importing this package needs neither.

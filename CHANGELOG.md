@@ -107,6 +107,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - Natural convection: `thermal_flow` takes `gravity` and `reference_temperature`, and a material `volumetric_expansion`, so that warm fluid rises (Boussinesq approximation). OpenFOAM solves it. `assumption.small_density_change` warns where the density changes too much for it (ADR 0113).
 - After every flow run omsys checks the balance of mass, of momentum and, with heat, of energy. It computes them from the results and the case alone. A flow run that does not solve its case now fails with `check.balance_failed`, and `omsys query RUN checks` can give `passed: true` for a flow (ADR 0114).
 - OpenFOAM solves flow on quadrilaterals and on meshes that mix them with triangles, such as thin layers along a wall (ADR 0115).
+- OpenFOAM solves flow in three dimensions, on tetrahedra: steady and in time, with heat and buoyancy. A flow coupled to a solid stays 2D (ADR 0116).
 
 ### Changed
 
