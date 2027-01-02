@@ -1,0 +1,17 @@
+# issue: expression.unknown_name "/materials/m/youngs_modulus/expression"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+materials:
+  m:
+    youngs_modulus: {expression: "200 - T", unit: GPa, temperature_unit: degC}
+    poisson_ratio: 0.3
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: m
+    plane: stress
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m, y: 0 m}

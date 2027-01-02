@@ -20,6 +20,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 |---|---|
 | Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
 | | `linear_elasticity`: displacement (by component), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
+| Material properties | `heat_transfer`: constant, or varying with the position or the temperature. `linear_elasticity`: constant, or varying with the position ([materials](../materials.md#properties-that-vary)) |
 | Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: steady |
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
 | Mesh | Gmsh `.msh` 4.1 with physical groups |
@@ -27,7 +28,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Dry runs | yes: `omsys dry-run` counts the unknowns of each system the run solves, without solving ([ADR 0078](../../adr/0078-dry-run.md)) |
 | Solver choices | yes: applies omsys's choices from the mathematical character where the case says nothing, and records `chosen_by` ([ADR 0080](../../adr/0080-solver-choices-and-retries.md)) |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
-| Characters | linear; elliptic (steady) and parabolic (transient) |
+| Characters | linear, and nonlinear for a property that depends on the temperature; elliptic (steady) and parabolic (transient) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
 | | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
 
@@ -43,6 +44,10 @@ The stress is a derivative of the displacement, discontinuous between elements. 
 
 `relative_tolerance` and `max_iterations` apply to the iterative method, with defaults 1e-10 and 1000.
 
+## Nonlinear solver
+
+A conductivity or specific heat that depends on the temperature is solved by Newton's iteration, in each time step of a transient run ([ADR 0110](../../adr/0110-varying-material-properties.md)). `solver.nonlinear` sets `relative_tolerance`, `absolute_tolerance` and `max_iterations`, with defaults 1e-10, 0 and 50. Its linear systems are not symmetric, so `method: iterative` uses GMRES in place of conjugate gradients.
+
 ## Backend options
 
 `solver.backend_options.fenicsx.petsc_options` sets PETSc options directly, after the ones above, for example `{ksp_type: gmres}`. A case that uses it gets the `model.not_portable` warning, and any other key is an error (`fenicsx.unknown_option`).
@@ -53,7 +58,9 @@ Only solver and preconditioner options pass, each with a single word or number a
 
 - `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave the body free to slide or to rotate. A slide is found before the run for a `rectangle` or `box`, and everything else once the case is meshed, before it is solved.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
-- `backend.solver_failed`: the linear solver did not converge.
+- `backend.solver_failed`: the linear solver or Newton's iteration did not converge.
+- `material.out_of_range`: a property that varies leaves its allowed range at a mesh node.
+- `backend.outside_table`: the solution has a temperature that a property's table does not cover.
 - `backend.timed_out`: the run passed its wall time and was stopped.
 - `fenicsx.unknown_option`, `fenicsx.option_not_allowed`: a backend option this backend does not pass through.
 - `units.below_absolute_zero`: an expression gives a temperature below 0 K at a mesh node where it applies: anywhere for the initial temperature, on its boundary for a boundary value or ambient.

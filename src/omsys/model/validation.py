@@ -11,6 +11,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,7 +22,15 @@ from omsys.model.case_text import CaseTextError, parse_case_text
 from omsys.model.catalog import CATALOG_KEY, catalog_entries, in_range, range_text
 from omsys.model.dimensions import DIMENSIONS
 from omsys.model.errors import Issue
-from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression, variables_of
+from omsys.model.expressions import (
+    PROPERTY_VARIABLES,
+    VARIABLES,
+    ExpressionError,
+    ExpressionNode,
+    in_kelvin,
+    parse_expression,
+    variables_of,
+)
 from omsys.model.material_files import MaterialFile, from_file, read_material_files
 from omsys.model.parameters import (
     PARAMETERS_KEY,
@@ -32,7 +41,7 @@ from omsys.model.parameters import (
 )
 from omsys.model.pointers import escape, join, tokens
 from omsys.model.schema import SCHEMA_VERSIONS, case_validator, load_schema
-from omsys.model.units import ConvertedValue, case_to_si
+from omsys.model.units import ConvertedValue, UnitError, case_to_si, quantity_to_si, unit_to_si
 
 _UNIT_CODES = {
     "unknown_unit": "units.unknown_unit",
@@ -172,6 +181,7 @@ def validate_case(
                 _time_issues(units.data)
                 + _shape_issues(units.data)
                 + _range_issues(units.data)
+                + _variation_issues(data)
                 + _expression_issues(data, units.conversions, result)
             )
             later = [from_parameter(i, used) for i in later]
@@ -1206,26 +1216,97 @@ def _range_issues(si: dict[str, Any]) -> list[Issue]:
             if limits is None or name not in material or key in checked:
                 continue
             checked.add(key)
-            value = float(material[name])
-            if in_range(value, limits):
-                continue
-            unit = DIMENSIONS[prop["dimension"]].si_unit
+            pointer, given = (
+                f"/materials/{escape(block['material'])}/{escape(name)}",
+                material[name],
+            )
+            values = {pointer: given}
+            if isinstance(given, dict):  # a formula is checked where it is solved
+                rows = given.get("table", [])
+                values = {f"{pointer}/table/{i}/1": row[1] for i, row in enumerate(rows)}
+            issues += [
+                out_of_range(at, prop, float(value))
+                for at, value in values.items()
+                if not in_range(float(value), limits)
+            ]
+    return issues
+
+
+def out_of_range(pointer: str, prop: dict[str, Any], value: float, where: str = "") -> Issue:
+    """Return the issue of a material property with a value the catalog does not allow."""
+    limits = prop.get("range")
+    unit = DIMENSIONS[prop["dimension"]].si_unit
+    return Issue(
+        "material.out_of_range",
+        pointer,
+        f"{prop['name']} must be {range_text(limits)}; it is {value:g}"
+        + (f" {unit}" if prop["dimension"] != "dimensionless" else "")
+        + where,
+        expected=range_text(limits),
+        found=f"{value:g}",
+    )
+
+
+def _variation_issues(data: dict[str, Any]) -> list[Issue]:
+    """Check that each property varies only as every physics that uses it allows (ADR 0110)."""
+    issues: list[Issue] = []
+    entries = catalog_entries()
+    allowed: dict[tuple[str, str], set[str]] = {}
+    for block in data["physics"].values():
+        for prop in entries[block["type"]][CATALOG_KEY]["material_properties"]:
+            key = (block["material"], prop["name"])
+            varies = set(prop.get("varies_with", []))
+            allowed[key] = allowed.get(key, varies) & varies
+    for (material, name), varies in allowed.items():
+        given = data.get("materials", {}).get(material, {}).get(name)
+        if not isinstance(given, dict) or "value" in given:
+            continue
+        pointer = f"/materials/{escape(material)}/{escape(name)}"
+        table = given.get("table")
+        if not (varies if table is None else "temperature" in varies):
             issues.append(
                 Issue(
-                    "material.out_of_range",
-                    f"/materials/{escape(block['material'])}/{escape(name)}",
-                    f"{name} must be {range_text(limits)}; it is {value:g}"
-                    + (f" {unit}" if prop["dimension"] != "dimensionless" else ""),
-                    expected=range_text(limits),
-                    found=f"{value:g}",
+                    "material.unsupported_variation",
+                    pointer,
+                    f"{name} cannot be given by a {'formula' if table is None else 'table'} here",
+                    expected="a constant"
+                    if not varies
+                    else f"a constant, or one that varies with {' or '.join(sorted(varies))}",
                 )
             )
+        elif table is not None:
+            try:
+                temperatures = [quantity_to_si(row[0], "temperature") for row in table]
+            except UnitError:
+                continue  # reported with its unit
+            for i, (low, high) in enumerate(pairwise(temperatures), start=1):
+                if not high > low:
+                    issues.append(
+                        Issue(
+                            "material.invalid_table",
+                            f"{pointer}/table/{i}/0",
+                            f"{high:g} K is not above the {low:g} K of the row before",
+                            found=f"{high:g} K",
+                        )
+                    )
     return issues
 
 
 def analysis_of(data: dict[str, Any]) -> Literal["steady", "transient"]:
     """Return whether a schema-valid case is a steady or a transient run (ADR 0055)."""
     return "transient" if "time" in data.get("solver", {}) else "steady"
+
+
+def _property_variables(data: dict[str, Any], pointer: str) -> tuple[str, ...]:
+    """Return the names the formula of a material property may use, by what uses it."""
+    _, _, material, name = ("", *tokens(pointer))
+    varies = {"position", "temperature"}
+    for block in data["physics"].values():
+        if block["material"] == material:
+            for prop in catalog_entries()[block["type"]][CATALOG_KEY]["material_properties"]:
+                if prop["name"] == name:
+                    varies &= set(prop.get("varies_with", []))
+    return PROPERTY_VARIABLES if "temperature" in varies else PROPERTY_VARIABLES[:3]
 
 
 def _expression_issues(
@@ -1239,8 +1320,10 @@ def _expression_issues(
             continue
         pointer = conversion.pointer + "/expression"
         formula = conversion.original["expression"]
+        of_material = conversion.pointer.startswith("/materials/")
+        allowed = _property_variables(data, conversion.pointer) if of_material else VARIABLES
         try:
-            tree = parse_expression(formula)
+            tree = parse_expression(formula, allowed)
         except ExpressionError as err:
             issues.append(
                 Issue(
@@ -1252,6 +1335,28 @@ def _expression_issues(
                 )
             )
             continue
+        if of_material:
+            unit = conversion.original.get("temperature_unit")
+            if ("T" in variables_of(tree)) != (unit is not None):
+                issues.append(
+                    Issue(
+                        "expression.temperature_without_unit",
+                        pointer,
+                        f"{formula!r} uses the temperature T, and nothing says in which unit",
+                        fix="add `temperature_unit`, such as degC",
+                    )
+                    if unit is None
+                    else Issue(
+                        "model.unused_parameter",
+                        f"{conversion.pointer}/temperature_unit",
+                        f"`temperature_unit` has no effect, since {formula!r} does not use T",
+                        fix="remove `temperature_unit`",
+                    )
+                )
+                continue
+            if unit is not None:
+                kelvin = unit_to_si(unit, "temperature")
+                tree = in_kelvin(tree, kelvin.scale, kelvin.offset)
         if steady and "t" in variables_of(tree):
             issues.append(
                 Issue(

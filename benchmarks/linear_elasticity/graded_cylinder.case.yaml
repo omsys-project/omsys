@@ -1,0 +1,18 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: cylinder_wall.geo}
+mesh: {generator: gmsh, size: 10 mm}  # the benchmark sets it for each level
+materials:
+  graded:
+    youngs_modulus: {expression: "200*sqrt(x^2 + y^2)/0.1", unit: GPa}
+    poisson_ratio: 0.3
+physics:
+  body:
+    type: linear_elasticity
+    region: wall
+    material: graded
+    plane: strain
+    boundary_conditions:
+      - {boundary: inside, type: pressure, value: 50 MPa}
+      - {boundary: bottom, type: displacement, y: 0 m}
+      - {boundary: left, type: displacement, x: 0 m}

@@ -5,6 +5,7 @@ annotation. This module reads those entries and renders their documentation, so
 the schema stays the single source of both.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 import yaml
@@ -25,12 +26,27 @@ def catalog_entries(schema: dict[str, Any] | None = None) -> dict[str, dict[str,
     return dict(sorted(entries.items()))
 
 
-def character_of(physics: str, analysis: str) -> dict[str, Any] | None:
-    """Return a catalog entry's mathematical character for an analysis, None if it has none."""
+def character_of(
+    physics: str, analysis: str, changing: Sequence[str] = ()
+) -> dict[str, Any] | None:
+    """Return a catalog entry's mathematical character for an analysis, None if it has none.
+
+    ``changing`` names the material properties that depend on the temperature the physics
+    solves for, which makes it nonlinear (ADR 0110).
+    """
     found: dict[str, Any] | None = catalog_entries()[physics][CATALOG_KEY]["character"].get(
         analysis
     )
-    return found
+    if found is None or not changing:
+        return found
+    named = " and ".join(name.replace("_", " ") for name in changing)
+    return found | {
+        "linearity": "nonlinear",
+        "symmetric": False,
+        "definiteness": "indefinite",
+        "notes": f"Nonlinear, since the {named} depends on the temperature. Each step of a "
+        "Newton iteration solves a system that is not symmetric.",
+    }
 
 
 def _unit(dimension: str) -> str:
@@ -149,7 +165,7 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
         "## Material properties",
         "",
         *_table(
-            ["Property", "Symbol", "SI unit", "Needed for", "Allowed values"],
+            ["Property", "Symbol", "SI unit", "Needed for", "Allowed values", "May vary with"],
             [
                 [
                     f"`{p['name']}`",
@@ -157,6 +173,7 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
                     _unit(p["dimension"]),
                     ", ".join(p["required_for"]) or "optional",
                     range_text(p.get("range")),
+                    ", ".join(p.get("varies_with", [])) or "—",
                 ]
                 for p in entry["material_properties"]
             ],

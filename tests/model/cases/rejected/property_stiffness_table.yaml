@@ -1,0 +1,17 @@
+# issue: material.unsupported_variation "/materials/m/youngs_modulus"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+materials:
+  m:
+    youngs_modulus: {table: [[0 degC, 200 GPa], [100 degC, 190 GPa]]}
+    poisson_ratio: 0.3
+physics:
+  body:
+    type: linear_elasticity
+    region: domain
+    material: m
+    plane: stress
+    boundary_conditions:
+      - {boundary: xmin, type: displacement, x: 0 m, y: 0 m}

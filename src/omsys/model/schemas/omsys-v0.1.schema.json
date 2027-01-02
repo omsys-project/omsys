@@ -339,11 +339,60 @@
     },
     "material": {
       "title": "Material",
-      "description": "Material properties as constant quantities, by property name. Required properties and their dimensions come from the physics catalog.",
+      "description": "Material properties by property name. Required properties, their dimensions, and whether one may vary with position or temperature come from the physics catalog.",
       "type": "object",
       "minProperties": 1,
       "propertyNames": { "$ref": "#/$defs/name" },
-      "additionalProperties": { "$ref": "#/$defs/quantity" }
+      "additionalProperties": { "$ref": "#/$defs/material_property" }
+    },
+    "material_property": {
+      "title": "MaterialProperty",
+      "description": "A constant quantity, a formula in the position or the temperature, or a table against the temperature (ADR 0110).",
+      "oneOf": [
+        { "$ref": "#/$defs/quantity" },
+        { "$ref": "#/$defs/property_expression" },
+        { "$ref": "#/$defs/property_table" }
+      ]
+    },
+    "property_expression": {
+      "title": "PropertyExpression",
+      "description": "A formula in x, y, z (metres) and, where the catalog allows it, the temperature T. The grammar is that of every expression.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expression"],
+      "properties": {
+        "expression": { "type": "string", "minLength": 1 },
+        "unit": {
+          "description": "Unit of the formula's result; SI when left out.",
+          "type": "string",
+          "minLength": 1
+        },
+        "temperature_unit": {
+          "description": "The unit T has in the formula, such as degC or K. Required in a formula that uses T.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "property_table": {
+      "title": "PropertyTable",
+      "description": "A property against the temperature, linear between the rows. A temperature outside the table is an error.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table"],
+      "properties": {
+        "table": {
+          "description": "Rows of a temperature and the property's value there, from the lowest temperature to the highest.",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "$ref": "#/$defs/quantity" }
+          }
+        }
+      }
     },
     "material_file": {
       "title": "MaterialFile",
@@ -505,9 +554,12 @@
           { "name": "initial_temperature", "symbol": "T₀", "dimension": "temperature", "required_for": ["transient"], "description": "Initial temperature; transient runs only." }
         ],
         "material_properties": [
-          { "name": "conductivity", "symbol": "k", "dimension": "thermal_conductivity", "required_for": ["steady", "transient"], "range": { "exclusive_minimum": 0 } },
-          { "name": "density", "symbol": "ρ", "dimension": "density", "required_for": ["transient"], "range": { "exclusive_minimum": 0 } },
-          { "name": "specific_heat", "symbol": "c_p", "dimension": "specific_heat_capacity", "required_for": ["transient"], "range": { "exclusive_minimum": 0 } },
+          { "name": "conductivity", "symbol": "k", "dimension": "thermal_conductivity", "varies_with": ["position", "temperature"],
+            "required_for": ["steady", "transient"], "range": { "exclusive_minimum": 0 } },
+          { "name": "density", "symbol": "ρ", "dimension": "density", "varies_with": ["position"],
+            "required_for": ["transient"], "range": { "exclusive_minimum": 0 } },
+          { "name": "specific_heat", "symbol": "c_p", "dimension": "specific_heat_capacity", "varies_with": ["position", "temperature"],
+            "required_for": ["transient"], "range": { "exclusive_minimum": 0 } },
           {
             "name": "lowest_temperature",
             "symbol": "T_min",
@@ -766,6 +818,7 @@
             "name": "youngs_modulus",
             "symbol": "E",
             "dimension": "stress",
+            "varies_with": ["position"],
             "required_for": ["steady"],
             "range": { "exclusive_minimum": 0 }
           },
@@ -773,6 +826,7 @@
             "name": "poisson_ratio",
             "symbol": "ν",
             "dimension": "dimensionless",
+            "varies_with": ["position"],
             "required_for": ["steady"],
             "range": { "exclusive_minimum": -1, "exclusive_maximum": 0.5 }
           },
@@ -780,6 +834,7 @@
             "name": "thermal_expansion",
             "symbol": "α",
             "dimension": "thermal_expansion",
+            "varies_with": ["position"],
             "required_for": []
           },
           {

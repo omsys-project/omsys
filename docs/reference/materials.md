@@ -10,6 +10,31 @@ materials:
     conductivity: 45 W/(m*K)
 ```
 
+### Properties that vary
+
+A property is a constant, a formula or a table ([ADR 0110](../adr/0110-varying-material-properties.md)):
+
+```yaml
+materials:
+  graded: { youngs_modulus: { expression: "200 - 500*x", unit: GPa }, poisson_ratio: 0.3 }
+  alloy:
+    conductivity: { expression: "45 - 0.03*T", unit: W/(m*K), temperature_unit: degC }
+  steel:
+    conductivity:
+      table:
+        - [20 degC, 52 W/(m*K)]
+        - [400 degC, 42 W/(m*K)]
+        - [800 degC, 27 W/(m*K)]
+```
+
+- **A formula** is an [expression](expressions.md) in `x`, `y`, `z` in metres, and in the temperature `T`. One with `T` must say which unit `T` has, in `temperature_unit`.
+- **A table** is linear between its rows. Nothing is taken beyond its ends: a solution that leaves it stops the run with `backend.outside_table`.
+- **What may vary:** `conductivity` and `specific_heat` with the position and the temperature; `density`, `youngs_modulus`, `poisson_ratio` and `thermal_expansion` with the position. The [catalog](catalog/index.md) lists it for each physics. A time `t` is never allowed.
+- **Who solves it:** FEniCSx and MFEM take properties that vary with the position, and FEniCSx those that vary with the temperature. Any other backend refuses with `backend.unsupported_property`.
+- **A property of the temperature makes the problem nonlinear.** `solver.nonlinear` then sets when Newton's iteration stops.
+
+### Optional properties
+
 `linear_elasticity` takes an optional `thermal_expansion`, such as `12e-6 1/K`, for a body whose `temperature` the case gives ([ADR 0108](../adr/0108-thermal-expansion.md)). Without a `temperature` it changes nothing.
 
 A material may also say how far its model holds: `yield_strength` for `linear_elasticity`, and `lowest_temperature` and `highest_temperature`, the range its properties are given for, for heat. They do not change the solve. omsys compares the results with them and warns when they are passed ([ADR 0105](../adr/0105-checking-the-models-assumptions.md)).

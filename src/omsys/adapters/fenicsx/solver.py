@@ -22,9 +22,10 @@ import math
 import sys
 import time
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import ufl
@@ -45,10 +46,15 @@ from omsys.adapters.native.problem import (
     ELASTICITY_FIELDS,
     HEAT_FIELDS,
     Axis,
+    NewtonSettings,
+    Property,
+    Table,
     Value,
     boundary_not_in_mesh,
     elastic_constants,
     not_finite,
+    outside_table,
+    property_issue,
 )
 from omsys.adapters.native.translate import unheld_axes
 from omsys.model.errors import Issue
@@ -61,6 +67,7 @@ from omsys.model.expressions import (
     NumberNode,
     VariableNode,
     evaluate,
+    variables_of,
 )
 from omsys.pipeline.interfaces import ConvergenceRecord, EngineMessage, Reaction
 
@@ -88,11 +95,12 @@ _UFL_FUNCTIONS: dict[str, Callable[[Any], Any]] = {
 }
 
 
-def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
+def to_ufl(node: ExpressionNode, coordinates: Any, t: Any, T: Any = None) -> Any:
     """Translate an expression tree into UFL; nothing is evaluated as code.
 
     Operations on numbers alone are computed here, in real arithmetic: UFL would take
-    ``sqrt(-1)`` as a complex number. Raises ValueError or ArithmeticError where one has
+    ``sqrt(-1)`` as a complex number. ``T`` is the temperature a material property depends
+    on. Raises ValueError or ArithmeticError where one has
     no real value.
     """
     if isinstance(node, NumberNode):
@@ -102,16 +110,18 @@ def to_ufl(node: ExpressionNode, coordinates: Any, t: Any) -> Any:
     if isinstance(node, VariableNode):
         if node.name == "t":
             return t
+        if node.name == "T":
+            return T
         axis = "xyz".index(node.name)
         return coordinates[axis] if axis < len(coordinates) else 0.0
     if isinstance(node, NegateNode):
-        return -to_ufl(node.operand, coordinates, t)
+        return -to_ufl(node.operand, coordinates, t, T)
     if isinstance(node, CallNode):
-        argument = to_ufl(node.argument, coordinates, t)
+        argument = to_ufl(node.argument, coordinates, t, T)
         if isinstance(argument, float):
             return evaluate(CallNode(function=node.function, argument=NumberNode(value=argument)))
         return _UFL_FUNCTIONS[node.function](argument)
-    left, right = to_ufl(node.left, coordinates, t), to_ufl(node.right, coordinates, t)
+    left, right = (to_ufl(n, coordinates, t, T) for n in (node.left, node.right))
     if isinstance(left, float) and isinstance(right, float):
         numbers = NumberNode(value=left), NumberNode(value=right)
         return evaluate(BinaryNode(op=node.op, left=numbers[0], right=numbers[1]))
@@ -183,7 +193,7 @@ class Solver:
 
     # --- values ------------------------------------------------------------------------
 
-    def value(self, value: Value | None, t: Any, pointer: str) -> Any:
+    def value(self, value: Value | None, t: Any, pointer: str, T: Any = None) -> Any:
         """Return a value in SI as UFL: a constant, or an expression with its conversion.
 
         ``pointer`` names the value in the case, to refuse one that is not finite whatever
@@ -194,7 +204,7 @@ class Solver:
         if isinstance(value, float):
             return value
         try:
-            result = to_ufl(value.tree, self.x, t)
+            result = to_ufl(value.tree, self.x, t, T)
             if value.scale != 1.0:
                 result = value.scale * result
             if value.offset != 0.0:
@@ -208,6 +218,70 @@ class Solver:
         if isinstance(result, float) and not math.isfinite(result):
             raise CaseIssue(not_finite(pointer, "the expression"))
         return result
+
+    def property(self, name: str, T: Any = None) -> Any:
+        """Return a material property in SI as UFL, at the temperature ``T`` (ADR 0110)."""
+        given = self.given(name)
+        if not isinstance(given, Table):
+            return self.value(given, self.zero, f"{self.problem.material}/{name}", T)
+        # A sum of the lines, each times 1 on its own range and 0 elsewhere: UFL cannot
+        # split a form with a trial function inside a conditional, as the Jacobian would have.
+        rows = list(zip(given.temperatures, given.values, strict=True))
+        found: Any = ufl.conditional(ufl.lt(T, rows[0][0]), rows[0][1], 0.0)
+        for (low, before), (high, after) in pairwise(rows):
+            inside = ufl.And(ufl.ge(T, low), ufl.lt(T, high))
+            line = before + (after - before) / (high - low) * (T - low)
+            found += ufl.conditional(inside, 1.0, 0.0) * line
+        return found + ufl.conditional(ufl.ge(T, rows[-1][0]), rows[-1][1], 0.0)
+
+    def given(self, name: str) -> Property:
+        """Return a material property as the native case has it."""
+        found = getattr(self.problem.elasticity or self.problem, name)
+        assert found is not None, "validation requires it"
+        return cast("Property", found)
+
+    def check_properties(self, names: Sequence[str], T: fem.Function | None = None) -> None:
+        """Stop where a property that varies has a value on the mesh the catalog refuses.
+
+        With the solution ``T``, those that depend on it are checked, and that every table
+        covers it; without it, the others.
+        """
+        physics = "heat_transfer" if self.problem.elasticity is None else "linear_elasticity"
+        space = self.V if self.problem.elasticity is None else self.V.sub(0).collapse()[0]
+        for name in names:
+            given, pointer = self.given(name), f"{self.problem.material}/{name}"
+            if isinstance(given, float) or depends_on_temperature(given) != (T is not None):
+                continue
+            if isinstance(given, Table):
+                assert T is not None
+                lowest, highest = self.extremes(T.x.array)
+                first, last = given.temperatures[0], given.temperatures[-1]
+                # a solution held at the last row's temperature is off it by round-off
+                slack = 1e-9 * last
+                if lowest < first - slack or highest > last + slack:
+                    raise CaseIssue(outside_table(given, name, lowest, highest, pointer))
+                continue
+            expression = self.property(name, T)
+            if isinstance(expression, float):
+                lowest = highest = expression
+            else:
+                values = fem.Function(space)
+                points = space.element.interpolation_points
+                values.interpolate(fem.Expression(expression, points, comm=self.mesh.comm))
+                self.require_finite(values.x.array, pointer, f"the {name} at a mesh node")
+                lowest, highest = self.extremes(values.x.array)
+            issue = property_issue(physics, name, lowest, highest, pointer)
+            if issue is not None:
+                raise CaseIssue(issue)
+
+    def extremes(self, values: np.ndarray) -> tuple[float, float]:
+        """Return the lowest and the highest of the values on every rank."""
+        low = float(values.min()) if values.size else math.inf
+        high = float(values.max()) if values.size else -math.inf
+        return (
+            float(self.comm.allreduce(low, op=MPI.MIN)),
+            float(self.comm.allreduce(high, op=MPI.MAX)),
+        )
 
     def interpolate(
         self,
@@ -251,15 +325,15 @@ class Solver:
 
     # --- forms ---------------------------------------------------------------------------
 
-    def residual(self, u: Any, v: Any, t: Any) -> Any:
+    def residual(self, u: Any, v: Any, t: Any, at: Any = None) -> Any:
         """Return the steady residual form R(u; v) at time ``t``.
 
         R = ∫ k ∇u·∇v - Q v dx - Σ q v ds - Σ h (T∞ - u) v ds; heat flux q is into
-        the domain.
+        the domain. The conductivity is that at the temperature ``at``, ``u`` by default.
         """
         p = self.problem
-        assert p.conductivity is not None
-        form = p.conductivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * self.dx
+        conductivity = self.property("conductivity", u if at is None else at)
+        form = conductivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * self.dx
         if p.source is not None:
             form -= self.value(p.source, t, f"{p.physics}/source") * v * self.dx
         for condition in p.conditions:
@@ -352,14 +426,18 @@ class Solver:
         self.systems[id(problem)] = (a, L, list(bcs))
         return problem
 
-    def react(self, problem: LinearProblem, system: str, t: float | None) -> None:
+    def react(self, problem: LinearProblem | Newton, system: str, t: float | None) -> None:
         """Record what each Dirichlet condition supplies: the residual at its dofs (ADR 0077).
 
         The residual ``a(u, φ) - L(φ)`` is assembled without the conditions, so at a
         fixed dof it is what the condition supplies; elsewhere it is about 0. Each owned
         dof counts once, for the first condition that fixes it, and ranks add up.
         """
-        a, L, bcs = self.systems[id(problem)]
+        if isinstance(problem, Newton):
+            parts, bcs = [problem.form], problem.bcs
+        else:
+            a, L, bcs = self.systems[id(problem)]
+            parts = [-L, ufl.action(a, problem.u)]
         if self.link is not None and "heat_flux" in self.link.part.takes:
             supplied = fem.assemble_scalar(fem.form(self.link.received * self.link.ds))
             pointer = self.link.part.pointer
@@ -377,8 +455,8 @@ class Solver:
         )
         # Apart, as they were solved: in one form both would be integrated with the higher of
         # their two degrees, which on cells with a nonlinear map gives another ``a``.
-        fem.assemble_vector(residual.array, fem.form(-L))
-        fem.assemble_vector(residual.array, fem.form(ufl.action(a, u)))
+        for part in parts:
+            fem.assemble_vector(residual.array, fem.form(part))
         residual.scatter_reverse(la.InsertMode.add)
         space = u.function_space
         width = space.dofmap.index_map_bs
@@ -427,14 +505,40 @@ class Solver:
         return int(ksp.getConvergedReason())
 
     def check(
-        self, problem: LinearProblem, system: str, t: float | None, last: bool = True
+        self, problem: LinearProblem | Newton, system: str, t: float | None, last: bool = True
     ) -> None:
         """Record the linear solver's outcome; stop when it did not converge to finite values.
 
         PETSc calls a direct solve converged whatever it gives, NaN included. The
         reactions are recorded for the ``last`` solve of a system.
         """
-        reason = self.record(problem, system, t)
+        at = f" at t = {t:g} s" if t is not None else ""
+        if isinstance(problem, Newton):
+            self.dofs[system] = problem.unknowns
+            self.convergence.append(
+                ConvergenceRecord(
+                    iteration=problem.iterations,
+                    residual=problem.residual if math.isfinite(problem.residual) else None,
+                    time=t,
+                    system=system,
+                    measure="nonlinear",
+                )
+            )
+            reason = 1  # a linear solve that stops short shows in the residual
+            if not problem.converged:
+                raise CaseIssue(
+                    Issue(
+                        "backend.solver_failed",
+                        "/solver/nonlinear",
+                        f"Newton's iteration did not converge within {problem.iterations} "
+                        f"iteration(s){at}: the relative residual is {problem.residual:.3g}",
+                        found=f"{problem.residual:.3g}",
+                        fix="raise `solver.nonlinear.max_iterations`, shorten the time step, or "
+                        "check how the properties vary with the temperature",
+                    )
+                )
+        else:
+            reason = self.record(problem, system, t)
         if reason <= 0:
             raise CaseIssue(
                 Issue(
@@ -445,7 +549,6 @@ class Solver:
                     found=str(reason),
                 )
             )
-        at = f" at t = {t:g} s" if t is not None else ""
         self.require_finite(problem.u.x.array, self.problem.physics, f"the solution{at}")
         if last:
             self.react(problem, system, t)
@@ -493,17 +596,29 @@ class Solver:
             t = fem.Constant(self.mesh, 0.0)
             bcs = self.dirichlet(t)
             self.ambient_checks(t)
-            problem = self.linear_problem(self.residual(u, v, t), uh, [bc for bc, _ in bcs])
-            problem.solve()
-            self.check(problem, field, None)
+            self.check_properties(["conductivity"])
+            bc_list = [bc for bc, _ in bcs]
+            steady: LinearProblem | Newton
+            if p.nonlinear is None:
+                steady = self.linear_problem(self.residual(u, v, t), uh, bc_list)
+            else:
+                self.first_guess(u, v, t, uh, bc_list)
+                steady = Newton(self, self.residual(uh, v, t), uh, bc_list, p.nonlinear)
+            steady.solve()
+            self.check(steady, field, None)
+            self.check_properties(["conductivity"], uh)
             self.write(output, uh, 0.0)
             self.timings["solve"] = time.perf_counter() - start
             return
 
         steps = round((p.time.end - p.time.start) / p.time.step)
         dt = (p.time.end - p.time.start) / steps
-        assert p.density is not None and p.specific_heat is not None
-        capacity = p.density * p.specific_heat
+        varying = ["conductivity", "density", "specific_heat"]
+        self.check_properties(varying)
+        # A nonlinear problem is stated in the solution itself, a linear one in a trial function.
+        new = u if p.nonlinear is None else uh
+        density = self.property("density")
+        capacity = density * self.property("specific_heat", new)
         t_new = fem.Constant(self.mesh, p.time.start)
         t_old = fem.Constant(self.mesh, p.time.start)
         u_old = fem.Function(self.V)
@@ -520,21 +635,33 @@ class Solver:
         bc_list = [bc for bc, _ in bcs]
         updates = [update for _, update in bcs] + self.ambient_checks(t_new)
 
-        euler = capacity * (u - u_old) / dt * v * self.dx + self.residual(u, v, t_new)
+        euler = capacity * (new - u_old) / dt * v * self.dx + self.residual(new, v, t_new)
         if p.time.scheme == "crank_nicolson":
             form = (
-                capacity * (u - u_old) / dt * v * self.dx
-                + 0.5 * self.residual(u, v, t_new)
+                density
+                * self.property("specific_heat", 0.5 * (new + u_old))
+                * (new - u_old)
+                / dt
+                * v
+                * self.dx
+                + 0.5 * self.residual(new, v, t_new)
                 + 0.5 * self.residual(u_old, v, t_old)
             )
         elif p.time.scheme == "bdf2":
-            form = capacity * (3 * u - 4 * u_old + u_older) / (
+            form = capacity * (3 * new - 4 * u_old + u_older) / (
                 2 * dt
-            ) * v * self.dx + self.residual(u, v, t_new)
+            ) * v * self.dx + self.residual(new, v, t_new)
         else:
             form = euler
-        first = self.linear_problem(euler, uh, bc_list) if p.time.scheme == "bdf2" else None
-        problem = self.linear_problem(form, uh, bc_list)
+        uh.x.array[:] = u_old.x.array
+
+        def make(stated: Any) -> LinearProblem | Newton:
+            if p.nonlinear is None:
+                return self.linear_problem(stated, uh, bc_list)
+            return Newton(self, stated, uh, bc_list, p.nonlinear)
+
+        first = make(euler) if p.time.scheme == "bdf2" else None
+        problem = make(form)
         if self.link is not None:
             self.link.start(u_old)
 
@@ -545,6 +672,7 @@ class Solver:
                 update()
             step_problem = first if (first is not None and n == 1) else problem
             self.step(step_problem, field, float(t_new.value), last=n == steps)
+            self.check_properties(varying, uh)
             u_older.x.array[:] = u_old.x.array
             u_old.x.array[:] = uh.x.array
             self.write(output, uh, float(t_new.value))
@@ -565,10 +693,42 @@ class Solver:
         assert self.problem.interface_tag is not None and self.problem.conductivity is not None
         facets = self.facet_tags.find(self.problem.interface_tag)
         ds = self.ds(self.problem.interface_tag)
-        return Participant(part, self.V, facets, ds, self.problem.conductivity)
+        return Participant(part, self.V, facets, ds, self.property("conductivity"))
 
-    def step(self, problem: LinearProblem, field: str, t: float, last: bool) -> None:
+    def first_guess(
+        self, u: Any, v: Any, t: Any, uh: fem.Function, bcs: list[fem.DirichletBC]
+    ) -> None:
+        """Start a steady nonlinear solve from the linear one with the properties held still.
+
+        They are taken at the mean of the temperatures the conditions give, which a solution
+        without a source lies among.
+        """
+        found = []
+        for bc in bcs:
+            dofs, _ = bc.dof_indices()
+            bc.set(uh.x.array)
+            found += list(self.extremes(uh.x.array[dofs]))
+        for condition in self.problem.conditions:
+            if condition.type == "convection":
+                ambient = fem.Function(self.V)
+                facets = self.facet_tags.find(condition.tag)
+                dofs = fem.locate_dofs_topological(self.V, self.mesh.topology.dim - 1, facets)
+                self.interpolate(
+                    condition.ambient, t, f"{condition.pointer}/ambient", ambient, dofs
+                )
+                found += list(self.extremes(ambient.x.array[dofs]))
+        mean = fem.Constant(self.mesh, np.float64((min(found) + max(found)) / 2))
+        guess = self.linear_problem(self.residual(u, v, t, at=mean), uh, bcs)
+        guess.solve()
+        what = f"the first guess, with the properties at {float(mean.value):g} K,"
+        self.require_finite(uh.x.array, self.problem.physics, what)
+
+    def step(self, problem: LinearProblem | Newton, field: str, t: float, last: bool) -> None:
         """Solve one time step; in a coupled run, again until the two solvers agree."""
+        if isinstance(problem, Newton):
+            problem.solve()
+            self.check(problem, field, t, last=last)
+            return
         solves = len(self.convergence)
         while True:
             if self.link is not None:
@@ -662,7 +822,12 @@ class Solver:
         assert (self.problem.dimension == 2) == (elasticity.plane is not None)
         self.check_held()
         start = time.perf_counter()
-        constants = elastic_constants(elasticity)
+        names = ["youngs_modulus", "poisson_ratio"]
+        if elasticity.temperature is not None or elasticity.temperature_file is not None:
+            names.append("thermal_expansion")
+        self.check_properties(names)
+        E, nu, *rest = (self.property(name) for name in names)
+        constants = elastic_constants(E, nu, rest[0] if rest else 0.0, elasticity.plane)
         mu, lam, in_plane = constants.mu, constants.lam, constants.in_plane
 
         def strain(w: Any) -> Any:
@@ -814,6 +979,71 @@ def rename_field(output: Path, field: str) -> None:
             if name in (b"u", "u"):
                 data.attrs.create(kind, np.bytes_(field))
         root["Steps"]["PointDataOffsets"].move("u", field)
+
+
+class Newton:
+    """Newton's iteration for a residual stated in the solution itself (ADR 0110)."""
+
+    def __init__(
+        self,
+        solver: Solver,
+        form: Any,
+        u: fem.Function,
+        bcs: list[fem.DirichletBC],
+        settings: NewtonSettings,
+    ) -> None:
+        """Solve ``form`` = 0 for ``u``, which holds the first guess and then the solution."""
+        self.form, self.u, self.bcs, self.settings = form, u, bcs, settings
+        self.iterations, self.residual, self.converged = 0, math.inf, False
+        space = u.function_space
+        self.unknowns = int(space.dofmap.index_map.size_global * space.dofmap.index_map_bs)
+        self.change = fem.Function(space)
+        still = fem.Function(space)
+        jacobian = ufl.derivative(form, u, ufl.TrialFunction(space))
+        self.linear = solver.linear_problem(
+            jacobian + form,
+            self.change,
+            [fem.dirichletbc(still, bc.dof_indices()[0]) for bc in bcs],
+        )
+
+    def solve(self) -> None:
+        """Iterate from ``u`` until the residual is small against the linearised system's b.
+
+        With J the Jacobian, r the residual and du the change, J (u + du) = J u - r; the
+        measure is ‖r‖ / ‖J u - r‖, which for a linear problem is that of ADR 0076.
+        """
+        u, settings = self.u, self.settings
+        for bc in self.bcs:
+            bc.set(u.x.array)
+        u.x.scatter_forward()
+        self.converged = False
+        for n in range(1, settings.max_iterations + 1):
+            self.iterations = n
+            self.linear.solve()  # b is -r, and 0 where the temperature is fixed
+            rest, whole = self.linear.b.duplicate(), self.linear.b.duplicate()
+            self.linear.A.mult(u.x.petsc_vec, whole)
+            whole.axpy(1.0, self.linear.b)
+            self.linear.b.copy(rest)
+            absolute, scale = float(rest.norm()), float(whole.norm())
+            rest.destroy()
+            whole.destroy()
+            self.residual = absolute / scale if scale > 0 else absolute
+            if not math.isfinite(self.residual):
+                return
+            u.x.array[:] += self.change.x.array
+            if (
+                self.residual <= settings.relative_tolerance
+                or absolute <= settings.absolute_tolerance
+            ):
+                self.converged = True
+                return
+
+
+def depends_on_temperature(given: Property) -> bool:
+    """Return whether a material property varies with the temperature."""
+    if isinstance(given, Table):
+        return True
+    return not isinstance(given, float) and "T" in variables_of(given.tree)
 
 
 def main(argv: list[str]) -> int:

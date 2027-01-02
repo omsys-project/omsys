@@ -1,0 +1,18 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.5}
+materials:
+  body:
+    conductivity: 45 W/(m*K)
+    density: {expression: "2 + x", unit: kg/m^3}
+    specific_heat: {expression: "3 + (T - 300)", unit: J/(kg*K), temperature_unit: K}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: body
+    source: {expression: "(2 + x)*(3 + sin(t))*cos(t)", unit: W/m^3}
+    initial_temperature: 300 K
+solver:
+  time: {end: 1 s, step: 0.1 s, scheme: bdf2}

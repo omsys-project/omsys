@@ -1,0 +1,29 @@
+benchmark: omsys-benchmark/v1
+title: A conductivity from a table on one and on two MPI ranks
+description: >-
+  Checks that Newton's iteration with an iterative linear solver gives the same error on two
+  MPI ranks as on one.
+problem: |
+  The wall of [a conductivity from a table](conductivity_table.md), with the same exact
+  solution, on one mesh. The linear systems of Newton's iteration are solved iteratively. They
+  are not symmetric, so conjugate gradients would not do.
+
+  The case runs on one and on two MPI ranks. The L2 error is about $0.0124$ K and must be the
+  same on both: the bound of $0.013$ K leaves 5 % for the tolerance of the iterative solver.
+source: >-
+  Kirchhoff's transformation: H. S. Carslaw and J. C. Jaeger, "Conduction of heat in solids",
+  2nd ed., Oxford University Press, 1959, chapter 1, on a conductivity that depends on the
+  temperature.
+case: conductivity_two_ranks.case.yaml
+exact:
+  temperature: "273.15 + (sqrt(100 + 0.2*((1750*(1 - x)) + 750 - abs((1750*(1 - x)) - 750))) - 10)/0.2 + ((1750*(1 - x)) - 750 + abs((1750*(1 - x)) - 750))/40"
+refinement:
+  pointer: /resources/ranks
+  values: [1, 2]
+rules:
+  - rule: max_error
+    field: temperature
+    norm: l2
+    tolerance: 0.013
+    reason: the L2 error of linear elements on this mesh is 0.0124 K on one rank, and must not
+      change on two

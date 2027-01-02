@@ -26,6 +26,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 VARIABLES = ("x", "y", "z", "t")
+PROPERTY_VARIABLES = ("x", "y", "z", "T")
+"""What a material property may depend on: the position and the temperature (ADR 0110)."""
 CONSTANTS = ("pi",)
 FUNCTIONS = (
     "sin",
@@ -50,7 +52,7 @@ MAX_HEIGHT = 160
 """Tallest tree accepted: ``a + b + c`` nests to the left, one level per operator. Pydantic
 writes and reads fewer than 200 levels, and backends walk the tree by recursion."""
 
-Variable = Literal["x", "y", "z", "t"]
+Variable = Literal["x", "y", "z", "t", "T"]
 Function = Literal[
     "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "sqrt", "abs"
 ]
@@ -69,7 +71,7 @@ class NumberNode(_Node):
 
 
 class VariableNode(_Node):
-    """A coordinate (metres) or time (seconds)."""
+    """A coordinate (metres), time (seconds), or in a material property the temperature (K)."""
 
     kind: Literal["variable"] = "variable"
     name: Variable
@@ -173,7 +175,8 @@ def _tokens(text: str) -> list[_Token]:
 
 
 class _Parser:
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, variables: tuple[str, ...] = VARIABLES) -> None:
+        self.variables = variables
         self.tokens = _tokens(text)
         self.index = 0
         self.depth = 0
@@ -305,7 +308,7 @@ class _Parser:
             self.expect(")")
             call = CallNode(function=token.text, argument=argument)  # type: ignore[arg-type]
             return self.grown(call, argument)
-        if token.text in VARIABLES:
+        if token.text in self.variables:
             return VariableNode(name=token.text)  # type: ignore[arg-type]
         if token.text in CONSTANTS:
             return ConstantNode(name="pi")
@@ -321,19 +324,22 @@ class _Parser:
             f"no name {token.text!r}",
             token.column,
             found=token.text,
-            alternatives=VARIABLES + CONSTANTS,
+            alternatives=self.variables + CONSTANTS,
         )
 
 
-def parse_expression(text: str) -> ExpressionNode:
-    """Parse an expression into a tree; ExpressionError if it is not in the grammar."""
+def parse_expression(text: str, variables: tuple[str, ...] = VARIABLES) -> ExpressionNode:
+    """Parse an expression into a tree; ExpressionError if it is not in the grammar.
+
+    ``variables`` are the names it may use besides the constants.
+    """
     if len(text) > MAX_LENGTH:
         raise ExpressionError(
             "expression.too_complex", f"longer than {MAX_LENGTH} characters", MAX_LENGTH + 1
         )
     if not text.strip():
         raise ExpressionError("expression.syntax_error", "the expression is empty", 1)
-    return _Parser(text).parse()
+    return _Parser(text, variables).parse()
 
 
 def variables_of(node: ExpressionNode) -> set[str]:
@@ -354,15 +360,40 @@ _MATH: dict[str, Callable[[float], float]] = {
 }
 
 
+def in_kelvin(node: ExpressionNode, scale: float, offset: float) -> ExpressionNode:
+    """Return the tree with T in kelvins, from one with T in a unit of ``scale * T + offset`` K."""
+    if isinstance(node, VariableNode) and node.name == "T":
+        made: ExpressionNode = node
+        if offset != 0.0:
+            made = BinaryNode(op="-", left=made, right=NumberNode(value=offset))
+        if scale != 1.0:
+            made = BinaryNode(op="/", left=made, right=NumberNode(value=scale))
+        return made
+    if isinstance(node, NegateNode):
+        return NegateNode(operand=in_kelvin(node.operand, scale, offset))
+    if isinstance(node, BinaryNode):
+        left, right = (in_kelvin(n, scale, offset) for n in (node.left, node.right))
+        return BinaryNode(op=node.op, left=left, right=right)
+    if isinstance(node, CallNode):
+        return CallNode(function=node.function, argument=in_kelvin(node.argument, scale, offset))
+    return node
+
+
 def evaluate(
-    node: ExpressionNode, *, x: float = 0.0, y: float = 0.0, z: float = 0.0, t: float = 0.0
+    node: ExpressionNode,
+    *,
+    x: float = 0.0,
+    y: float = 0.0,
+    z: float = 0.0,
+    t: float = 0.0,
+    T: float = 0.0,
 ) -> float:
     """Evaluate a tree at one point, in plain floating point.
 
     Raises ValueError or ArithmeticError where the formula has no real value, such as
     ``sqrt(-1)``, ``(-1)^0.5`` or ``1/0``.
     """
-    values = {"x": x, "y": y, "z": z, "t": t}
+    values = {"x": x, "y": y, "z": z, "t": t, "T": T}
 
     def walk(n: ExpressionNode) -> float:
         if isinstance(n, NumberNode):

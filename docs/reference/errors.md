@@ -21,6 +21,7 @@ returns this list.
 | `backend.net_boundary_flow` | error | The velocities prescribed let more flow into the domain than out of it, or less, which no incompressible flow can. | Change the velocities so that as much flows in as out. |
 | `backend.non_finite_value` | error | A value the solver used or computed is not a finite number, so there is no result. | Check the expressions the case gives, such as a square root or a logarithm of a negative number, where they are evaluated. |
 | `backend.not_well_posed` | error | The problem as written has no unique solution, so it cannot be solved. | Add the condition the issue names. |
+| `backend.outside_table` | error | The temperature of the solution leaves the range a material property's table covers. | Add rows that cover it, or check the case: nothing is taken beyond the table's ends. |
 | `backend.precice_missing` | error | A coupled case needs preCICE where the backend's engine runs, and it is not there. | Install it as the issue says. |
 | `backend.run_failed` | error | The engine exited with an error. | Read the engine log named in the issue. |
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
@@ -34,6 +35,7 @@ returns this list.
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
 | `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
+| `backend.unsupported_property` | error | The backend does not take a material property that depends on the position or on the temperature, as the case gives it. | Choose another backend, or give a constant. |
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
 | `check.balance_failed` | error | What flows into the body does not add up: the result does not satisfy its equations. | Report it with the run directory: the backend's result is wrong. Check the convergence of the run and the loads and conditions of the case. |
 | `check.not_checked` | warning | A check after the solve could not be made; the reason says why. | Nothing is wrong with the result for this; install the verify extra if the results could not be read. |
@@ -65,10 +67,11 @@ returns this list.
 | `coupling.unknown_physics` | error | A coupling names a physics block that is not there, or not one it couples. | Use a name from `alternatives`. |
 | `coupling.unsupported_field` | error | A coupled block's physics does not have the field exchanged. | Exchange a field both blocks' catalog entries list as a coupling field. |
 | `expression.syntax_error` | error | An expression is not a valid formula. | Fix the formula at the column given; see the expression grammar in the schema. |
+| `expression.temperature_without_unit` | error | A material property's formula uses the temperature T and does not say in which unit. | Add `temperature_unit`, such as degC or K: the unit T has in the formula. |
 | `expression.time_in_steady_run` | error | An expression uses the time t in a steady run. | Add `solver.time` for a transient run, or remove t from the formula. |
 | `expression.too_complex` | error | An expression is too long or nested too deeply. | Simplify the formula. |
 | `expression.unknown_function` | error | An expression calls a function omsys does not provide. | Use one of the functions in `alternatives`. |
-| `expression.unknown_name` | error | An expression uses a name that is not x, y, z, t or pi. | Use one of the names in `alternatives`; quantities cannot be referenced by name. |
+| `expression.unknown_name` | error | An expression uses a name that is not x, y, z, t or pi. In a material property, T takes the place of t. | Use one of the names in `alternatives`; quantities cannot be referenced by name. |
 | `fenicsx.option_not_allowed` | error | A PETSc option is not one the FEniCSx backend passes through, or its value is not a plain word or number. | Use an option from the allowed list; options that write files or load code are never passed (ADR 0028). |
 | `fenicsx.unknown_option` | error | `solver.backend_options.fenicsx` holds an option the FEniCSx backend does not have. | Use `petsc_options`, a mapping of PETSc option names to values. |
 | `file.alias_not_allowed` | error | The file uses a YAML alias (`*name`); case files may not, since aliases can expand without bound. | Write the value out in full. |
@@ -90,9 +93,11 @@ returns this list.
 | `limits.wall_time_exceeded` | error | The wall time asked for is above the user's limit. | Ask for less, or raise `wall_time` under [limits] in the configuration. |
 | `material.file_not_found` | error | A material's `$ref` names a file that does not exist or cannot be read. | Give the path of a material file, relative to the case file. |
 | `material.invalid_file` | error | A material file is not valid YAML or JSON, is not a map of properties, or holds a `$ref` or placeholder of its own. Its properties are checked as an inline material's are, and those issues point at the case's `$ref`. | Fix the material file at the place the message names. |
+| `material.invalid_table` | error | The temperatures of a property's table do not increase from row to row. | Order the rows from the lowest temperature to the highest, each once. |
 | `material.missing_property` | error | A material lacks a property its physics needs. | Add the property named in `expected` to the material. |
 | `material.out_of_range` | error | A material property is outside the range its physics allows, such as a Poisson's ratio of 0.5 or more. | Correct the value; the allowed range is in `expected`. |
 | `material.unknown_property` | error | No physics using the material knows this property; often a typo. | Remove the property or correct its spelling (see `alternatives`). |
+| `material.unsupported_variation` | error | A material property depends on the position or the temperature, which the physics that uses it does not take for this property. | Give a constant, or what the physics catalog lists for the property. |
 | `material.unused` | error | A material is not used by any physics, so its properties cannot be checked. | Use it in a physics block or remove it. |
 | `mesh.boundary_of_other_domain` | error | In a coupled case, a boundary condition or the interface is on a boundary that is not one of the block's own region. | Name a boundary of the block's region; the interface must be one of both blocks'. |
 | `mesh.domain_without_physics` | error | A named part of the geometry has no physics. The engines would keep its cells in the mesh with nothing to solve there, and report values that mean nothing. | Solve on a region that covers the whole mesh, or remove that part, or its physical group, from the geometry file. |

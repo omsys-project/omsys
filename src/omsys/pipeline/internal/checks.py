@@ -27,7 +27,7 @@ from omsys.model.errors import ErrorCode, Issue, register
 
 from ..interfaces import SICase
 from .elements import BY_NODES
-from .fields import QUADRATURE, ReaderUnavailable, evaluate_array, modules, rule, shape
+from .fields import QUADRATURE, ReaderUnavailable, evaluate_array, modules, property_at, rule, shape
 from .query import FieldOf, QueryError, Read, Region, _times, fields_of, read, region_of
 
 RESIDUAL = 1e-6
@@ -270,6 +270,15 @@ class Balance:
             raise NotChecked(f"the expression at {pointer} is not a finite number everywhere")
         return values
 
+    def property(self, material: str, name: str, x: Any, temperature: Any) -> Any:
+        """Return a material property in SI at the points ``x`` and their temperatures."""
+        found = property_at(
+            self.si, material, name, x.reshape(-1, 3), temperature.reshape(-1)
+        ).reshape(x.shape[:-1])
+        if not modules()[0].all(modules()[0].isfinite(found)):
+            raise NotChecked(f"the {name} of {material!r} is not a finite number everywhere")
+        return found
+
     # where to integrate
 
     def region(self, name: str) -> Region:
@@ -485,13 +494,21 @@ def heat(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> lis
         ]
     else:
         terms = supplies(new, t_new)
-    material = b.case["materials"][block["material"]]
-    capacity = float(material["density"]) * float(material["specific_heat"])
+    # Where the specific heat depends on the temperature: that of the new time, or of the
+    # middle of the step for Crank-Nicolson, as the solver states it (ADR 0110).
+    at = 0.5 * (new + old) if scheme == "crank_nicolson" else new
+    capacity = ("density", "specific_heat")
 
     def storage(w: Points) -> Any:
-        return -capacity * w.interpolate(rate)[:, :, 0]
+        found = -w.interpolate(rate)[:, :, 0]
+        here = w.interpolate(at)[:, :, 0]
+        for prop in capacity:
+            found = found * b.property(block["material"], prop, w.x, here)
+        return found
 
-    return [*terms, *fixed(), b.term("storage", None, block["region"], storage)]
+    varies = any(b.si.property_form(block["material"], p) != "constant" for p in capacity)
+    load = storage if varies else None
+    return [*terms, *fixed(), b.term("storage", None, block["region"], storage, load=load)]
 
 
 def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) -> list[Term]:
@@ -606,7 +623,7 @@ def balance(
     scale = math.fsum(_norm(t.values) for t in terms)
     size = _norm(imbalance)
     relative = size / scale if scale > 0 else 0.0  # the imbalance is at most the scale
-    roundoff, residual, left = _roundoff(last, block, case, kind, record)
+    roundoff, residual, left = _roundoff(last, si, block, kind, record)
     allowed = TOLERANCE * scale + math.fsum(t.quadrature for t in terms) + roundoff
     judged = residual <= TOLERANCE * scale  # else the residual would hide a wrong result
     if judged:
@@ -653,7 +670,7 @@ def balance(
 
 
 def _roundoff(
-    last: Read, block: dict[str, Any], case: dict[str, Any], kind: str, record: dict[str, Any]
+    last: Read, si: SICase, block: dict[str, Any], kind: str, record: dict[str, Any]
 ) -> tuple[float, float, float]:
     """Return the round-off and the residual the imbalance may hold, and that residual.
 
@@ -661,9 +678,11 @@ def _roundoff(
     relative residual is at most ROUNDOFF.
     """
     np, _ = modules()
-    stiffness = case["materials"][block["material"]].get(STIFFNESS[kind])
-    if not isinstance(stiffness, int | float):
+    if kind not in STIFFNESS:
         return 0.0, 0.0, 0.0
+    # the largest on the mesh, where it varies
+    here = last.values[:, 0] if kind == "heat_transfer" else None
+    stiffness = np.max(property_at(si, block["material"], STIFFNESS[kind], last.points, here))
     diagnostics = record.get("diagnostics") or {}
     dofs = (diagnostics.get("dofs") or {}).get(PRIMARY[kind])
     unknowns = dofs if isinstance(dofs, int) and dofs > 0 else last.values.size

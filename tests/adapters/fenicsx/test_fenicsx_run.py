@@ -189,6 +189,7 @@ SWEEP = {
     "elastic_expansion_without_temperature.yaml": ("succeeded", []),
     "elastic_heated_by_a_block.yaml": ("succeeded", []),
     "elastic_thermal_expansion.yaml": ("succeeded", []),
+    "property_forms.yaml": ("succeeded", []),
     "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),
     "existing_mesh.yaml": ("failed", ["mesh.file_not_found"]),
     "plate_step.yaml": ("failed", ["mesh.file_not_found"]),

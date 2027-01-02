@@ -10,15 +10,30 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import Field
 
+from omsys.model.catalog import CATALOG_KEY, catalog_entries, in_range
 from omsys.model.errors import Issue
+from omsys.model.validation import out_of_range
 from omsys.pipeline.interfaces import ExpressionConversion, Message
 
 Value = float | ExpressionConversion
 """A value in SI, or an expression with its conversion to SI."""
+
+
+class Table(Message):
+    """A material property against the temperature, linear between the rows (ADR 0110)."""
+
+    temperatures: list[float]
+    """In kelvins, increasing."""
+    values: list[float]
+
+
+Property = Value | Table
+"""A material property in SI: constant, a formula in the position and the temperature (the
+variable T, in kelvins), or a table."""
 
 
 class Condition(Message):
@@ -60,8 +75,8 @@ class ElasticCondition(Message):
 class Elasticity(Message):
     """Linear elasticity, for the ``linear_elasticity`` catalog entry (ADR 0066)."""
 
-    youngs_modulus: float
-    poisson_ratio: float
+    youngs_modulus: Property
+    poisson_ratio: Property
     plane: Literal["stress", "strain"] | None
     """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
     body_force: dict[Axis, Value] = Field(default_factory=dict)
@@ -71,32 +86,37 @@ class Elasticity(Message):
     temperature_file: Path | None = None
     """The result file with the temperature another physics block computed (ADR 0109)."""
     reference_temperature: float = 0.0
-    thermal_expansion: float = 0.0
+    thermal_expansion: Property = 0.0
     """The coefficient of linear thermal expansion, 1/K."""
     conditions: list[ElasticCondition] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class ElasticConstants:
-    """The constants of Hooke's law in the form the solvers use (ADR 0066, ADR 0108)."""
+    """The constants of Hooke's law in the form the solvers use (ADR 0066, ADR 0108).
 
-    mu: float
-    lam: float
-    in_plane: float
+    Each is a number, or what a solver computes with where the material varies: its own
+    expression, or the value at one point (ADR 0110).
+    """
+
+    mu: Any
+    lam: Any
+    in_plane: Any
     """What multiplies tr(eps) in the mesh's own directions: lambda, but in plane stress."""
-    thermal: float
+    thermal: Any
     """The stress in the mesh's own directions of one kelvin held back."""
-    thermal_zz: float
+    thermal_zz: Any
     """The same across the plane, in plane strain."""
 
 
-def elastic_constants(elasticity: Elasticity) -> ElasticConstants:
+def elastic_constants(
+    E: Any, nu: Any, expansion: Any, plane: Literal["stress", "strain"] | None
+) -> ElasticConstants:
     """Return the constants; in plane stress the free thickness lowers two of them."""
-    E, nu = elasticity.youngs_modulus, elasticity.poisson_ratio
     mu = E / (2 * (1 + nu))
     lam = E * nu / ((1 + nu) * (1 - 2 * nu))
-    held = (3 * lam + 2 * mu) * elasticity.thermal_expansion
-    free = 2 * mu / (lam + 2 * mu) if elasticity.plane == "stress" else 1.0
+    held = (3 * lam + 2 * mu) * expansion
+    free = 2 * mu / (lam + 2 * mu) if plane == "stress" else 1.0
     return ElasticConstants(mu, lam, lam * free, held * free, held)
 
 
@@ -123,6 +143,15 @@ class LinearSolverSettings(Message):
     mathematical character or as an alternative after a failure (ADR 0080)."""
 
 
+class NewtonSettings(Message):
+    """When Newton's iteration for a nonlinear problem stops (ADR 0110)."""
+
+    relative_tolerance: float = 1e-10
+    """Of the residual to the right-hand side of the linearised system."""
+    absolute_tolerance: float = 0.0
+    max_iterations: int = 50
+
+
 class PhysicsProblem(Message):
     """Heat conduction or linear elasticity on a mesh.
 
@@ -138,14 +167,18 @@ class PhysicsProblem(Message):
     domain_region: str
     domain_tag: int
     elasticity: Elasticity | None = None
-    conductivity: float | None = None
-    density: float | None = None
-    specific_heat: float | None = None
+    material: str
+    """JSON pointer of the material in the case."""
+    conductivity: Property | None = None
+    density: Property | None = None
+    specific_heat: Property | None = None
     source: Value | None = None
     initial_temperature: Value | None = None
     conditions: list[Condition] = Field(default_factory=list)
     time: TimeSettings | None = None
     linear: LinearSolverSettings
+    nonlinear: NewtonSettings | None = None
+    """Set when a property depends on the temperature (ADR 0110)."""
 
     @property
     def boundary_conditions(self) -> Sequence[Condition | ElasticCondition]:
@@ -179,6 +212,34 @@ class Placed(Protocol):
 
     pointer: str
     region: str
+
+
+def property_issue(
+    physics: str, name: str, lowest: float, highest: float, pointer: str
+) -> Issue | None:
+    """Return the issue of a property whose values on the mesh the catalog does not allow."""
+    (prop,) = (
+        p
+        for p in catalog_entries()[physics][CATALOG_KEY]["material_properties"]
+        if p["name"] == name
+    )
+    for value in (lowest, highest):
+        if not in_range(value, prop.get("range")):
+            return out_of_range(pointer, prop, value, " at a mesh node")
+    return None
+
+
+def outside_table(table: Table, name: str, lowest: float, highest: float, pointer: str) -> Issue:
+    """Return the issue of a solution whose temperature a property's table does not cover."""
+    first, last = table.temperatures[0], table.temperatures[-1]
+    return Issue(
+        "backend.outside_table",
+        f"{pointer}/table",
+        f"the temperature goes from {lowest:g} K to {highest:g} K, and the table of {name} "
+        f"covers {first:g} K to {last:g} K",
+        expected=f"{first:g} K to {last:g} K",
+        found=f"{lowest:g} K to {highest:g} K",
+    )
 
 
 def boundary_not_in_mesh(condition: Placed) -> Issue:

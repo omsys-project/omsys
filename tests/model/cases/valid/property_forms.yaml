@@ -1,0 +1,22 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.25}
+materials:
+  m:
+    conductivity:
+      table:
+        - [0 degC, 45 W/(m*K)]
+        - [500 K, 40 W/(m*K)]
+    density: {expression: "7.8 + 0.1*x", unit: g/cm^3}
+    specific_heat: {expression: "460 + 0.5*T + y", unit: J/(kg*K), temperature_unit: degF}
+physics:
+  body:
+    type: heat_transfer
+    region: domain
+    material: m
+    initial_temperature: 300 K
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 300 K}
+solver:
+  time: {end: 1 s, step: 0.5 s}

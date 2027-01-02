@@ -45,10 +45,10 @@ physics:
 
 ## Material properties
 
-| Property | Symbol | SI unit | Needed for | Allowed values |
-|---|---|---|---|---|
-| `density` | ρ | `kg/m^3` | steady | > 0 |
-| `dynamic_viscosity` | μ | `Pa*s` | steady | > 0 |
+| Property | Symbol | SI unit | Needed for | Allowed values | May vary with |
+|---|---|---|---|---|---|
+| `density` | ρ | `kg/m^3` | steady | > 0 | — |
+| `dynamic_viscosity` | μ | `Pa*s` | steady | > 0 | — |
 
 ## Boundary conditions
 

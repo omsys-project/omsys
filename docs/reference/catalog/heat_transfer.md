@@ -41,13 +41,13 @@ physics:
 
 ## Material properties
 
-| Property | Symbol | SI unit | Needed for | Allowed values |
-|---|---|---|---|---|
-| `conductivity` | k | `W/(m*K)` | steady, transient | > 0 |
-| `density` | ρ | `kg/m^3` | transient | > 0 |
-| `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 |
-| `lowest_temperature` | T_min | `K` | optional | > 0 |
-| `highest_temperature` | T_max | `K` | optional | > 0 |
+| Property | Symbol | SI unit | Needed for | Allowed values | May vary with |
+|---|---|---|---|---|---|
+| `conductivity` | k | `W/(m*K)` | steady, transient | > 0 | position, temperature |
+| `density` | ρ | `kg/m^3` | transient | > 0 | position |
+| `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 | position, temperature |
+| `lowest_temperature` | T_min | `K` | optional | > 0 | — |
+| `highest_temperature` | T_max | `K` | optional | > 0 | — |
 
 ## Parameters
 

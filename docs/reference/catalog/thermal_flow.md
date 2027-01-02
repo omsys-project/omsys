@@ -53,14 +53,14 @@ physics:
 
 ## Material properties
 
-| Property | Symbol | SI unit | Needed for | Allowed values |
-|---|---|---|---|---|
-| `density` | ρ | `kg/m^3` | transient | > 0 |
-| `dynamic_viscosity` | μ | `Pa*s` | transient | > 0 |
-| `conductivity` | k | `W/(m*K)` | transient | > 0 |
-| `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 |
-| `lowest_temperature` | T_min | `K` | optional | > 0 |
-| `highest_temperature` | T_max | `K` | optional | > 0 |
+| Property | Symbol | SI unit | Needed for | Allowed values | May vary with |
+|---|---|---|---|---|---|
+| `density` | ρ | `kg/m^3` | transient | > 0 | — |
+| `dynamic_viscosity` | μ | `Pa*s` | transient | > 0 | — |
+| `conductivity` | k | `W/(m*K)` | transient | > 0 | — |
+| `specific_heat` | c_p | `J/(kg*K)` | transient | > 0 | — |
+| `lowest_temperature` | T_min | `K` | optional | > 0 | — |
+| `highest_temperature` | T_max | `K` | optional | > 0 | — |
 
 ## Parameters
 

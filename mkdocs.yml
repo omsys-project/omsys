@@ -82,6 +82,12 @@ nav:
           - reference/benchmarks/heat_transfer/moving_boundary.md
           - reference/benchmarks/heat_transfer/selected_regions.md
           - reference/benchmarks/heat_transfer/step_bar.md
+          - reference/benchmarks/heat_transfer/conductivity_of_temperature.md
+          - reference/benchmarks/heat_transfer/conductivity_table.md
+          - reference/benchmarks/heat_transfer/conductivity_two_ranks.md
+          - reference/benchmarks/heat_transfer/heat_capacity_bdf2.md
+          - reference/benchmarks/heat_transfer/heat_capacity_crank_nicolson.md
+          - reference/benchmarks/heat_transfer/varying_conductivity.md
           - reference/benchmarks/heat_transfer/wall_layer.md
           - reference/benchmarks/heat_transfer/submicron_square.md
           - reference/benchmarks/heat_transfer/time_order_bdf2.md
@@ -96,6 +102,8 @@ nav:
           - reference/benchmarks/linear_elasticity/cube_tension.md
           - reference/benchmarks/linear_elasticity/cylinder_mesh_study.md
           - reference/benchmarks/linear_elasticity/cylinder_heat.md
+          - reference/benchmarks/linear_elasticity/graded_cylinder.md
+          - reference/benchmarks/linear_elasticity/graded_expansion.md
           - reference/benchmarks/linear_elasticity/heated_box_free.md
           - reference/benchmarks/linear_elasticity/heated_plate_held.md
           - reference/benchmarks/linear_elasticity/hot_cylinder.md

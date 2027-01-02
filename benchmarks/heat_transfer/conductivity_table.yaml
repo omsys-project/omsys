@@ -1,0 +1,36 @@
+benchmark: omsys-benchmark/v1
+title: A conductivity from a table in the temperature
+description: >-
+  Checks steady conduction through a wall whose conductivity is given by a table, linear
+  between its rows. The L2 error of the temperature must fall as h^2.
+problem: |
+  Heat flows through a wall 1 m thick, held at 100 °C on the left and at 0 °C on the right. Its
+  conductivity is 10 W/(m K) at 0 °C and 20 W/(m K) at 50 °C and above, and linear in
+  between. With $\theta$ in °C, the integral of the conductivity is
+
+  $$F(\theta) = \int_0^\theta k\,\mathrm{d}\theta' = \begin{cases} 10\,\theta + 0.1\,\theta^2 & \theta \le 50 \\ 750 + 20\,(\theta - 50) & \theta > 50 \end{cases}$$
+
+  and it is linear across the wall, from $F(100) = 1750$ W/m to 0: $F(x) = 1750\,(1 - x)$.
+  Solving for the temperature,
+
+  $$\theta(x) = \frac{\sqrt{100 + 0.4\,\min(F, 750)} - 10}{0.2} + \frac{\max(F - 750, 0)}{20}.$$
+
+  The kink of the table lies at $x = 4/7$, where the temperature still has a continuous slope.
+  The L2 error must fall as $h^2$.
+source: >-
+  Kirchhoff's transformation: H. S. Carslaw and J. C. Jaeger, "Conduction of heat in solids",
+  2nd ed., Oxford University Press, 1959, chapter 1, on a conductivity that depends on the
+  temperature.
+case: conductivity_table.case.yaml
+exact:
+  temperature: "273.15 + (sqrt(100 + 0.2*((1750*(1 - x)) + 750 - abs((1750*(1 - x)) - 750))) - 10)/0.2 + ((1750*(1 - x)) - 750 + abs((1750*(1 - x)) - 750))/40"
+refinement:
+  pointer: /mesh/size
+  values: [0.05, 0.025, 0.0125, 0.00625]
+rules:
+  - rule: convergence_rate
+    field: temperature
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

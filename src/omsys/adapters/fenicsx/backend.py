@@ -86,11 +86,13 @@ class FenicsxBackend:
                     coupling=CouplingSupport(
                         takes=["temperature", "heat_flux"], gives=["temperature", "heat_flux"]
                     ),
+                    properties=["constant", "position", "temperature"],
                 ),
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "traction", "pressure"],
                     analyses=["steady"],
                     features=["thermal_expansion"],
+                    properties=["constant", "position"],
                 ),
             },
             mesh_formats=["msh4"],
@@ -98,7 +100,9 @@ class FenicsxBackend:
             dry_run=True,
             parallel=True,
             platforms=["linux-64", "linux-aarch64", "osx-arm64"],
-            characters=CharacterSupport(linearity=["linear"], types=["elliptic", "parabolic"]),
+            characters=CharacterSupport(
+                linearity=["linear", "nonlinear"], types=["elliptic", "parabolic"]
+            ),
         )
 
     def validate(self, case: SICase) -> CheckReport:
