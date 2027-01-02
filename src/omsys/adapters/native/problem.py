@@ -75,8 +75,6 @@ class ElasticCondition(Message):
 class Elasticity(Message):
     """Linear elasticity, for the ``linear_elasticity`` catalog entry (ADR 0066)."""
 
-    youngs_modulus: Property
-    poisson_ratio: Property
     plane: Literal["stress", "strain"] | None
     """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
     body_force: dict[Axis, Value] = Field(default_factory=dict)
@@ -86,8 +84,6 @@ class Elasticity(Message):
     temperature_file: Path | None = None
     """The result file with the temperature another physics block computed (ADR 0109)."""
     reference_temperature: float = 0.0
-    thermal_expansion: Property = 0.0
-    """The coefficient of linear thermal expansion, 1/K."""
     conditions: list[ElasticCondition] = Field(default_factory=list)
 
 
@@ -143,6 +139,17 @@ class LinearSolverSettings(Message):
     mathematical character or as an alternative after a failure (ADR 0080)."""
 
 
+class Domain(Message):
+    """One domain of a physics, and the material it is made of (ADR 0111)."""
+
+    region: str
+    tag: int
+    material: str
+    """JSON pointer of the material in the case."""
+    properties: dict[str, Property]
+    """In SI, those of the physics that the material gives."""
+
+
 class NewtonSettings(Message):
     """When Newton's iteration for a nonlinear problem stops (ADR 0110)."""
 
@@ -156,7 +163,7 @@ class PhysicsProblem(Message):
     """Heat conduction or linear elasticity on a mesh.
 
     ``elasticity`` is set for linear elasticity; otherwise the problem is heat
-    conduction, with ``conductivity`` and the fields after it.
+    conduction, with ``source`` and the fields after it.
     """
 
     mesh: str
@@ -164,14 +171,9 @@ class PhysicsProblem(Message):
     dimension: Literal[2, 3]
     physics: str
     """JSON pointer of the physics block in the case, for error messages."""
-    domain_region: str
-    domain_tag: int
+    domains: list[Domain] = Field(min_length=1)
+    """Where the physics is solved, each part with its material (ADR 0111)."""
     elasticity: Elasticity | None = None
-    material: str
-    """JSON pointer of the material in the case."""
-    conductivity: Property | None = None
-    density: Property | None = None
-    specific_heat: Property | None = None
     source: Value | None = None
     initial_temperature: Value | None = None
     conditions: list[Condition] = Field(default_factory=list)

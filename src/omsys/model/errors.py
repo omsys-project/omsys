@@ -262,6 +262,17 @@ register(
         "Add the parameter named in `expected`.",
     ),
     _e(
+        "model.region_and_materials",
+        "A physics gives `materials`, which names each domain and its material, and also "
+        "`region` or `material`.",
+        "Keep `materials` for several domains, or `region` and `material` for one.",
+    ),
+    _e(
+        "model.domain_left_out",
+        "A domain is listed in `leave_out`, and a physics is solved on it.",
+        "Remove it from `leave_out`, or from the physics.",
+    ),
+    _e(
         "model.unused_parameter",
         "A parameter has no effect without another one, which the physics block does not give.",
         "Add the other parameter, or remove this one.",
@@ -323,6 +334,11 @@ register(
         "coupling.time_required",
         "A coupled case has no `solver.time`; a coupled run steps through time.",
         "Add `solver.time`. A steady state is where a long enough run ends.",
+    ),
+    _e(
+        "coupling.several_domains",
+        "A physics block of a coupled run is solved on several domains.",
+        "Give each coupled block one domain with one material.",
     ),
     _e(
         "coupling.same_region",

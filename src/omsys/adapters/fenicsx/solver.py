@@ -25,7 +25,7 @@ import traceback
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import ufl
@@ -46,6 +46,8 @@ from omsys.adapters.native.problem import (
     ELASTICITY_FIELDS,
     HEAT_FIELDS,
     Axis,
+    Domain,
+    ElasticConstants,
     NewtonSettings,
     Property,
     Table,
@@ -186,9 +188,11 @@ class Solver:
         self.V = fem.functionspace(self.mesh, ("Lagrange", self.degree, shape))
         self.x = ufl.SpatialCoordinate(self.mesh)
         self.zero = fem.Constant(self.mesh, np.float64(0.0))
-        self.dx = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)(
-            self.problem.domain_tag
-        )
+        dx = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)
+        self.dx = dx(tuple(domain.tag for domain in self.problem.domains))
+        """Over every domain of the physics."""
+        self.parts = [(domain, dx(domain.tag)) for domain in self.problem.domains]
+        """Each domain, with the measure of it alone (ADR 0111)."""
         self.ds = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
 
     # --- values ------------------------------------------------------------------------
@@ -219,11 +223,11 @@ class Solver:
             raise CaseIssue(not_finite(pointer, "the expression"))
         return result
 
-    def property(self, name: str, T: Any = None) -> Any:
-        """Return a material property in SI as UFL, at the temperature ``T`` (ADR 0110)."""
-        given = self.given(name)
+    def property(self, domain: Domain, name: str, T: Any = None) -> Any:
+        """Return a property of a domain's material in SI as UFL, at the temperature ``T``."""
+        given = domain.properties[name]  # validation requires it
         if not isinstance(given, Table):
-            return self.value(given, self.zero, f"{self.problem.material}/{name}", T)
+            return self.value(given, self.zero, f"{domain.material}/{name}", T)
         # A sum of the lines, each times 1 on its own range and 0 elsewhere: UFL cannot
         # split a form with a trial function inside a conditional, as the Jacobian would have.
         rows = list(zip(given.temperatures, given.values, strict=True))
@@ -234,42 +238,50 @@ class Solver:
             found += ufl.conditional(inside, 1.0, 0.0) * line
         return found + ufl.conditional(ufl.ge(T, rows[-1][0]), rows[-1][1], 0.0)
 
-    def given(self, name: str) -> Property:
-        """Return a material property as the native case has it."""
-        found = getattr(self.problem.elasticity or self.problem, name)
-        assert found is not None, "validation requires it"
-        return cast("Property", found)
+    def storage(self, at: Any, change: Any, v: Any) -> Any:
+        """Return the heat stored per second, with the specific heat at the temperature ``at``."""
+        return sum(
+            self.property(domain, "density")
+            * self.property(domain, "specific_heat", at)
+            * change
+            * v
+            * dx
+            for domain, dx in self.parts
+        )
 
     def check_properties(self, names: Sequence[str], T: fem.Function | None = None) -> None:
         """Stop where a property that varies has a value on the mesh the catalog refuses.
 
-        With the solution ``T``, those that depend on it are checked, and that every table
-        covers it; without it, the others.
+        Each is taken on its own domain. With the solution ``T``, those that depend on it are
+        checked, and that every table covers it; without it, the others.
         """
         physics = "heat_transfer" if self.problem.elasticity is None else "linear_elasticity"
         space = self.V if self.problem.elasticity is None else self.V.sub(0).collapse()[0]
-        for name in names:
-            given, pointer = self.given(name), f"{self.problem.material}/{name}"
+        for domain, name in [(d, n) for d in self.problem.domains for n in names]:
+            given, pointer = domain.properties[name], f"{domain.material}/{name}"
             if isinstance(given, float) or depends_on_temperature(given) != (T is not None):
                 continue
+            cells = self.cell_tags.find(domain.tag)
+            dofs = np.unique(space.dofmap.list[cells])
             if isinstance(given, Table):
                 assert T is not None
-                lowest, highest = self.extremes(T.x.array)
+                lowest, highest = self.extremes(T.x.array[dofs])
                 first, last = given.temperatures[0], given.temperatures[-1]
                 # a solution held at the last row's temperature is off it by round-off
                 slack = 1e-9 * last
                 if lowest < first - slack or highest > last + slack:
                     raise CaseIssue(outside_table(given, name, lowest, highest, pointer))
                 continue
-            expression = self.property(name, T)
+            expression = self.property(domain, name, T)
             if isinstance(expression, float):
                 lowest = highest = expression
             else:
                 values = fem.Function(space)
                 points = space.element.interpolation_points
-                values.interpolate(fem.Expression(expression, points, comm=self.mesh.comm))
-                self.require_finite(values.x.array, pointer, f"the {name} at a mesh node")
-                lowest, highest = self.extremes(values.x.array)
+                found = fem.Expression(expression, points, comm=self.mesh.comm)
+                values.interpolate(found, cells0=cells)
+                self.require_finite(values.x.array[dofs], pointer, f"the {name} at a mesh node")
+                lowest, highest = self.extremes(values.x.array[dofs])
             issue = property_issue(physics, name, lowest, highest, pointer)
             if issue is not None:
                 raise CaseIssue(issue)
@@ -332,8 +344,11 @@ class Solver:
         the domain. The conductivity is that at the temperature ``at``, ``u`` by default.
         """
         p = self.problem
-        conductivity = self.property("conductivity", u if at is None else at)
-        form = conductivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * self.dx
+        at = u if at is None else at
+        form = sum(
+            self.property(domain, "conductivity", at) * ufl.inner(ufl.grad(u), ufl.grad(v)) * dx
+            for domain, dx in self.parts
+        )
         if p.source is not None:
             form -= self.value(p.source, t, f"{p.physics}/source") * v * self.dx
         for condition in p.conditions:
@@ -617,8 +632,6 @@ class Solver:
         self.check_properties(varying)
         # A nonlinear problem is stated in the solution itself, a linear one in a trial function.
         new = u if p.nonlinear is None else uh
-        density = self.property("density")
-        capacity = density * self.property("specific_heat", new)
         t_new = fem.Constant(self.mesh, p.time.start)
         t_old = fem.Constant(self.mesh, p.time.start)
         u_old = fem.Function(self.V)
@@ -635,22 +648,16 @@ class Solver:
         bc_list = [bc for bc, _ in bcs]
         updates = [update for _, update in bcs] + self.ambient_checks(t_new)
 
-        euler = capacity * (new - u_old) / dt * v * self.dx + self.residual(new, v, t_new)
+        euler = self.storage(new, (new - u_old) / dt, v) + self.residual(new, v, t_new)
         if p.time.scheme == "crank_nicolson":
             form = (
-                density
-                * self.property("specific_heat", 0.5 * (new + u_old))
-                * (new - u_old)
-                / dt
-                * v
-                * self.dx
+                self.storage(0.5 * (new + u_old), (new - u_old) / dt, v)
                 + 0.5 * self.residual(new, v, t_new)
                 + 0.5 * self.residual(u_old, v, t_old)
             )
         elif p.time.scheme == "bdf2":
-            form = capacity * (3 * new - 4 * u_old + u_older) / (
-                2 * dt
-            ) * v * self.dx + self.residual(new, v, t_new)
+            change = (3 * new - 4 * u_old + u_older) / (2 * dt)
+            form = self.storage(new, change, v) + self.residual(new, v, t_new)
         else:
             form = euler
         uh.x.array[:] = u_old.x.array
@@ -690,10 +697,11 @@ class Solver:
             return None
         from omsys.adapters.fenicsx.participant import Participant
 
-        assert self.problem.interface_tag is not None and self.problem.conductivity is not None
+        assert self.problem.interface_tag is not None
         facets = self.facet_tags.find(self.problem.interface_tag)
         ds = self.ds(self.problem.interface_tag)
-        return Participant(part, self.V, facets, ds, self.property("conductivity"))
+        (domain,) = self.problem.domains  # validation refuses several in a coupled run
+        return Participant(part, self.V, facets, ds, self.property(domain, "conductivity"))
 
     def first_guess(
         self, u: Any, v: Any, t: Any, uh: fem.Function, bcs: list[fem.DirichletBC]
@@ -826,19 +834,21 @@ class Solver:
         if elasticity.temperature is not None or elasticity.temperature_file is not None:
             names.append("thermal_expansion")
         self.check_properties(names)
-        E, nu, *rest = (self.property(name) for name in names)
-        constants = elastic_constants(E, nu, rest[0] if rest else 0.0, elasticity.plane)
-        mu, lam, in_plane = constants.mu, constants.lam, constants.in_plane
+        parts = []
+        for domain, dx in self.parts:
+            E, nu, *rest = (self.property(domain, name) for name in names)
+            expansion = rest[0] if rest else 0.0
+            parts.append((elastic_constants(E, nu, expansion, elasticity.plane), dx))
 
         def strain(w: Any) -> Any:
             return ufl.sym(ufl.grad(w))
 
-        def stress(w: Any) -> Any:
+        def stress(w: Any, of: ElasticConstants) -> Any:
             identity = ufl.Identity(self.problem.dimension)
-            return in_plane * ufl.tr(strain(w)) * identity + 2 * mu * strain(w)
+            return of.in_plane * ufl.tr(strain(w)) * identity + 2 * of.mu * strain(w)
 
         u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
-        form = ufl.inner(stress(u), strain(v)) * self.dx
+        form = sum(ufl.inner(stress(u, of), strain(v)) * dx for of, dx in parts)
         if elasticity.body_force:
             force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force")
             form -= ufl.inner(force, v) * self.dx
@@ -855,7 +865,7 @@ class Solver:
             warmer = self.value(elasticity.temperature, self.zero, pointer)
             warmer = warmer - elasticity.reference_temperature
         if elasticity.temperature is not None or elasticity.temperature_file is not None:
-            form -= constants.thermal * warmer * ufl.div(v) * self.dx
+            form -= sum(of.thermal * warmer * ufl.div(v) * dx for of, dx in parts)
         n = ufl.FacetNormal(self.mesh)
         for condition in elasticity.conditions:
             ds = self.ds(condition.tag)
@@ -874,22 +884,25 @@ class Solver:
         self.timings["solve"] = time.perf_counter() - start
 
         start = time.perf_counter()
-        sigma = stress(uh) - constants.thermal * warmer * ufl.Identity(self.problem.dimension)
-        if self.problem.dimension == 2:
-            # The out-of-plane stress: 0 in plane stress, lambda tr(eps) in plane strain.
-            szz = 0.0
-            if elasticity.plane == "strain":
-                szz = lam * ufl.tr(strain(uh)) - constants.thermal_zz * warmer
-            sigma = ufl.as_tensor(
-                [
-                    [sigma[0, 0], sigma[0, 1], 0.0],
-                    [sigma[1, 0], sigma[1, 1], 0.0],
-                    [0.0, 0.0, szz],
-                ]
-            )
-        deviator = sigma - ufl.tr(sigma) / 3 * ufl.Identity(3)
-        von_mises = ufl.sqrt(1.5 * ufl.inner(deviator, deviator))
-        stress_h = self.project(sigma, STRESS_SHAPE, ELASTICITY_FIELDS[1])
+        stresses, von_mises = [], []
+        for of, dx in parts:
+            sigma = stress(uh, of) - of.thermal * warmer * ufl.Identity(self.problem.dimension)
+            if self.problem.dimension == 2:
+                # The out-of-plane stress: 0 in plane stress, lambda tr(eps) in plane strain.
+                szz = 0.0
+                if elasticity.plane == "strain":
+                    szz = of.lam * ufl.tr(strain(uh)) - of.thermal_zz * warmer
+                sigma = ufl.as_tensor(
+                    [
+                        [sigma[0, 0], sigma[0, 1], 0.0],
+                        [sigma[1, 0], sigma[1, 1], 0.0],
+                        [0.0, 0.0, szz],
+                    ]
+                )
+            deviator = sigma - ufl.tr(sigma) / 3 * ufl.Identity(3)
+            stresses.append((sigma, dx))
+            von_mises.append((ufl.sqrt(1.5 * ufl.inner(deviator, deviator)), dx))
+        stress_h = self.project(stresses, STRESS_SHAPE, ELASTICITY_FIELDS[1])
         von_mises_h = self.project(von_mises, (), ELASTICITY_FIELDS[2])
         self.timings["stress"] = time.perf_counter() - start
 
@@ -930,13 +943,18 @@ class Solver:
         la.orthonormalize(modes)
         return PETSc.NullSpace().create(vectors=[mode.petsc_vec for mode in modes])
 
-    def project(self, expression: Any, shape: tuple[int, ...], system: str) -> fem.Function:
-        """Return the L2 projection of ``expression`` onto Lagrange elements of the mesh order."""
+    def project(
+        self, parts: list[tuple[Any, Any]], shape: tuple[int, ...], system: str
+    ) -> fem.Function:
+        """Return the L2 projection onto Lagrange elements of the mesh order.
+
+        ``parts`` has the expression on each domain, with the measure of that domain.
+        """
         space = fem.functionspace(self.mesh, ("Lagrange", self.degree, shape))
         p, q = ufl.TrialFunction(space), ufl.TestFunction(space)
         projected = fem.Function(space)
         direct = {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
-        form = ufl.inner(p, q) * self.dx - ufl.inner(expression, q) * self.dx
+        form = ufl.inner(p, q) * self.dx - sum(ufl.inner(e, q) * dx for e, dx in parts)
         problem = self.linear_problem(form, projected, [], options=direct)
         problem.solve()
         reason = self.record(problem, system, None)

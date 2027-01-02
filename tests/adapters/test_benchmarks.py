@@ -62,6 +62,7 @@ REFUSED = {
         "heat_transfer/time_order_bdf2": STEADY_ONLY,
         "heat_transfer/time_order_crank_nicolson": STEADY_ONLY,
         "heat_transfer/time_order_implicit_euler": STEADY_ONLY,
+        "heat_transfer/two_slabs": STEADY_ONLY,
         "linear_elasticity/bent_block": SIMPLICES_ONLY,
         "linear_elasticity/tension_two_ranks": ONE_PROCESS,
     },

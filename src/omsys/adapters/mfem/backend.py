@@ -76,12 +76,14 @@ class MfemBackend:
                 "heat_transfer": PhysicsSupport(
                     boundary_conditions=["temperature", "heat_flux", "convection"],
                     analyses=["steady"],
+                    several_domains=True,
                     properties=["constant", "position"],
                 ),
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "traction", "pressure"],
                     analyses=["steady"],
                     features=["thermal_expansion"],
+                    several_domains=True,
                     properties=["constant", "position"],
                 ),
             },

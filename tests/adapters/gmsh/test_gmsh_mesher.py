@@ -404,6 +404,84 @@ def test_a_named_domain_without_physics_is_refused(tmp_path: Path) -> None:
     assert groups_of(made) == {"part": [1]}
 
 
+THREE_SQUARES = """SetFactory("OpenCASCADE");
+Rectangle(1) = {0, 0, 0, 1, 1};
+Rectangle(2) = {1, 0, 0, 1, 1};
+Rectangle(3) = {2, 0, 0, 1, 1};
+Coherence;
+Physical Surface("one") = {1};
+Physical Surface("two") = {2};
+Physical Surface("three") = {3};
+Physical Curve("cold") = {4};
+Physical Curve("middle") = {2};
+"""
+
+
+def layers(tmp_path: Path, script: str, materials: str, mesh_keys: str = "") -> SICase:
+    """Return heat conduction in squares side by side, each with a material (ADR 0111)."""
+    (tmp_path / "squares.geo").write_text(script, "utf-8")
+    second = ", b: {conductivity: 2}" if ": b" in materials else ""
+    return case_from(
+        "schema: omsys/v0.1\n"
+        "problem: {kind: field}\n"
+        "geometry: {file: squares.geo}\n"
+        f"mesh: {{generator: gmsh, size: 0.5{mesh_keys}}}\n"
+        f"materials: {{a: {{conductivity: 1}}{second}}}\n"
+        "physics:\n"
+        "  body:\n"
+        "    type: heat_transfer\n"
+        f"    materials: {materials}\n"
+        "    boundary_conditions:\n"
+        "      - {boundary: cold, type: temperature, value: 300}\n"
+        "      - {boundary: middle, type: heat_flux, value: 5}\n",
+        base=tmp_path,
+    )
+
+
+def test_a_physics_has_a_group_for_each_of_its_domains(tmp_path: Path) -> None:
+    case = layers(tmp_path, THREE_SQUARES, "{one: a, two: b, three: a}")
+    outcome = mesh(case, tmp_path / "a")
+    groups = groups_of(outcome)
+    assert [groups[name] for name in ("one", "two", "three")] == [[1], [2], [3]]
+
+
+def test_a_domain_is_left_out_on_purpose_only(tmp_path: Path) -> None:
+    refused = mesh(layers(tmp_path, THREE_SQUARES, "{one: a, two: b}"), tmp_path / "a")
+    assert [(i.code, i.pointer, i.found) for i in refused.issues] == [
+        ("mesh.domain_without_physics", "/physics/body/materials/one", "three")
+    ]
+    case = layers(tmp_path, THREE_SQUARES, "{one: a, two: b}", ", leave_out: [three]")
+    outcome = mesh(case, tmp_path / "b")
+    assert outcome.mesh is not None, outcome.issues
+    assert "three" not in groups_of(outcome)
+
+
+def test_domains_that_share_no_edge_are_refused(tmp_path: Path) -> None:
+    script = THREE_SQUARES.replace("Coherence;\n", "")
+    case = layers(tmp_path, script, "{one: a, two: b, three: a}")
+    outcome = mesh(case, tmp_path / "a")
+    assert outcome.mesh is None
+    assert [(i.code, i.pointer, i.found) for i in outcome.issues] == [
+        ("mesh.domains_not_joined", "/physics/body/materials/two", "two")
+    ]
+
+
+def test_a_flux_inside_the_body_is_refused(tmp_path: Path) -> None:
+    from omsys.pipeline.internal.boundaries import inner_boundary_issues
+
+    def issues(materials: str, keys: str, name: str) -> list[tuple[str, str]]:
+        case = layers(tmp_path, THREE_SQUARES, materials, keys)
+        outcome = mesh(case, tmp_path / name)
+        assert outcome.mesh is not None, outcome.issues
+        data = case.case.model_dump(mode="json", exclude_none=True)
+        return [(i.code, i.pointer) for i in inner_boundary_issues(data, outcome.mesh)]
+
+    inside = ("mesh.condition_inside_the_body", "/physics/body/boundary_conditions/1/boundary")
+    assert issues("{one: a, two: b, three: a}", "", "a") == [inside]
+    # With the squares beyond it left out, the same edge is on the outside.
+    assert issues("{one: a}", ", leave_out: [two, three]", "b") == []
+
+
 COUPLED = ROOT / "benchmarks" / "coupled"
 
 
@@ -531,6 +609,8 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
         "mesh.empty_shape",  # checked during validation: tests/model/cases/rejected
         "mesh.boundary_of_other_domain",
         "mesh.domain_without_physics",
+        "mesh.domains_not_joined",
+        "mesh.condition_inside_the_body",  # checked once the mesh is there, by the core
         "mesh.empty_selection",
         "mesh.unknown_tag",
         "mesh.overlapping_regions",

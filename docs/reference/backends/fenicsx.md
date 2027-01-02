@@ -28,6 +28,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Dry runs | yes: `omsys dry-run` counts the unknowns of each system the run solves, without solving ([ADR 0078](../../adr/0078-dry-run.md)) |
 | Solver choices | yes: applies omsys's choices from the mathematical character where the case says nothing, and records `chosen_by` ([ADR 0080](../../adr/0080-solver-choices-and-retries.md)) |
 | Platforms | `linux-64`, `linux-aarch64`, `osx-arm64` |
+| Domains | several in one physics, each with its material ([materials](../materials.md#several-materials-in-one-physics)) |
 | Characters | linear, and nonlinear for a property that depends on the temperature; elliptic (steady) and parabolic (transient) |
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
 | | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |

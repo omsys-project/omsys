@@ -184,6 +184,7 @@ SWEEP = {
     "coupled_plates.yaml": ("failed", ["mesh.file_not_found"]),
     "coupled_one_way.yaml": ("failed", ["mesh.file_not_found"]),
     "minimal.json": ("refused", ["backend.not_well_posed"]),
+    "domain_materials.yaml": ("failed", ["mesh.file_not_found"]),
     "elastic_plate.yaml": ("succeeded", []),
     "elastic_cube.yaml": ("succeeded", []),
     "elastic_expansion_without_temperature.yaml": ("succeeded", []),

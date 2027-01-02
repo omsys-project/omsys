@@ -34,6 +34,7 @@
         "heat_transfer/conductivity_two_ranks",
         "heat_transfer/fixed_temperature",
         "heat_transfer/fixed_temperature_iterative",
+        "heat_transfer/layered_wall",
         "heat_transfer/linear_convection",
         "heat_transfer/linear_convection_cube",
         "heat_transfer/linear_heat_flux",
@@ -54,6 +55,7 @@
       "mfem": [
         "heat_transfer/fixed_temperature",
         "heat_transfer/fixed_temperature_iterative",
+        "heat_transfer/layered_wall",
         "heat_transfer/linear_convection",
         "heat_transfer/linear_convection_cube",
         "heat_transfer/linear_heat_flux",
@@ -75,7 +77,8 @@
         "heat_transfer/moving_boundary",
         "heat_transfer/time_order_bdf2",
         "heat_transfer/time_order_crank_nicolson",
-        "heat_transfer/time_order_implicit_euler"
+        "heat_transfer/time_order_implicit_euler",
+        "heat_transfer/two_slabs"
       ]
     }
   },
@@ -93,6 +96,7 @@
     "steady": {
       "fenicsx": [
         "linear_elasticity/bent_block",
+        "linear_elasticity/compound_cylinder",
         "linear_elasticity/constant_expressions",
         "linear_elasticity/cube_tension",
         "linear_elasticity/cylinder_mesh_study",
@@ -110,6 +114,7 @@
         "linear_elasticity/tension_two_ranks"
       ],
       "mfem": [
+        "linear_elasticity/compound_cylinder",
         "linear_elasticity/constant_expressions",
         "linear_elasticity/cube_tension",
         "linear_elasticity/cylinder_mesh_study",

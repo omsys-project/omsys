@@ -26,6 +26,7 @@ PyMFEM comes from PyPI, which has wheels for Linux x86_64 and for macOS 14 or la
 | Dry runs | yes: `omsys dry-run` counts the unknowns of each system the run solves, without solving ([ADR 0078](../../adr/0078-dry-run.md)) |
 | Solver choices | yes: applies omsys's choices from the mathematical character where the case says nothing, and records `chosen_by` ([ADR 0080](../../adr/0080-solver-choices-and-retries.md)) |
 | Platforms | `linux-64`, `osx-arm64` |
+| Domains | several in one physics, each with its material ([materials](../materials.md#several-materials-in-one-physics)) |
 | Characters | linear; elliptic |
 | Results | the same files as FEniCSx: `temperature.vtkhdf`, or `displacement.vtkhdf`, `stress.vtkhdf` and `von_mises_stress.vtkhdf`, at the mesh nodes |
 

@@ -1,0 +1,24 @@
+// A quarter of a cylinder of two rings that share the circle of 0.15 m between them.
+Point(1)={0.1,0,0};
+Point(2)={0.15,0,0};
+Point(3)={0.2,0,0};
+Point(4)={0,0.1,0};
+Point(5)={0,0.15,0};
+Point(6)={0,0.2,0};
+Point(7)={0,0,0};
+Line(1)={1,2};
+Line(2)={2,3};
+Line(3)={4,5};
+Line(4)={5,6};
+Circle(5)={1,7,4};
+Circle(6)={2,7,5};
+Circle(7)={3,7,6};
+Curve Loop(1)={1,6,-3,-5};
+Curve Loop(2)={2,7,-4,-6};
+Plane Surface(1)={1};
+Plane Surface(2)={2};
+Physical Surface("liner")={1};
+Physical Surface("jacket")={2};
+Physical Curve("bottom")={1,2};
+Physical Curve("left")={3,4};
+Physical Curve("bore")={5};

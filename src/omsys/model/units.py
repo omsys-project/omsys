@@ -22,6 +22,7 @@ import pint
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.dimensions import DIMENSIONS
+from omsys.model.domains import domains_of
 from omsys.model.pointers import escape
 from omsys.model.schema import case_validator, load_schema
 
@@ -353,11 +354,12 @@ class _Converter:
         dimensions: dict[str, dict[str, str]] = {}
         for block in case.get("physics", {}).values():
             entry = entries.get(block.get("type"))
-            if entry is None or not isinstance(block.get("material"), str):
+            if entry is None:
                 continue
-            props = dimensions.setdefault(block["material"], {})
-            for prop in entry[CATALOG_KEY]["material_properties"]:
-                props[prop["name"]] = prop["dimension"]
+            for material in domains_of(block).values():
+                props = dimensions.setdefault(material, {})
+                for prop in entry[CATALOG_KEY]["material_properties"]:
+                    props[prop["name"]] = prop["dimension"]
 
         out: dict[str, Any] = {}
         for name, properties in case.get("materials", {}).items():

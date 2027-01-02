@@ -1,0 +1,17 @@
+# issue: material.missing_property "/materials/foam"
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [2, 1]}
+mesh: {generator: gmsh, size: 0.25}
+regions:
+  left: {dim: domain, select: {box: {min: [0, 0], max: [1, 1]}}}
+  right: {dim: domain, select: {box: {min: [1, 0], max: [2, 1]}}}
+materials:
+  brick: {conductivity: 0.8}
+  foam: {density: 30}
+physics:
+  wall:
+    type: heat_transfer
+    materials: {left: brick, right: foam}
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 300 K}

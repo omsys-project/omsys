@@ -25,6 +25,8 @@ KNOWN_GAPS = {
     "physics_source_blank.yaml",
     # `minProperties` (at least one displacement component) is not checked by the classes.
     "elastic_displacement_without_component.yaml",
+    # Either `region` and `material` or `materials` (`if`/`then`) is not in the classes.
+    "physics_without_material.yaml",
 }
 """Invalid examples the generated classes accept. The JSON Schema rejects them, and
 case files are validated against the schema, so these are gaps in the classes only.
