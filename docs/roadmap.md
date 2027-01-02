@@ -69,4 +69,4 @@
 
 ## After 0.1.0
 
-Parallel MFEM (through a conda-forge PyMFEM package, or a C++ driver if GPU or large-scale MFEM runs become a goal), runtime estimates, IGA (Nutils or splinepy), weak forms in time and of several unknowns, more physics, scheduler integrations, optimisation, further problem kinds (differential-algebraic systems, `algebraic`, `optimisation` on CasADi/IPOPT), format-conversion plugins. A web interface or hosted service, if wanted, is a separate project ([ADR 0040](adr/0040-out-of-scope-platform-services.md)).
+Parallel MFEM (through a conda-forge PyMFEM package, or a C++ driver if GPU or large-scale MFEM runs become a goal), runtime estimates, IGA (Nutils or splinepy), weak forms in time and of several unknowns, more physics, scheduler integrations, further problem kinds (differential-algebraic systems, `algebraic`, `optimisation` on CasADi/IPOPT), format-conversion plugins. A web interface or hosted service, if wanted, is a separate project ([ADR 0040](adr/0040-out-of-scope-platform-services.md)).

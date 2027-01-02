@@ -31,10 +31,12 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A conductivity that depends on the temperature](heat_transfer/conductivity_of_temperature.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table in the temperature](heat_transfer/conductivity_table.md) | temperature L2 rate 2 ± 0.1 |
 | [A conductivity from a table on one and on two MPI ranks](heat_transfer/conductivity_two_ranks.md) | temperature L2 error ≤ 0.013 K·m^(d/2) |
+| [The critical radius of insulation, found by a search](heat_transfer/critical_radius.md) | parameters radius 0.02 ± 0.0005; objective 384.657 ± 0.05 |
 | [Steady heat conduction with a fixed temperature and insulated sides](heat_transfer/fixed_temperature.md) | temperature nodal error ≤ 1e-09 K |
 | [Steady heat conduction with a fixed temperature, solved iteratively](heat_transfer/fixed_temperature_iterative.md) | temperature nodal error ≤ 1e-06 K |
 | [Order of the BDF2 scheme with a specific heat that depends on the temperature](heat_transfer/heat_capacity_bdf2.md) | temperature L2 rate in time 2 ± 0.1 |
 | [Order of the Crank-Nicolson scheme with a specific heat that depends on the temperature](heat_transfer/heat_capacity_crank_nicolson.md) | temperature L2 rate in time 2 ± 0.1 |
+| [The thinnest insulation that keeps a surface cool, found by a search](heat_transfer/insulation_thickness.md) | parameters thickness 0.045 ± 0.0009; values 310 ± 0.18 |
 | [Steady heat conduction through a wall of two layers](heat_transfer/layered_wall.md) | temperature nodal error ≤ 1e-08 K |
 | [Steady heat conduction with convection, linear exact solution](heat_transfer/linear_convection.md) | temperature nodal error ≤ 1e-08 K |
 | [Steady heat conduction with convection on the unit cube, linear exact solution](heat_transfer/linear_convection_cube.md) | temperature nodal error ≤ 1e-08 K; temperature L2 error ≤ 1e-08 K·m^(d/2) |

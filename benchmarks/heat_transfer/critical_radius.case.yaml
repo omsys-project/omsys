@@ -1,0 +1,15 @@
+schema: omsys/v0.1
+parameters: {radius: 30 mm}
+problem: {kind: field}
+geometry: {template: pipe_sector, inner_radius: 10 mm, outer_radius: "${radius}", angle: 90 deg}
+mesh: {generator: gmsh, size: 1 mm}
+materials:
+  insulation: {conductivity: 0.2 W/(m*K)}
+physics:
+  layer:
+    type: heat_transfer
+    region: domain
+    material: insulation
+    boundary_conditions:  # `start` and `end` are planes of symmetry
+      - {boundary: inner, type: heat_flux, value: 1000 W/m^2}
+      - {boundary: outer, type: convection, coefficient: 10 W/(m^2*K), ambient: 300 K}

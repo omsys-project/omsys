@@ -1,0 +1,45 @@
+benchmark: omsys-benchmark/v1
+title: The critical radius of insulation, found by a search
+description: >-
+  Checks `omsys optimise` on a case whose best value is known and lies between the limits.
+problem: |
+  A pipe of radius $r_i = 10$ mm gives off the heat flux $q = 1000$ W/m² into a layer of
+  insulation with $k = 0.2$ W/(m K) and the outer radius $r_o$. The layer loses the heat to
+  surroundings at $T_\infty = 300$ K with the coefficient $h = 10$ W/(m² K). A quarter of the
+  section is solved; its straight sides are planes of symmetry. The highest temperature is at the
+  pipe:
+
+  $$T_i = T_\infty + q\, r_i \left( \frac{\ln (r_o / r_i)}{k} + \frac{1}{h\, r_o} \right).$$
+
+  A thicker layer conducts less and has a larger surface. $T_i$ is smallest where the two
+  balance, at $r_o = k/h = 20$ mm, with $T_i = 384.65736$ K. The search looks between 12 mm and
+  40 mm.
+
+  Its steps end below 0.01 of that range, which is 0.28 mm. The mesh changes with the radius, and
+  its error with it: at the optimum the temperature rises by only 0.01 K within 0.4 mm, as its
+  second derivative there is $1.25 \cdot 10^5$ K/m². Hence 0.5 mm for the radius. The temperature
+  itself has the error of the mesh, second order in an element of 1 mm: 0.05 K.
+source: >-
+  The critical radius of insulation: F. P. Incropera and D. P. DeWitt, "Fundamentals of heat and
+  mass transfer", 4th ed., Wiley, 1996, section 3.3.1. The solution follows from conduction in a
+  cylinder and the derivative with respect to the outer radius.
+case: critical_radius.case.yaml
+exact:
+  temperature: "300 + 1000*0.01*(log(0.02/sqrt(x^2 + y^2))/0.2 + 1/(10*0.02))"
+command:
+  name: optimise
+  vary: ["radius=12 mm, 40 mm"]
+  minimise: max temperature
+  runs: 60
+  tolerance: 0.01
+rules:
+  - rule: result
+    pointer: /best/parameters/radius
+    expected: 0.02
+    tolerance: 5.0e-4
+    reason: the last step of the search, and the error of meshes that change with the radius
+  - rule: result
+    pointer: /best/objective
+    expected: 384.65736
+    tolerance: 0.05
+    reason: the error of the mesh

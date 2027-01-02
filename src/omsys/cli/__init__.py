@@ -25,6 +25,7 @@ import omsys.pipeline.internal.run  # noqa: F401  (register their error codes)
 from omsys import __version__
 from omsys.model.errors import Issue
 from omsys.pipeline.internal.credibility import OF_THE_CASE
+from omsys.pipeline.internal.optimisation import RUNS, TOLERANCE
 from omsys.pipeline.internal.query import SAMPLES
 from omsys.pipeline.internal.study import LEVELS, RATIO
 from omsys.pipeline.internal.uncertainty import DRAWS, SEED
@@ -349,6 +350,25 @@ def _text_uncertainty(result: dict[str, Any]) -> None:
     print(f"table: {Path(result['directory']) / 'uncertainty.csv'}")
 
 
+def _text_optimise(result: dict[str, Any]) -> None:
+    print(f"{result['status']}: {result['case']}")
+    best, objective = result["best"], result["objective"]
+    ended = "ended" if result["converged"] else "did not end"
+    print(f"  the search {ended}, after {len(result['points'])} runs")
+    if best is None:
+        print("  no point that was solved meets every constraint")
+    else:
+        given = ", ".join(f"{name} = {value}" for name, value in best["parameters"].items())
+        print(f"  best: {given} ({best['directory']})")
+        print(f"    to {objective['goal']} {objective['of']}")
+        for column, value in zip(result["quantities"], best["values"], strict=True):
+            unit = "" if column["unit"] is None else f" {column['unit']}"
+            print(f"    {column['quantity']}: {value:.6g}{unit}")
+        if best["at_limit"]:
+            print(f"    at a limit: {', '.join(best['at_limit'])}")
+    print(f"table: {Path(result['directory']) / 'optimisation.csv'}")
+
+
 def _text_compare(result: dict[str, Any]) -> None:
     print(f"{result['status']}: {result['title']}")
     for backend in result["backends"]:
@@ -503,6 +523,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "study": _text_study,
     "sweep": _text_sweep,
     "uncertainty": _text_uncertainty,
+    "optimise": _text_optimise,
     "compare": _text_compare,
     "query": _text_query,
     "picture": _text_picture,
@@ -584,6 +605,20 @@ def _call(args: argparse.Namespace) -> Outcome:
             backend=args.backend,
             wall_time=args.wall_time,
         )
+    if command == "optimise":
+        output = None if args.output is None else Path(args.output)
+        return commands.optimise(
+            Path(args.case),
+            vary=args.vary,
+            minimise=args.minimise,
+            maximise=args.maximise,
+            subject_to=args.subject_to,
+            runs=args.runs,
+            tolerance=args.tolerance,
+            output=output,
+            backend=args.backend,
+            wall_time=args.wall_time,
+        )
     if command == "compare":
         output = None if args.output is None else Path(args.output)
         return commands.compare(
@@ -626,6 +661,11 @@ def _call(args: argparse.Namespace) -> Outcome:
             vary=args.vary,
             samples=args.samples,
             seed=args.seed,
+            minimise=args.minimise,
+            maximise=args.maximise,
+            subject_to=args.subject_to,
+            runs=args.runs,
+            tolerance=args.tolerance,
         )
     if command == "status":
         return commands.status(args.job, wait=args.wait)
@@ -655,6 +695,34 @@ _DISTRIBUTION = (
     '"k=lognormal(45 W/(m*K), 0.1)" with the median and the standard deviation of the logarithm; '
     "give it once per parameter"
 )
+
+
+_LIMITS = (
+    'a parameter of the case and the limits it may take, such as "size=5 mm, 20 mm"; give it '
+    "once per parameter"
+)
+
+
+def _search_arguments(p: argparse.ArgumentParser, when: str) -> None:
+    for goal in ("minimise", "maximise"):
+        p.add_argument(
+            f"--{goal}",
+            metavar="TEXT",
+            help=f"{when}the objective: a quantity as for `omsys sweep`, or a parameter varied",
+        )
+    p.add_argument(
+        "--subject-to",
+        action="append",
+        metavar="TEXT",
+        help=f'{when}a constraint, such as "max von_mises_stress <= 100 MPa"; give it once each',
+    )
+    p.add_argument("--runs", type=int, help=f"{when}the most runs (default: {RUNS})")
+    p.add_argument(
+        "--tolerance",
+        type=float,
+        help=f"{when}the search ends when its steps are below this share of each parameter's "
+        f"range (default: {TOLERANCE:g})",
+    )
 
 
 def _vary_argument(p: argparse.ArgumentParser, help: str) -> None:
@@ -835,6 +903,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", "-o", help="the new directory for its runs (default: runs/<case>-<n>)"
     )
     p.add_argument("--wall-time", help='each sample\'s wall time, at most the limit, e.g. "10 min"')
+    p = command("optimise", "search the parameters' values that make a result best")
+    p.add_argument("case", help="the case file, with the values to vary under `parameters`")
+    _vary_argument(p, _LIMITS)
+    _search_arguments(p, "")
+    p.add_argument("--backend", help="the backend to use; needed when several are installed")
+    p.add_argument(
+        "--output", "-o", help="the new directory for its runs (default: runs/<case>-<n>)"
+    )
+    p.add_argument("--wall-time", help='each run\'s wall time, at most the limit, e.g. "10 min"')
     p = command("compare", "run a benchmark on several backends and report them side by side")
     p.add_argument("benchmark", help="the benchmark file")
     p.add_argument(
@@ -855,8 +932,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--retry-alternatives", action="store_true", help="for run: as for `omsys run`")
     _quantity_argument(p, "for study, sweep and uncertainty: ")
     _study_arguments(p, "for study: ")
-    _vary_argument(p, "for sweep and uncertainty: as for the command")
+    _vary_argument(p, "for sweep, uncertainty and optimise: as for the command")
     _sample_arguments(p, "for uncertainty: ")
+    _search_arguments(p, "for optimise: ")
     p = command("status", "tell a job's state, step and outcome, or list every job")
     p.add_argument("job", nargs="?", help="the job, as `omsys start` named it")
     p.add_argument("--wait", help='wait up to this long for the job to end, e.g. "5 min"')

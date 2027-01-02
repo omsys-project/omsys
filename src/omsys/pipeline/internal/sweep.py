@@ -196,6 +196,25 @@ class Points:
         self.rows.append(row)
         return row
 
+    def invalid(self, point: dict[str, float | str], issues: Sequence[Issue]) -> dict[str, Any]:
+        """Return the row of the next point, whose case is not valid and was not solved."""
+        n = len(self.rows) + 1
+        self.issues.append(
+            Issue(
+                "sweep.point_failed",
+                "",
+                f"point {n} ({_named(point)}) is not a valid case: {issues[0].message}",
+            )
+        )
+        row = {
+            "directory": f"point-{n}",
+            "status": "invalid",
+            "parameters": point,
+            "values": [None] * len(self.asked),
+        }
+        self.rows.append(row)
+        return row
+
 
 def sweep_case(
     case_file: Path,

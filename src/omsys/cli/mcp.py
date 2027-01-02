@@ -56,7 +56,8 @@ the numbers you need rather than estimating them, and look at a `picture` of a f
 see whether it is what was meant. For a number that matters, `study` the
 case on coarser meshes too, and give the number with the error of its mesh. To see how
 a number depends on a value, name the value under `parameters` and `sweep` it; when
-the value is uncertain, give `uncertainty` its distribution. With
+the value is uncertain, give `uncertainty` its distribution; to find the best value,
+`optimise` it between limits. With
 `retry_alternatives`, a failed solve is tried again with the settings the case leaves
 open; every attempt is recorded. A command that solves and may take longer than
 your client waits for a tool: `start` it as a job, follow it with `status` (its `wait`
@@ -73,6 +74,7 @@ TOOL_NAMES = (
     "study",
     "sweep",
     "uncertainty",
+    "optimise",
     "verify",
     "compare",
     "query",
@@ -140,6 +142,13 @@ DISTRIBUTIONS = Annotated[
         "`size=uniform(9 mm, 11 mm)` with the limits, or `k=lognormal(45 W/(m*K), 0.1)` with the "
         "median and the standard deviation of the logarithm. The case names them under "
         "`parameters`. Use what is known of the value; do not make a distribution up."
+    ),
+]
+LIMITS = Annotated[
+    list[str],
+    _shown(
+        "The parameters to vary, 1 to 6, each with the limits it may take, such as "
+        "`size=5 mm, 20 mm`. The case names them under `parameters`."
     ),
 ]
 STUDY_LEVELS = Annotated[int | None, _shown("How many meshes, 3 or more; 3 by default.")]
@@ -462,6 +471,67 @@ def build_server() -> MCPServer:
         )
 
     @server.tool(
+        title="Search the parameters' values that make a result best",
+        description=(
+            "Search the values of a case's parameters, between limits, that make a quantity or a "
+            "parameter smallest or largest while constraints are met. Give `minimise` or "
+            "`maximise`. Every point is a run of its own. `best` is the best point solved that "
+            "meets every constraint; `at_limit` names the parameters whose limit it is at. The "
+            "search finds a best point near where it searched, and does not show that there is no "
+            "better one elsewhere. Errors of the mesh that change from point to point can "
+            "mislead it: check the best point with `study`. `wall_time` bounds each run."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def optimise(
+        case: CASE,
+        vary: LIMITS,
+        minimise: Annotated[
+            str | None, _shown("A quantity, such as `max temperature`, or a parameter varied.")
+        ] = None,
+        maximise: Annotated[str | None, _shown("As `minimise`.")] = None,
+        subject_to: Annotated[
+            list[str] | None,
+            _shown(
+                "Constraints, each a quantity, `<=` or `>=`, and a value with its unit, such as "
+                "`max von_mises_stress <= 100 MPa`."
+            ),
+        ] = None,
+        runs: Annotated[int | None, _shown("The most runs; 100 by default.")] = None,
+        tolerance: Annotated[
+            float | None,
+            _shown(
+                "The search ends when its steps are below this share of each parameter's range; "
+                "0.01 by default."
+            ),
+        ] = None,
+        output: OUTPUT = None,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        return await _in_thread(
+            "optimise",
+            lambda: commands.optimise(
+                Path(case),
+                vary=vary,
+                minimise=minimise,
+                maximise=maximise,
+                subject_to=subject_to,
+                runs=runs,
+                tolerance=tolerance,
+                output=directory,
+                backend=backend,
+                wall_time=wall_time,
+            ),
+        )
+
+    @server.tool(
         title="Compare backends on a benchmark",
         description=(
             "Run a verification benchmark file on several backends, each into a folder "
@@ -635,12 +705,12 @@ def build_server() -> MCPServer:
     @server.tool(
         title="Start a command that solves as a job",
         description=(
-            "Start `run`, `verify`, `study`, `sweep` or `uncertainty` in a process of its own and "
-            "return at once with the job's name and the directory it writes into. The job goes on "
-            "if this server stops. `file` is the case file, or the benchmark file for `verify`; "
-            "the other arguments are those of the command. Refused with `limits.too_many_jobs` "
-            "when as many runs as the user's limit allows are going. Follow the job with "
-            "`status` and `logs`; stop it with `cancel`."
+            "Start `run`, `verify`, `study`, `sweep`, `uncertainty` or `optimise` in a process of "
+            "its own and return at once with the job's name and the directory it writes into. The "
+            "job goes on if this server stops. `file` is the case file, or the benchmark file for "
+            "`verify`; the other arguments are those of the command. Refused with "
+            "`limits.too_many_jobs` when as many runs as the user's limit allows are going. Follow "
+            "the job with `status` and `logs`; stop it with `cancel`."
         ),
         annotations=ToolAnnotations(
             read_only_hint=False,
@@ -664,10 +734,15 @@ def build_server() -> MCPServer:
         levels: Annotated[int | None, _shown("For `study` only.")] = None,
         ratio: Annotated[float | None, _shown("For `study` only.")] = None,
         vary: Annotated[
-            list[str] | None, _shown("For `sweep` and `uncertainty`: as theirs.")
+            list[str] | None, _shown("For `sweep`, `uncertainty` and `optimise`: as theirs.")
         ] = None,
         samples: Annotated[int | None, _shown("For `uncertainty` only.")] = None,
         seed: Annotated[int | None, _shown("For `uncertainty` only.")] = None,
+        minimise: Annotated[str | None, _shown("For `optimise` only.")] = None,
+        maximise: Annotated[str | None, _shown("For `optimise` only.")] = None,
+        subject_to: Annotated[list[str] | None, _shown("For `optimise` only.")] = None,
+        runs: Annotated[int | None, _shown("For `optimise` only.")] = None,
+        tolerance: Annotated[float | None, _shown("For `optimise` only.")] = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -685,6 +760,11 @@ def build_server() -> MCPServer:
                 vary=vary,
                 samples=samples,
                 seed=seed,
+                minimise=minimise,
+                maximise=maximise,
+                subject_to=subject_to,
+                runs=runs,
+                tolerance=tolerance,
             ),
         )
 

@@ -354,6 +354,7 @@ def main(argv: Sequence[str]) -> int:
         "study": commands.study,
         "sweep": commands.sweep,
         "uncertainty": commands.uncertainty,
+        "optimise": commands.optimise,
     }
     call = calls[command]
     with os.fdopen(int(argv[1]), "wb") as lock:
@@ -397,8 +398,8 @@ register(
         "job.unknown_command",
         "error",
         "Only a command that solves can be started as a job.",
-        "Start `run`, `verify`, `study`, `sweep` or `uncertainty`; the other commands answer "
-        "at once, and `compare` cannot be a job.",
+        "Start `run`, `verify`, `study`, `sweep`, `uncertainty` or `optimise`; the other "
+        "commands answer at once, and `compare` cannot be a job.",
     ),
     ErrorCode(
         "job.invalid_request",

@@ -1,0 +1,41 @@
+benchmark: omsys-benchmark/v1
+title: The thinnest insulation that keeps a surface cool, found by a search
+description: >-
+  Checks `omsys optimise` on a case whose best value is where a constraint is just met.
+problem: |
+  A layer of insulation with $k = 0.05$ W/(m K) and the thickness $t$ is held at $T_i = 400$ K on
+  one side and loses heat to surroundings at $T_\infty = 300$ K with the coefficient
+  $h = 10$ W/(m² K) on the other. The surface there has the temperature
+
+  $$T_s = T_\infty + \frac{T_i - T_\infty}{1 + h t / k}.$$
+
+  The smallest thickness with $T_s \le 310$ K is $t = 9 k / h = 45$ mm, where $T_s = 310$ K. The
+  search looks between 10 mm and 100 mm.
+
+  Linear elements hold the solution exactly, so what is left is the last step of the search: 0.01
+  of the range, which is 0.9 mm. At the optimum $T_s$ changes by 0.2 K per mm, which makes
+  0.18 K.
+source: >-
+  One-dimensional conduction and convection in series: F. P. Incropera and D. P. DeWitt,
+  "Fundamentals of heat and mass transfer", 4th ed., Wiley, 1996, section 3.1.
+case: insulation_thickness.case.yaml
+exact:
+  temperature: "400 - 2000*x"
+command:
+  name: optimise
+  vary: ["thickness=10 mm, 100 mm"]
+  minimise: thickness
+  subject_to: [max temperature in xmax <= 310 K]
+  runs: 60
+  tolerance: 0.01
+rules:
+  - rule: result
+    pointer: /best/parameters/thickness
+    expected: 0.045
+    tolerance: 9.0e-4
+    reason: the last step of the search
+  - rule: result
+    pointer: /best/values/0
+    expected: 310
+    tolerance: 0.18
+    reason: the last step of the search

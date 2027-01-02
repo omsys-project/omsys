@@ -99,7 +99,7 @@ returns this list.
 | `job.not_started` | error | The process of a job ended, or did nothing, before the job began. | Report it as a fault in omsys, with the message. |
 | `job.still_stopping` | warning | The job was asked to stop and is still stopping its engines. | Ask for its status again. |
 | `job.unknown` | error | There is no job with this name. | Use a name `omsys status` lists. |
-| `job.unknown_command` | error | Only a command that solves can be started as a job. | Start `run`, `verify`, `study`, `sweep` or `uncertainty`; the other commands answer at once, and `compare` cannot be a job. |
+| `job.unknown_command` | error | Only a command that solves can be started as a job. | Start `run`, `verify`, `study`, `sweep`, `uncertainty` or `optimise`; the other commands answer at once, and `compare` cannot be a job. |
 | `job.unknown_log` | error | The job has no log with this name. | Use one of the names in `alternatives`. |
 | `limits.disk_exceeded` | error | The run wrote more to disk than the user's limit allows, and was stopped. | Make the case smaller, or raise `disk` under [limits] in the configuration. |
 | `limits.ranks_exceeded` | error | The case asks for more MPI ranks than the user's limits allow. | Lower `resources.ranks`, or raise `ranks` under [limits] in the configuration. |
@@ -165,6 +165,10 @@ returns this list.
 | `openfoam.uniform_flow` | error | The velocity prescribed does not vary, and OpenFOAM's residuals cannot tell when such a flow has converged. | Prescribe a velocity that varies, such as 0 on a wall. |
 | `openfoam.unknown_option` | error | `solver.backend_options.openfoam` is given, but the backend has no options. | Remove it. |
 | `openfoam.unsupported_element` | error | The mesh has elements other than triangles and quadrilaterals, or in 3D tetrahedra, of order 1. | Mesh with elements of order 1, and in 3D with tetrahedra. |
+| `optimise.infeasible` | error | No point that was solved meets every constraint. | Look at the points in the result: widen the limits, or ease a constraint. |
+| `optimise.invalid_request` | error | An optimisation needs limits for each parameter and one objective, and its constraints must be readable. | Give limits as `size=5 mm, 20 mm`, `minimise` or `maximise` a quantity such as `max temperature` or a parameter's name, and write a constraint as `max von_mises_stress <= 100 MPa`. |
+| `optimise.not_converged` | error | The search made its most runs before it ended. The best point so far is in the result. | Allow more `runs`, vary fewer parameters, or accept a larger `tolerance`. |
+| `optimise.point_avoided` | warning | The case could not be solved at a point, and the search went around it. | Read the issues of that point's run. If the best point is near it, find out why it failed before trusting the result. |
 | `parameter.misplaced` | error | A placeholder is not a whole value, stands where no quantity goes, is unquoted inside `{ }` or `[ ]`, or is in a parameter's value. | Write `${name}` as the whole value of a quantity, quoted in flow style: `size: "${h}"`. |
 | `parameter.undefined` | error | A placeholder `${name}` names no parameter under `parameters`. | Define the parameter, or use one of the names in `alternatives`. |
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |

@@ -102,8 +102,10 @@ nav:
           - reference/benchmarks/heat_transfer/conductivity_of_temperature.md
           - reference/benchmarks/heat_transfer/conductivity_table.md
           - reference/benchmarks/heat_transfer/conductivity_two_ranks.md
+          - reference/benchmarks/heat_transfer/critical_radius.md
           - reference/benchmarks/heat_transfer/heat_capacity_bdf2.md
           - reference/benchmarks/heat_transfer/heat_capacity_crank_nicolson.md
+          - reference/benchmarks/heat_transfer/insulation_thickness.md
           - reference/benchmarks/heat_transfer/layered_wall.md
           - reference/benchmarks/heat_transfer/pipe_template.md
           - reference/benchmarks/heat_transfer/two_slabs.md

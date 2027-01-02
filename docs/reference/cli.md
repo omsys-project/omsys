@@ -25,6 +25,7 @@ omsys study CASE --quantity TEXT... [--levels N] [--ratio R] [--backend NAME] [-
                                                the error of its own
 omsys sweep CASE --vary NAME=VALUES... --quantity TEXT... [--backend NAME] [--output DIR] [--wall-time TIME]
 omsys uncertainty CASE --vary NAME=DISTRIBUTION... --quantity TEXT... [--samples N] [--seed N] [--backend NAME] [--output DIR] [--wall-time TIME]
+omsys optimise CASE --vary NAME=LOW,HIGH... (--minimise TEXT | --maximise TEXT) [--subject-to TEXT...] [--runs N] [--tolerance N] [--backend NAME] [--output DIR] [--wall-time TIME]
                                                solve a case for every combination of some of
                                                its parameters' values
 omsys start COMMAND FILE [the options of COMMAND]
@@ -161,9 +162,32 @@ Every sample is checked before the first is solved: a normal distribution that r
 
 The spread comes from the given parameters alone. A [mesh study](#mesh-studies) says how large the error of the mesh is.
 
+## Optimisation
+
+`omsys optimise` searches the values of a case's [parameters](parameters.md) that make a result best ([ADR 0133](../adr/0133-optimisation.md)):
+
+```bash
+omsys optimise case.yaml --vary "thickness=10 mm, 100 mm" --minimise thickness --subject-to "max temperature in outside <= 310 K"
+```
+
+- **`--vary`** gives a parameter its two limits, in the same unit. One to six parameters.
+- **`--minimise` or `--maximise`** takes the objective: a quantity, written as for a [mesh study](#mesh-studies), or one of the parameters varied.
+- **`--subject-to`** takes a constraint: a quantity, `<=` or `>=`, and a value with its unit. Give it once for each.
+- **`--tolerance`** ends the search when its steps are below this share of each parameter's range, 0.01 by default. **`--runs`** is the most runs it makes, 100 by default; one parameter takes some 20, two some 50.
+
+The search starts in the middle of the limits. Each point has a run directory of its own, `point-<n>`. The result, also in `optimisation.json`, `optimisation.csv` and the report, has every point and the `best` one, which meets every constraint as solved. Its `at_limit` names the parameters at one of their limits: past it there may be a better value.
+
+| Code | When |
+|---|---|
+| `optimise.infeasible` | No point solved meets every constraint. There is no best point |
+| `optimise.not_converged` | The search made its most runs first. `best` is the best so far |
+| `optimise.point_avoided` | A warning: a point could not be solved, and the search went around it |
+
+The best point is the best near where the search went, and there may be a better one elsewhere. A coarse [sweep](#sweeps) first shows whether there is more than one valley. The mesh changes with a size, and its error with it, so steps much smaller than that error find nothing: refine the mesh before lowering the tolerance, and check the best point with a [mesh study](#mesh-studies).
+
 ## Jobs
 
-`omsys start` runs `omsys run`, `omsys verify`, `omsys study`, `omsys sweep` or `omsys uncertainty` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
+`omsys start` runs `omsys run`, `omsys verify`, `omsys study`, `omsys sweep`, `omsys uncertainty` or `omsys optimise` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
 
 ```bash
 omsys start run case.yaml --backend fenicsx

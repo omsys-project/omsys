@@ -32,6 +32,12 @@ from omsys.pipeline.internal import coupling, sequence
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.credibility import brief
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
+from omsys.pipeline.internal.optimisation import (
+    RUNS,
+    TOLERANCE,
+    OptimisationResult,
+    optimise_case,
+)
 from omsys.pipeline.internal.pictures import draw
 from omsys.pipeline.internal.pictures import write as write_picture
 from omsys.pipeline.internal.plots import draw_query
@@ -1142,13 +1148,61 @@ def uncertainty(
     )
 
 
+def optimise(
+    case_file: Path,
+    *,
+    vary: Sequence[str] | None = None,
+    minimise: str | None = None,
+    maximise: str | None = None,
+    subject_to: Sequence[str] | None = None,
+    runs: int | None = None,
+    tolerance: float | None = None,
+    output: Path | None = None,
+    backend: str | None = None,
+    wall_time: str | float | None = None,
+) -> Outcome:
+    """Search the parameters' values that make an objective smallest or largest (ADR 0133).
+
+    ``wall_time`` bounds each run, at most the limit.
+    """
+    missing = _unreadable(case_file)
+    if missing is not None:
+        return Outcome(None, [missing])
+    chosen = _backend(backend)
+    if isinstance(chosen, Issue):
+        return Outcome(None, [chosen])
+    _, component = chosen
+    return _benchmark_runs(
+        case_file,
+        output,
+        wall_time,
+        lambda directory, **settings: optimise_case(
+            case_file,
+            directory,
+            backend=component,
+            vary=vary or [],
+            minimise=minimise,
+            maximise=maximise,
+            subject_to=subject_to or [],
+            runs=RUNS if runs is None else runs,
+            tolerance=TOLERANCE if tolerance is None else tolerance,
+            **settings,
+        ),
+    )
+
+
 def _benchmark_runs(
     benchmark_file: Path,
     output: Path | None,
     wall_time: str | float | None,
     start: Callable[
         ...,
-        VerificationResult | ComparisonResult | StudyResult | SweepResult | UncertaintyResult,
+        VerificationResult
+        | ComparisonResult
+        | StudyResult
+        | SweepResult
+        | UncertaintyResult
+        | OptimisationResult,
     ],
 ) -> Outcome:
     """Run ``start`` into ``output``, or a new default directory, within the limits.
@@ -1225,7 +1279,7 @@ def compare(
 
 # --- jobs ----------------------------------------------------------------------------------
 
-JOB_COMMANDS = ("run", "verify", "study", "sweep", "uncertainty")
+JOB_COMMANDS = ("run", "verify", "study", "sweep", "uncertainty", "optimise")
 """The commands that can be started as a job: those that solve, and may take long."""
 
 
@@ -1243,6 +1297,11 @@ def start(
     vary: Sequence[str] | None = None,
     samples: int | None = None,
     seed: int | None = None,
+    minimise: str | None = None,
+    maximise: str | None = None,
+    subject_to: Sequence[str] | None = None,
+    runs: int | None = None,
+    tolerance: float | None = None,
 ) -> Outcome:
     """Start one of ``JOB_COMMANDS`` as a job and return at once (ADR 0087).
 
@@ -1263,11 +1322,17 @@ def start(
         "vary": vary,
         "samples": samples,
         "seed": seed,
+        "minimise": minimise,
+        "maximise": maximise,
+        "subject_to": subject_to,
+        "runs": runs,
+        "tolerance": tolerance,
     }
     takers = {
         "study": ("quantities", "levels", "ratio"),
         "sweep": ("quantities", "vary"),
         "uncertainty": ("quantities", "vary", "samples", "seed"),
+        "optimise": ("vary", "minimise", "maximise", "subject_to", "runs", "tolerance"),
     }
     for name, value in asked.items():
         if value is not None and name not in takers.get(command, ()):
@@ -1302,7 +1367,7 @@ def start(
         options["retry_alternatives"] = retry_alternatives
     for name in takers.get(command, ()):
         given = asked[name]
-        options[name] = list(given) if isinstance(given, Sequence) else given
+        options[name] = list(given) if isinstance(given, (list, tuple)) else given
     directory = default_run_directory(file) if output is None else output
     try:
         outcome.result = jobs.start(command, file, directory, options)

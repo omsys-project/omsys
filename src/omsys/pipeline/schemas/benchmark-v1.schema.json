@@ -102,7 +102,44 @@
     },
     "command": {
       "description": "Runs the case through a command that makes its result from many runs, in place of the runs of `refinement`, and judges that result by `result` rules (ADR 0132). Its settings are those of the command.",
-      "$ref": "#/$defs/uncertainty"
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "uncertainty",
+            "optimise"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "uncertainty"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/uncertainty"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "optimise"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/optimise"
+          }
+        }
+      ]
     },
     "rules": {
       "type": "array",
@@ -807,6 +844,53 @@
         }
       }
     },
+    "optimise": {
+      "description": "`omsys optimise`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "vary",
+        "runs",
+        "tolerance"
+      ],
+      "properties": {
+        "name": {
+          "const": "optimise"
+        },
+        "vary": {
+          "description": "The limits of each parameter, such as `size=5 mm, 20 mm`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "minimise": {
+          "description": "The objective: a quantity, or a parameter varied. Either this or `maximise`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "maximise": {
+          "description": "As `minimise`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "subject_to": {
+          "description": "Constraints, such as `max temperature <= 350 K`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "tolerance": {
+          "type": "number"
+        }
+      }
+    },
     "result": {
       "description": "A number of the command's result must be `expected` ± `tolerance` (ADR 0132).",
       "type": "object",
@@ -823,7 +907,7 @@
           "const": "result"
         },
         "pointer": {
-          "description": "The number, as a JSON Pointer into the command's result, such as `/quantities/0/statistics/mean`.",
+          "description": "The number, as a JSON Pointer into the command's result, such as `/quantities/0/statistics/mean`. A value written with a unit, such as `1.5 mm` under `/best/parameters/size`, is converted to SI.",
           "type": "string",
           "pattern": "^(/([^~/]|~[01])*)+$"
         },

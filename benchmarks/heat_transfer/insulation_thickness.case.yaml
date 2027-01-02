@@ -1,0 +1,15 @@
+schema: omsys/v0.1
+parameters: {thickness: 20 mm}
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: ["${thickness}", 50 mm]}
+mesh: {generator: gmsh, size: 10 mm}
+materials:
+  insulation: {conductivity: 0.05 W/(m*K)}
+physics:
+  layer:
+    type: heat_transfer
+    region: domain
+    material: insulation
+    boundary_conditions:
+      - {boundary: xmin, type: temperature, value: 400 K}
+      - {boundary: xmax, type: convection, coefficient: 10 W/(m^2*K), ambient: 300 K}

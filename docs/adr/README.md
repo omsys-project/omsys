@@ -139,3 +139,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0130](0130-dynamic-systems.md) | Dynamic systems: ordinary differential equations as a problem kind | Accepted |
 | [0131](0131-plots-and-no-pdf.md) | Plots in the report, and no PDF | Accepted |
 | [0132](0132-uncertainty.md) | Uncertainty from uncertain parameters | Accepted |
+| [0133](0133-optimisation.md) | Optimisation over a case's parameters | Accepted |

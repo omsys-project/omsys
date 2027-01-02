@@ -28,6 +28,7 @@ from omsys.model.case_text import parse_case_text
 from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.expressions import ExpressionError, ExpressionNode, evaluate, parse_expression
 from omsys.model.pointers import join, tokens
+from omsys.model.units import UnitError, any_to_si
 from omsys.model.validation import is_monolithic
 from omsys.pipeline.internal.fields import (
     Measurement,
@@ -41,6 +42,7 @@ from omsys.pipeline.internal.fields import (
 from omsys.pipeline.internal.histories import FORMAT as SYSTEM_FORMAT
 from omsys.pipeline.internal.histories import read_history
 from omsys.pipeline.internal.limits import Limits
+from omsys.pipeline.internal.optimisation import OptimisationResult, optimise_case
 from omsys.pipeline.internal.query import QueryError, interpolate, read_file
 from omsys.pipeline.internal.run import Backends, Component, RunResult, claim, run_case
 from omsys.pipeline.internal.study import InvalidQuantity, estimate, measure, parse_quantity
@@ -497,7 +499,10 @@ def _verify_command(benchmark: _Benchmark, directory: Path, **settings: Any) -> 
     return _verdict(benchmark, directory, [level], rules, issues)
 
 
-COMMANDS: dict[str, Callable[..., UncertaintyResult]] = {"uncertainty": uncertainty_of}
+COMMANDS: dict[str, Callable[..., UncertaintyResult | OptimisationResult]] = {
+    "uncertainty": uncertainty_of,
+    "optimise": optimise_case,
+}
 """What a benchmark's ``command`` can name: the commands that make a result from many runs."""
 
 
@@ -512,6 +517,11 @@ def _result(
         elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
             value = value[int(token)]
         else:
+            value = None
+    if isinstance(value, str):  # a parameter as the case takes it, such as "5 mm"
+        try:
+            value = any_to_si(value)[0]
+        except UnitError:
             value = None
     if isinstance(value, bool) or not isinstance(value, int | float):
         value = None

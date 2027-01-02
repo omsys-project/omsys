@@ -37,6 +37,7 @@
         "study",
         "sweep",
         "uncertainty",
+        "optimise",
         "verify",
         "compare",
         "query",
@@ -348,6 +349,29 @@
               },
               {
                 "$ref": "#/$defs/uncertainty_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "optimise"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/optimise_result"
               }
             ]
           }
@@ -3689,7 +3713,8 @@
             "verify",
             "study",
             "sweep",
-            "uncertainty"
+            "uncertainty",
+            "optimise"
           ]
         },
         "file": {
@@ -3742,7 +3767,8 @@
             "verify",
             "study",
             "sweep",
-            "uncertainty"
+            "uncertainty",
+            "optimise"
           ]
         },
         "file": {
@@ -3816,7 +3842,8 @@
             "verify",
             "study",
             "sweep",
-            "uncertainty"
+            "uncertainty",
+            "optimise"
           ]
         },
         "ok": {
@@ -3940,6 +3967,29 @@
                   },
                   {
                     "$ref": "#/$defs/uncertainty_result"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "optimise"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/optimise_result"
                   }
                 ]
               }
@@ -4701,6 +4751,235 @@
                     "null"
                   ]
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "optimise_result": {
+      "description": "The result of `omsys optimise`, also in `optimisation.json` (ADR 0133).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "case",
+        "directory",
+        "parameters",
+        "objective",
+        "constraints",
+        "tolerance",
+        "most_runs",
+        "converged",
+        "best",
+        "quantities",
+        "points"
+      ],
+      "properties": {
+        "status": {
+          "description": "done: the search ended, at a point that meets every constraint.",
+          "enum": [
+            "done",
+            "failed"
+          ]
+        },
+        "case": {
+          "type": "string"
+        },
+        "directory": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "description": "A parameter and its limits, as the case takes them.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "low",
+              "high"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "low": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "high": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              }
+            }
+          }
+        },
+        "objective": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "goal",
+            "of"
+          ],
+          "properties": {
+            "goal": {
+              "enum": [
+                "minimise",
+                "maximise"
+              ]
+            },
+            "of": {
+              "description": "A quantity, or a parameter's name.",
+              "type": "string"
+            }
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tolerance": {
+          "type": "number"
+        },
+        "most_runs": {
+          "type": "integer"
+        },
+        "converged": {
+          "description": "Whether the search ended before it made its most runs.",
+          "type": "boolean"
+        },
+        "best": {
+          "description": "The best point solved that meets every constraint; null without one.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "directory",
+                "parameters",
+                "objective",
+                "values",
+                "at_limit"
+              ],
+              "properties": {
+                "directory": {
+                  "type": "string"
+                },
+                "parameters": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  }
+                },
+                "objective": {
+                  "description": "In SI units, or a parameter as the case takes it.",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                "values": {
+                  "description": "One for each of `quantities`, in order.",
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "at_limit": {
+                  "description": "The parameters at one of their limits.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "quantities": {
+          "type": "array",
+          "items": {
+            "description": "A quantity measured at every point.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quantity",
+              "unit"
+            ],
+            "properties": {
+              "quantity": {
+                "type": "string"
+              },
+              "unit": {
+                "description": "Null when no point could be measured.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "description": "One point the search tried, and its run.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "directory",
+              "status",
+              "parameters",
+              "values",
+              "feasible"
+            ],
+            "properties": {
+              "directory": {
+                "description": "The run's, in the sweep's.",
+                "type": "string"
+              },
+              "status": {
+                "description": "As in the run's record.",
+                "type": "string"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              },
+              "values": {
+                "description": "One for each quantity, in order; null where it could not be measured.",
+                "type": "array",
+                "items": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "feasible": {
+                "description": "Whether it meets every constraint; null when it gave no value.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             }
           }
