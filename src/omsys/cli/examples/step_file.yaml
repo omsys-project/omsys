@@ -1,0 +1,25 @@
+# A cantilever bar with a load at its end, on a STEP file.
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: bar.step}  # 100 mm x 20 mm x 10 mm; a STEP file states its own unit
+mesh: {generator: gmsh, size: 5 mm, order: 2}
+regions:  # a STEP file names nothing, so the case selects its parts
+  bar:
+    dim: domain
+    select: {tags: [1]}
+  clamped:
+    dim: boundary
+    select: {plane: {point: [0 mm, 0 mm, 0 mm], normal: [1, 0, 0]}}
+  tip:
+    dim: boundary
+    select: {plane: {point: [100 mm, 0 mm, 0 mm], normal: [1, 0, 0]}}
+materials:
+  aluminium: {youngs_modulus: 70 GPa, poisson_ratio: 0.33}
+physics:
+  body:
+    type: linear_elasticity
+    region: bar
+    material: aluminium
+    boundary_conditions:
+      - {boundary: clamped, type: displacement, x: 0 mm, y: 0 mm, z: 0 mm}
+      - {boundary: tip, type: traction, value: {z: -1 MPa}}

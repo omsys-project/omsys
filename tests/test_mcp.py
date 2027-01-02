@@ -68,6 +68,9 @@ def test_every_tool_returns_the_cli_document(fakes: Path) -> None:
         ("check", {"case": case, "backend": "fake"}),
         ("run", {"case": case, "output": str(fakes / "run")}),
         ("report", {"directory": str(fakes / "run")}),
+        ("schema", {"at": "/geometry"}),
+        ("examples", {}),
+        ("examples", {"name": "geo_file", "output": str(fakes / "example")}),
     ]
     _, documents = session(calls)
     validator = Draft202012Validator(output_schema())
@@ -79,6 +82,8 @@ def test_every_tool_returns_the_cli_document(fakes: Path) -> None:
     assert documents[7]["result"]["status"] == "succeeded"
     assert documents[7]["result"]["directory"] == str(fakes / "run")
     assert (fakes / "run" / "run.json").is_file()
+    assert documents[9]["result"]["schema"]["title"] == "Geometry"
+    assert (fakes / "example" / "plate_with_hole.geo").is_file()
 
 
 def test_failures_are_documents_with_codes(fakes: Path) -> None:

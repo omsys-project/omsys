@@ -33,14 +33,17 @@ returns this list.
 | `check.not_converged` | error | A linear solve did not converge, or its true residual is too large to trust. | Use the direct solver, a stronger preconditioner, a tighter tolerance or more iterations; check that the case fixes the body so the system is not singular. |
 | `cli.backend_required` | error | More than one backend is installed and none was named. | Pass --backend with a name `omsys backends` lists. |
 | `cli.backend_unavailable` | warning | A backend or the mesher is installed but its environment could not be started; an error when the command needed it. | Install its environment, for example `pixi install -e <name>`. |
+| `cli.file_exists` | error | A file the command would write is there already. | Name another folder, or move the file. |
 | `cli.file_not_found` | error | The case or benchmark file does not exist or cannot be read. | Give the path of a case or benchmark file. |
 | `cli.invalid_backend` | error | The backends named for the blocks of a coupled case are not written as they must be. | Write BLOCK=BACKEND for each physics block, separated by commas. |
 | `cli.invalid_wall_time` | error | The wall time asked for is not a positive time. | Give a time with a unit, e.g. "2 h"; a plain number is seconds. |
 | `cli.mcp_unavailable` | error | The MCP server needs the mcp package, which is not installed. | Install omsys with its mcp extra: pip install 'omsys[mcp]'. |
 | `cli.unexpected_error` | error | The command stopped on an error omsys did not expect. | Report it as a fault in omsys, with the command line. |
 | `cli.unknown_backend` | error | No installed backend has this name. | Use a name `omsys backends` lists. |
+| `cli.unknown_example` | error | No case with this name ships with omsys. | Use a name `omsys examples` lists. |
 | `cli.unknown_physics` | error | The physics catalog has no entry with this name. | Use a name `omsys catalog` lists. |
 | `cli.unknown_schema` | error | There is no published schema with this name. | Use one of the names in `alternatives`. |
+| `cli.unknown_schema_part` | error | The schema describes nothing at this JSON pointer. | Use one of the pointers in `alternatives`, or leave `at` out for the whole schema. |
 | `cli.usage` | error | The command line is not valid. | Run `omsys <command> --help`. |
 | `compare.backends_required` | error | A comparison needs two backends or more, each named once. | Name two installed backends or more, each once; `omsys backends` lists them. |
 | `config.invalid_toml` | error | The omsys configuration file is not valid TOML. | Fix the syntax; the message gives the line. |

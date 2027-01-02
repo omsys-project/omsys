@@ -23,8 +23,10 @@ omsys start COMMAND FILE [the options of COMMAND]
 omsys status [JOB] [--wait TIME]               tell a job's state, step and outcome, or list them
 omsys logs JOB [--file NAME] [--lines N]       print the end of one of a job's logs
 omsys cancel JOB                               stop a job and the engines it started
-omsys schema [NAME]                            print a published schema: case, run, output,
-                                               benchmark or manifest
+omsys schema [NAME] [--at POINTER]             print a published schema: case, run, output,
+                                               benchmark or manifest, or one part of it
+omsys examples [NAME] [--output DIR]           list the complete cases that ship with omsys,
+                                               print one, or write its files into a folder
 omsys catalog [NAME]                           list the physics catalog, or show one entry
 omsys backends                                 list the installed backends and their capabilities
 omsys errors                                   list every error code, with how to fix it
@@ -39,6 +41,15 @@ omsys run case.yaml --backend fenicsx
 omsys run case.yaml --backend mfem --json
 omsys run case.yaml --backend fenicsx --wall-time "10 min"
 ```
+
+To start a case, take one of the shipped examples, and look up a part of the schema by a JSON pointer into the case ([ADR 0100](../adr/0100-schema-parts-and-examples.md)):
+
+```bash
+omsys examples step_file --output my-part
+omsys schema case --at /physics/body/boundary_conditions
+```
+
+Lengths in a `.geo` file are in metres. A STEP file states its own unit, and omsys converts it.
 
 `omsys run` writes into `runs/<case name>-<n>` under the current folder unless `--output` names a new directory. A run never overwrites another, even when two start at once. The [run directory](run-record.md) holds `run.json` and the report. Once the results are written, omsys checks that every linear solve converged and that energy or force balances; the result lists each check's verdict, and a failed check fails the run, with the results kept ([ADR 0077](../adr/0077-checks-after-the-solve.md)). `omsys query DIR checks` gives the reasons and the terms of each balance.
 

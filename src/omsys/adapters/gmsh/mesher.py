@@ -72,6 +72,8 @@ class GmshMesher:
         try:
             gmsh.option.setNumber("General.Terminal", 1)
             gmsh.option.setNumber("General.Verbosity", 2)
+            # A STEP file states its unit, which Gmsh would otherwise leave out (ADR 0100).
+            gmsh.option.setString("Geometry.OCCTargetUnit", "M")
             gmsh.model.add("omsys")
             return _Builder(gmsh, case).build(directory)
         finally:

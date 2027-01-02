@@ -26,6 +26,7 @@
         "omsys",
         "errors",
         "schema",
+        "examples",
         "catalog",
         "backends",
         "check",
@@ -112,6 +113,29 @@
               },
               {
                 "$ref": "#/$defs/schema_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "examples"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/examples_result"
               }
             ]
           }
@@ -513,6 +537,7 @@
       "required": [
         "name",
         "id",
+        "at",
         "schema"
       ],
       "properties": {
@@ -529,11 +554,96 @@
           "type": "string",
           "format": "uri"
         },
+        "at": {
+          "description": "The JSON pointer whose part `schema` is; null for the whole schema.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "schema": {
-          "description": "The schema document itself.",
+          "description": "The schema document itself, or the part at `at` with the definitions it uses.",
           "type": "object"
         }
       }
+    },
+    "examples_result": {
+      "description": "The cases that ship with omsys, or one of them (ADR 0100).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "examples"
+          ],
+          "properties": {
+            "examples": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "summary"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "summary",
+            "case",
+            "geometry_file",
+            "geometry",
+            "directory"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "case": {
+              "description": "The case file, in YAML.",
+              "type": "string"
+            },
+            "geometry_file": {
+              "description": "Name of the geometry file it reads, which goes beside it; null for a built-in shape.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "geometry": {
+              "description": "The text of a .geo file; null for a STEP file, which only `output` gives, and for a built-in shape.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "directory": {
+              "description": "The folder the files were written into, as an absolute path; null when none was named.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
     },
     "catalog_result": {
       "oneOf": [
