@@ -187,6 +187,22 @@ def test_capability_check(
     assert [(i.code, i.pointer) for i in issues] == expected
 
 
+def test_an_optional_part_of_a_physics_must_be_in_the_manifest() -> None:
+    case = si_case("elastic_thermal_expansion.yaml")
+    solid = PhysicsSupport(boundary_conditions=["displacement"], analyses=["steady"])
+    without = manifest(physics={"linear_elasticity": solid})
+    (issue,) = [
+        i for i in check_capabilities(without, case) if i.code != "backend.unsupported_platform"
+    ]
+    assert issue.code == "backend.unsupported_feature"
+    assert issue.pointer == "/physics/plate/temperature"
+    assert issue.found == "thermal_expansion"
+
+    solid = solid.model_copy(update={"features": ["thermal_expansion"]})
+    having = check_capabilities(manifest(physics={"linear_elasticity": solid}), case)
+    assert "backend.unsupported_feature" not in {i.code for i in having}
+
+
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
 def test_si_case_round_trips_through_json(path: Path) -> None:
     result = validate_case_text(path.read_text("utf-8"), directory=path.parent)
@@ -283,6 +299,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.unsupported_physics",
         "backend.unsupported_boundary_condition",
         "backend.unsupported_analysis",
+        "backend.unsupported_feature",
         "backend.unsupported_resources",
         "backend.unsupported_platform",
         "backend.unsupported_character",

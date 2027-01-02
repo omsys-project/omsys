@@ -42,6 +42,7 @@ from omsys.adapters.native.problem import (
     Axis,
     Value,
     boundary_not_in_mesh,
+    elastic_constants,
     not_finite,
 )
 from omsys.adapters.native.translate import unheld_axes
@@ -98,6 +99,10 @@ def scaled(function: Point, factor: float) -> Point:
     return lambda x, y, z: factor * function(x, y, z)
 
 
+def _nothing(x: float, y: float, z: float) -> float:
+    return 0.0
+
+
 class PointCoefficient(mfem.PyCoefficient):  # type: ignore[misc]
     """A scalar coefficient evaluated at each quadrature point, from an expression tree."""
 
@@ -146,7 +151,11 @@ class StressCoefficient(mfem.PyCoefficientBase):  # type: ignore[misc]
         if sigma is None:  # computed once per point, for all ten projected quantities
             T.SetIntPoint(ip)
             self.u.GetVectorGradient(T, self.gradient)
-            sigma = self.solver.stress(self.gradient.GetDataArray().copy())
+            warmer = self.solver.warmer
+            sigma = self.solver.stress(
+                self.gradient.GetDataArray().copy(),
+                0.0 if warmer is None else warmer.Eval(T, ip),
+            )
             self.solver.stresses[key] = sigma
         if self.entry is not None:
             return float(sigma[self.entry])
@@ -435,7 +444,8 @@ class Solver:
 
         The same equations, material law and stress projection as the FEniCSx backend
         (ADR 0069): sigma = lambda tr(eps) I + 2 mu eps, with lambda replaced by
-        2 lambda mu / (lambda + 2 mu) in plane stress.
+        2 lambda mu / (lambda + 2 mu) in plane stress, less the stress of the strain that a
+        temperature causes by itself (ADR 0108).
         """
         elasticity = self.problem.elasticity
         assert elasticity is not None
@@ -445,13 +455,17 @@ class Solver:
         if issue is not None:
             raise CaseIssue(issue)
         start = time.perf_counter()
-        E, nu = elasticity.youngs_modulus, elasticity.poisson_ratio
-        self.mu = E / (2 * (1 + nu))
-        self.lam = E * nu / ((1 + nu) * (1 - 2 * nu))
-        plane_stress = elasticity.plane == "stress"
-        self.in_plane = (
-            2 * self.lam * self.mu / (self.lam + 2 * self.mu) if plane_stress else self.lam
-        )
+        self.constants = elastic_constants(elasticity)
+        self.mu, self.in_plane = self.constants.mu, self.constants.in_plane
+        self.warmer: Any = None
+        if elasticity.temperature is not None:
+            at = point_function(elasticity.temperature, f"{self.problem.physics}/temperature")
+            reference = elasticity.reference_temperature
+            everywhere = np.arange(self.scalar.GetNDofs())
+            self.temperature(
+                elasticity.temperature, everywhere, f"{self.problem.physics}/temperature"
+            )
+            self.warmer = self.keep_alive(PointCoefficient(lambda x, y, z: at(x, y, z) - reference))
         self.plane_strain = elasticity.plane == "strain"
 
         space = mfem.FiniteElementSpace(
@@ -472,6 +486,13 @@ class Solver:
                 ),
                 self.domain,
             )
+        if self.warmer is not None:  # the integral of thermal * (T - T_ref) * div v
+            # the integrator takes a matrix, row by row: that of a pressure is diagonal
+            size = self.dimension
+            pushing = scaled(self.warmer.function, self.constants.thermal)
+            rows = [pushing if i % (size + 1) == 0 else _nothing for i in range(size**2)]
+            push = self.keep_alive(VectorPointCoefficient(rows))
+            b.AddDomainIntegrator(mfem.VectorDomainLFGradIntegrator(push), self.domain)
         u = mfem.GridFunction(space)
         u.Assign(0.0)
         values = u.GetDataArray()
@@ -515,14 +536,18 @@ class Solver:
         self.write("stress", stress)
         self.write("von_mises_stress", von_mises)
 
-    def stress(self, gradient: np.ndarray) -> np.ndarray:
-        """Return the 3-by-3 stress of a displacement gradient; sigma_zz as in ADR 0066."""
+    def stress(self, gradient: np.ndarray, warmer: float = 0.0) -> np.ndarray:
+        """Return the 3-by-3 stress of a displacement gradient; sigma_zz as in ADR 0066.
+
+        ``warmer`` is how far the temperature is above the reference (ADR 0108).
+        """
         strain = (gradient + gradient.T) / 2
         sigma = np.zeros((3, 3))
         d = self.dimension
-        sigma[:d, :d] = self.in_plane * np.trace(strain) * np.eye(d) + 2 * self.mu * strain
+        direct = self.in_plane * np.trace(strain) - self.constants.thermal * warmer
+        sigma[:d, :d] = direct * np.eye(d) + 2 * self.mu * strain
         if d == 2 and self.plane_strain:
-            sigma[2, 2] = self.lam * np.trace(strain)
+            sigma[2, 2] = self.constants.lam * np.trace(strain) - self.constants.thermal_zz * warmer
         return sigma
 
     def project(self, coefficients: list[Any]) -> tuple[np.ndarray, np.ndarray]:

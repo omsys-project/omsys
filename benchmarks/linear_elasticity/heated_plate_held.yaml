@@ -1,0 +1,37 @@
+benchmark: omsys-benchmark/v1
+title: A heated plate held on two sides
+description: >-
+  Checks the stress and the displacement of a plate in plane stress that is heated evenly and
+  cannot expand along x. Linear elements hold the solution exactly.
+problem: |
+  A thin steel plate of 1 m by 1 m with $E = 200$ GPa, $\nu = 0.3$ and
+  $\alpha = 12 \times 10^{-6}$ 1/K is heated from 20 °C to 120 °C, by $\theta = 100$ K. Its
+  sides at $x = 0$ and $x = 1$ m cannot move along $x$, its lower side not along $y$; the
+  upper side is free.
+
+  Nothing moves along $x$, so the strain there is 0 and the expansion is held back by the
+  stress
+
+  $$\sigma_{xx} = -E\,\alpha\,\theta = -240\ \text{MPa}, \qquad \sigma_{yy} = \sigma_{xy} = \sigma_{zz} = 0.$$
+
+  Along $y$ the plate expands freely, and more by the squeeze along $x$:
+
+  $$u_y = (1 + \nu)\,\alpha\,\theta\,y = 1.56 \times 10^{-3}\,y.$$
+source: >-
+  Thermal expansion added to Hooke's law: S. P. Timoshenko and J. N. Goodier, "Theory of
+  elasticity", 3rd ed., McGraw-Hill, 1970, chapter 13.
+case: heated_plate_held.case.yaml
+exact:
+  displacement: ["0", "1.56e-3*y", "0"]
+  stress: ["-240e6", "0", "0", "0", "0", "0", "0", "0", "0"]
+rules:
+  - rule: max_error
+    field: displacement
+    norm: nodal
+    tolerance: 1.0e-14
+    reason: linear elements hold a linear displacement exactly; the limit is for round-off
+  - rule: max_error
+    field: stress
+    norm: nodal
+    tolerance: 0.01
+    reason: the stress is constant; the limit is for round-off, 4e-11 of it

@@ -1,0 +1,17 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: cylinder_wall.geo}
+mesh: {generator: gmsh, size: 10 mm}  # the benchmark sets it for each level
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3, thermal_expansion: 12e-6 1/K}
+physics:
+  body:
+    type: linear_elasticity
+    region: wall
+    material: steel
+    plane: strain
+    temperature: {expression: "20 + 100*log(0.2/sqrt(x^2 + y^2))/log(2)", unit: degC}
+    reference_temperature: 20 degC
+    boundary_conditions:
+      - {boundary: bottom, type: displacement, y: 0 m}
+      - {boundary: left, type: displacement, x: 0 m}

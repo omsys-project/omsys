@@ -46,6 +46,9 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Displacement expressions that fold to constants hold the plate](linear_elasticity/constant_expressions.md) | displacement nodal error ≤ 2.5e-14 m |
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
 | [A mesh study of a cylinder under internal pressure](linear_elasticity/cylinder_mesh_study.md) | mesh study of probe displacement.x at 0.1, 0, order 2 ± 0.4; displacement L2 rate 2 ± 0.1 |
+| [A heated box that expands freely](linear_elasticity/heated_box_free.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
+| [A heated plate held on two sides](linear_elasticity/heated_plate_held.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
+| [A cylinder with a temperature difference across its wall](linear_elasticity/hot_cylinder.md) | displacement L2 rate 2 ± 0.1 |
 | [NAFEMS LE1: the elliptic membrane](linear_elasticity/nafems_le1.md) | stress_yy_at_d ≤ 0.01 relative |
 | [Uniaxial tension of a plate in plane strain](linear_elasticity/plane_strain_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |
 | [Uniaxial tension of a plate in plane stress](linear_elasticity/plane_stress_tension.md) | displacement nodal error ≤ 2.5e-14 m; stress nodal error ≤ 50 Pa; von_mises_stress nodal error ≤ 50 Pa |

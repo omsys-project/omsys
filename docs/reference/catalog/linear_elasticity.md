@@ -7,7 +7,7 @@ Small deformations of a linear elastic, isotropic solid under static loads.
 ## Equation
 
 ```text
-−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε,  ε = (∇u + ∇uᵀ)/2
+−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I,  ε = (∇u + ∇uᵀ)/2
 ```
 
 ## Assumptions
@@ -16,6 +16,7 @@ Small deformations of a linear elastic, isotropic solid under static loads.
 - Hooke's law for an isotropic material: λ = Eν / ((1 + ν)(1 − 2ν)) and μ = E / (2(1 + ν)).
 - Static: loads are applied slowly, so inertia is neglected; omsys/v0.1 has no transient elasticity.
 - On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.
+- The body expands by α (T − T_ref) in every direction, with a temperature the deformation does not change. In plane stress the thickness is free to expand, in plane strain it is not.
 - Material properties constant (omsys/v0.1).
 
 Checked in the results of every run; a warning says when one may not hold:
@@ -56,6 +57,7 @@ physics:
 |---|---|---|---|---|
 | `youngs_modulus` | E | `Pa` | steady | > 0 |
 | `poisson_ratio` | ν | `1` | steady | -1 < value < 0.5 |
+| `thermal_expansion` | α | `1/K` | optional | any |
 | `yield_strength` | σ_y | `Pa` | optional | > 0 |
 
 ## Parameters
@@ -63,6 +65,16 @@ physics:
 | Key | Symbol | SI unit | Needed for | Description |
 |---|---|---|---|---|
 | `body_force` | f | `N/m^3` | optional | Body force per unit volume, by component; default 0. |
+| `temperature` | T | `K` | optional | Temperature of the body; without it, there is no thermal expansion. |
+| `reference_temperature` | T_ref | `K` | optional | Temperature without thermal expansion; required with `temperature`. |
+
+## Optional parts
+
+A backend lists those it solves under `features` in its manifest, and refuses a case that uses another.
+
+| Name | Used by giving | Also needs | Description |
+|---|---|---|---|
+| `thermal_expansion` | `temperature` | `reference_temperature`, the material's `thermal_expansion` | Expansion with temperature, and the stress it gives where it is held back. |
 
 ## Boundary conditions
 
@@ -77,7 +89,7 @@ physics:
 | Field | Symbol | Rank | SI unit | Description |
 |---|---|---|---|---|
 | `displacement` | u | vector | `m` | Primary unknown. |
-| `stress` | σ | tensor | `Pa` | Cauchy stress σ = λ tr(ε) I + 2μ ε; in plane stress σzz = 0, in plane strain σzz = ν(σxx + σyy). |
+| `stress` | σ | tensor | `Pa` | Cauchy stress σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I; in plane stress σzz = 0, in plane strain σzz = ν(σxx + σyy) − E α (T − T_ref). |
 | `von_mises_stress` | σ_vM | scalar | `Pa` | Von Mises equivalent stress, √(3/2 s:s) with s the deviatoric part of σ. |
 
 ## Coupling fields

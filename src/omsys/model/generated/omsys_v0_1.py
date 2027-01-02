@@ -71,7 +71,7 @@ class QuantityString(RootModel[StrictStr]):
     root: Annotated[
         StrictStr,
         Field(
-            pattern="^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*$",
+            pattern="^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?(\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*|\\s+1\\s*/.*)$",
             title="QuantityString",
         ),
     ]
@@ -773,6 +773,18 @@ class LinearElasticity(BaseModel):
     ] = None
     """
     Body force per unit volume f, such as density times gravity. Default 0.
+    """
+    temperature: Annotated[
+        ScalarField | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})
+    ] = None
+    """
+    The body's temperature T, which makes it expand or shrink: a value, or an expression in x, y and z. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.
+    """
+    reference_temperature: Annotated[
+        Quantity | None, Field(json_schema_extra={"x-omsys-dimension": "temperature"})
+    ] = None
+    """
+    The temperature T_ref at which the body, with no load and held nowhere, has no stress and the shape of the geometry. Given together with `temperature`.
     """
     boundary_conditions: list[LinearElasticityBc] | None = None
     """

@@ -163,6 +163,7 @@ def render_entry_markdown(definition: dict[str, Any]) -> str:
         ),
         "",
         *_parameters(entry["parameters"]),
+        *_features(entry.get("features", [])),
         "## Boundary conditions",
         "",
         *_table(
@@ -231,6 +232,35 @@ def render_catalog_index(entries: dict[str, dict[str, Any]]) -> str:
         ),
     ]
     return "\n".join(out) + "\n"
+
+
+def _features(features: list[dict[str, Any]]) -> list[str]:
+    """Return the optional parts of the physics, which a backend may not have (ADR 0108)."""
+    if not features:
+        return []
+    return [
+        "## Optional parts",
+        "",
+        "A backend lists those it solves under `features` in its manifest, and refuses a case "
+        "that uses another.",
+        "",
+        *_table(
+            ["Name", "Used by giving", "Also needs", "Description"],
+            [
+                [
+                    f"`{f['name']}`",
+                    f"`{f['input']}`",
+                    ", ".join(
+                        [f"`{n}`" for n in f["needs"]]
+                        + [f"the material's `{p}`" for p in f["material_properties"]]
+                    ),
+                    f["description"],
+                ]
+                for f in features
+            ],
+        ),
+        "",
+    ]
 
 
 def render_catalog_docs(schema: dict[str, Any] | None = None) -> dict[str, str]:

@@ -283,6 +283,10 @@ class PhysicsSupport(Message):
     coupling: CouplingSupport | None = None
     """What it can exchange with another solver through preCICE; None when it cannot be
     coupled (ADR 0091)."""
+    features: list[str] = Field(default_factory=list)
+    """The optional parts of the physics it solves, by their names under ``features`` in the
+    catalog entry, such as ``thermal_expansion``. A case that uses another is refused
+    (ADR 0108)."""
 
 
 class CharacterSupport(Message):
@@ -688,6 +692,13 @@ register(
         "error",
         "The backend cannot read the mesh in the format it was written in.",
         "Choose a mesh format the backend lists, or another backend.",
+    ),
+    ErrorCode(
+        "backend.unsupported_feature",
+        "error",
+        "The backend does not solve an optional part of this physics that the case uses, such "
+        "as thermal expansion.",
+        "Choose another backend, or leave that part out of the case.",
     ),
     ErrorCode(
         "backend.unsupported_analysis",
