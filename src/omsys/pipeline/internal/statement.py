@@ -255,6 +255,14 @@ class _Words:
             f"`{name}`: {entry['summary']}{plane}",
             f"`{block['region']}` is made of `{block['material']}`: {properties}.",
         ]
+        if block["type"] == "linear_elasticity" and block.get("temperature") is not None:
+            written, reference = (
+                self.vector(f"/physics/{name}/{key}", block[key])
+                for key in ("temperature", "reference_temperature")
+            )
+            sentences.append(
+                f"Its temperature is {written}; it expands from its shape at {reference}."
+            )
         for key in ("initial_temperature", "initial_velocity"):
             if block.get(key) is not None:
                 written = self.vector(f"/physics/{name}/{key}", block[key])

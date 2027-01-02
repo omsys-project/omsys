@@ -29,6 +29,7 @@ returns this list.
 | `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
 | `backend.unsupported_character` | error | The backend cannot solve a problem of this mathematical character, such as a nonlinear or a hyperbolic one. | Choose another backend. |
 | `backend.unsupported_coupling` | error | The backend cannot take part in a coupled run. | Run each physics block as a case of its own, or choose a backend that can. |
+| `backend.unsupported_feature` | error | The backend does not solve an optional part of this physics that the case uses, such as thermal expansion. | Choose another backend, or leave that part out of the case. |
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
 | `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
@@ -120,6 +121,7 @@ returns this list.
 | `model.plane_not_allowed` | error | `plane` is given, but the mesh is three-dimensional. | Remove `plane`. |
 | `model.plane_required` | error | A two-dimensional mesh needs `plane`: plane stress or plane strain. | Add `plane: stress` for a thin plate loaded in its plane, `plane: strain` for a long body. |
 | `model.unsupported_analysis` | error | The case asks for a transient run of a physics that has only a steady form, or the other way round. | Remove `solver.time` for a steady run, or choose a physics with a transient form. |
+| `model.unused_parameter` | error | A parameter has no effect without another one, which the physics block does not give. | Add the other parameter, or remove this one. |
 | `openfoam.boundary_inside` | error | A condition is prescribed on facets inside the domain. | Prescribe it on the boundary of the domain. |
 | `openfoam.container_failed` | error | The container ended before OpenFOAM solved anything. | Read the engine log; Docker may not share the run's folder. |
 | `openfoam.docker_unavailable` | error | OpenFOAM runs in a container, and Docker is not installed or does not answer. | Install and start Docker, or name its command in `OMSYS_DOCKER`. |

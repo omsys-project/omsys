@@ -8,6 +8,7 @@ solver reads it; no source code is generated. Each backend adds its own fields.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from pydantic import Field
@@ -63,7 +64,36 @@ class Elasticity(Message):
     plane: Literal["stress", "strain"] | None
     """On two-dimensional meshes, plane stress or plane strain; None in 3D."""
     body_force: dict[Axis, Value] = Field(default_factory=dict)
+    temperature: Value | None = None
+    """The body's temperature (K); None without thermal expansion (ADR 0108)."""
+    reference_temperature: float = 0.0
+    thermal_expansion: float = 0.0
+    """The coefficient of linear thermal expansion, 1/K."""
     conditions: list[ElasticCondition] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ElasticConstants:
+    """The constants of Hooke's law in the form the solvers use (ADR 0066, ADR 0108)."""
+
+    mu: float
+    lam: float
+    in_plane: float
+    """What multiplies tr(eps) in the mesh's own directions: lambda, but in plane stress."""
+    thermal: float
+    """The stress in the mesh's own directions of one kelvin held back."""
+    thermal_zz: float
+    """The same across the plane, in plane strain."""
+
+
+def elastic_constants(elasticity: Elasticity) -> ElasticConstants:
+    """Return the constants; in plane stress the free thickness lowers two of them."""
+    E, nu = elasticity.youngs_modulus, elasticity.poisson_ratio
+    mu = E / (2 * (1 + nu))
+    lam = E * nu / ((1 + nu) * (1 - 2 * nu))
+    held = (3 * lam + 2 * mu) * elasticity.thermal_expansion
+    free = 2 * mu / (lam + 2 * mu) if elasticity.plane == "stress" else 1.0
+    return ElasticConstants(mu, lam, lam * free, held * free, held)
 
 
 class TimeSettings(Message):

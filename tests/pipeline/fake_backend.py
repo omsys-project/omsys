@@ -494,7 +494,9 @@ class StretchedBackend(FakeBackend):
     def __init__(self) -> None:
         super().__init__()
         solid = PhysicsSupport(
-            boundary_conditions=["displacement", "traction"], analyses=["steady"]
+            boundary_conditions=["displacement", "traction"],
+            analyses=["steady"],
+            features=["thermal_expansion"],
         )
         self.manifest = self.manifest.model_copy(update={"physics": {"linear_elasticity": solid}})
 

@@ -1,0 +1,29 @@
+benchmark: omsys-benchmark/v1
+title: A heated box that expands freely
+description: >-
+  Checks in 3D that a body heated evenly and held only against sliding expands by the same
+  strain in every direction, without stress.
+problem: |
+  A steel cube of 1 m with $E = 200$ GPa, $\nu = 0.3$ and $\alpha = 12 \times 10^{-6}$ 1/K is
+  heated from 20 °C to 120 °C, by $\theta = 100$ K. Its sides at $x = 0$, $y = 0$ and $z = 0$
+  cannot move across their own plane, which holds back nothing:
+
+  $$\mathbf{u} = \alpha\,\theta\,(x, y, z) = 1.2 \times 10^{-3}\,(x, y, z), \qquad \sigma = 0.$$
+source: >-
+  Thermal expansion added to Hooke's law: S. P. Timoshenko and J. N. Goodier, "Theory of
+  elasticity", 3rd ed., McGraw-Hill, 1970, chapter 13.
+case: heated_box_free.case.yaml
+exact:
+  displacement: ["1.2e-3*x", "1.2e-3*y", "1.2e-3*z"]
+  stress: ["0", "0", "0", "0", "0", "0", "0", "0", "0"]
+rules:
+  - rule: max_error
+    field: displacement
+    norm: nodal
+    tolerance: 1.0e-14
+    reason: linear elements hold a linear displacement exactly; the limit is for round-off
+  - rule: max_error
+    field: stress
+    norm: nodal
+    tolerance: 0.01
+    reason: there is no stress; the limit is for round-off, against the 600 MPa of a body held on every side

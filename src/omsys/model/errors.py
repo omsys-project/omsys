@@ -256,6 +256,11 @@ register(
         "Add the parameter named in `expected`.",
     ),
     _e(
+        "model.unused_parameter",
+        "A parameter has no effect without another one, which the physics block does not give.",
+        "Add the other parameter, or remove this one.",
+    ),
+    _e(
         "model.unsupported_analysis",
         "The case asks for a transient run of a physics that has only a steady form, or the "
         "other way round.",

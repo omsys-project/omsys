@@ -97,7 +97,7 @@
       "title": "QuantityString",
       "description": "A number followed by a unit, e.g. \"2 mm\".",
       "type": "string",
-      "pattern": "^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*$"
+      "pattern": "^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?(\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*|\\s+1\\s*/.*)$"
     },
     "quantity_object": {
       "title": "QuantityObject",
@@ -634,6 +634,16 @@
           "$ref": "#/$defs/vector_field",
           "x-omsys-dimension": "force_density"
         },
+        "temperature": {
+          "description": "The body's temperature T, which makes it expand or shrink: a value, or an expression in x, y and z. It needs `reference_temperature` and the material's `thermal_expansion`. Without it, the body stays at its reference temperature.",
+          "$ref": "#/$defs/scalar_field",
+          "x-omsys-dimension": "temperature"
+        },
+        "reference_temperature": {
+          "description": "The temperature T_ref at which the body, with no load and held nowhere, has no stress and the shape of the geometry. Given together with `temperature`.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "temperature"
+        },
         "boundary_conditions": {
           "description": "Conditions on boundary regions. Boundaries without a condition are free of traction.",
           "type": "array",
@@ -657,12 +667,13 @@
       "x-omsys-catalog": {
         "name": "linear_elasticity",
         "summary": "Small deformations of a linear elastic, isotropic solid under static loads.",
-        "equation": "−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε,  ε = (∇u + ∇uᵀ)/2",
+        "equation": "−∇·σ(u) = f,  σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I,  ε = (∇u + ∇uᵀ)/2",
         "assumptions": [
           "Small displacements and strains: geometry and loads are taken in the undeformed state.",
           "Hooke's law for an isotropic material: λ = Eν / ((1 + ν)(1 − 2ν)) and μ = E / (2(1 + ν)).",
           "Static: loads are applied slowly, so inertia is neglected; omsys/v0.1 has no transient elasticity.",
           "On a two-dimensional mesh, plane stress (σzz = 0, λ replaced by 2λμ / (λ + 2μ)) or plane strain (εzz = 0), as `plane` says; loads are per unit area or volume, so the thickness does not enter.",
+          "The body expands by α (T − T_ref) in every direction, with a temperature the deformation does not change. In plane stress the thickness is free to expand, in plane strain it is not.",
           "Material properties constant (omsys/v0.1)."
         ],
         "assumption_checks": [
@@ -714,6 +725,29 @@
             "dimension": "force_density",
             "required_for": [],
             "description": "Body force per unit volume, by component; default 0."
+          },
+          {
+            "name": "temperature",
+            "symbol": "T",
+            "dimension": "temperature",
+            "required_for": [],
+            "description": "Temperature of the body; without it, there is no thermal expansion."
+          },
+          {
+            "name": "reference_temperature",
+            "symbol": "T_ref",
+            "dimension": "temperature",
+            "required_for": [],
+            "description": "Temperature without thermal expansion; required with `temperature`."
+          }
+        ],
+        "features": [
+          {
+            "name": "thermal_expansion",
+            "input": "temperature",
+            "needs": ["reference_temperature"],
+            "material_properties": ["thermal_expansion"],
+            "description": "Expansion with temperature, and the stress it gives where it is held back."
           }
         ],
         "material_properties": [
@@ -730,6 +764,12 @@
             "dimension": "dimensionless",
             "required_for": ["steady"],
             "range": { "exclusive_minimum": -1, "exclusive_maximum": 0.5 }
+          },
+          {
+            "name": "thermal_expansion",
+            "symbol": "α",
+            "dimension": "thermal_expansion",
+            "required_for": []
           },
           {
             "name": "yield_strength",
@@ -771,7 +811,7 @@
             "symbol": "σ",
             "dimension": "stress",
             "rank": "tensor",
-            "description": "Cauchy stress σ = λ tr(ε) I + 2μ ε; in plane stress σzz = 0, in plane strain σzz = ν(σxx + σyy)."
+            "description": "Cauchy stress σ = λ tr(ε) I + 2μ ε − (3λ + 2μ) α (T − T_ref) I; in plane stress σzz = 0, in plane strain σzz = ν(σxx + σyy) − E α (T − T_ref)."
           },
           {
             "name": "von_mises_stress",

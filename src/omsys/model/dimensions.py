@@ -31,6 +31,7 @@ DIMENSIONS: dict[str, Dimension] = {
     "density": Dimension("[mass] / [length] ** 3", "kg/m^3"),
     "thermal_conductivity": Dimension("[mass] * [length] / [time] ** 3 / [temperature]", "W/(m*K)"),
     "specific_heat_capacity": Dimension("[length] ** 2 / [time] ** 2 / [temperature]", "J/(kg*K)"),
+    "thermal_expansion": Dimension("1 / [temperature]", "1/K"),
     "heat_flux": Dimension("[mass] / [time] ** 3", "W/m^2"),
     "heat_transfer_coefficient": Dimension("[mass] / [time] ** 3 / [temperature]", "W/(m^2*K)"),
     "power_density": Dimension("[mass] / [length] / [time] ** 3", "W/m^3"),

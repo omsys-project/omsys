@@ -46,6 +46,7 @@ from omsys.adapters.native.problem import (
     Axis,
     Value,
     boundary_not_in_mesh,
+    elastic_constants,
     not_finite,
 )
 from omsys.adapters.native.translate import unheld_axes
@@ -649,7 +650,8 @@ class Solver:
         """Solve static linear elasticity and write displacement, stress and von Mises stress.
 
         sigma = lambda tr(eps) I + 2 mu eps; in plane stress lambda is replaced by
-        2 lambda mu / (lambda + 2 mu) (ADR 0066).
+        2 lambda mu / (lambda + 2 mu) (ADR 0066). A temperature takes away the stress of the
+        strain it causes by itself (ADR 0108).
         The stress is projected onto Lagrange elements of the mesh order, so it has
         values at the mesh nodes.
         """
@@ -659,10 +661,8 @@ class Solver:
         assert (self.problem.dimension == 2) == (elasticity.plane is not None)
         self.check_held()
         start = time.perf_counter()
-        E, nu = elasticity.youngs_modulus, elasticity.poisson_ratio
-        mu = E / (2 * (1 + nu))
-        lam = E * nu / ((1 + nu) * (1 - 2 * nu))
-        in_plane = 2 * lam * mu / (lam + 2 * mu) if elasticity.plane == "stress" else lam
+        constants = elastic_constants(elasticity)
+        mu, lam, in_plane = constants.mu, constants.lam, constants.in_plane
 
         def strain(w: Any) -> Any:
             return ufl.sym(ufl.grad(w))
@@ -676,6 +676,14 @@ class Solver:
         if elasticity.body_force:
             force = self.vector(elasticity.body_force, f"{self.problem.physics}/body_force")
             form -= ufl.inner(force, v) * self.dx
+        warmer: Any = 0.0
+        if elasticity.temperature is not None:
+            pointer = f"{self.problem.physics}/temperature"
+            nodal = fem.Function(self.V.sub(0).collapse()[0])
+            self.interpolate(elasticity.temperature, self.zero, pointer, nodal)  # only to check
+            warmer = self.value(elasticity.temperature, self.zero, pointer)
+            warmer = warmer - elasticity.reference_temperature
+            form -= constants.thermal * warmer * ufl.div(v) * self.dx
         n = ufl.FacetNormal(self.mesh)
         for condition in elasticity.conditions:
             ds = self.ds(condition.tag)
@@ -694,10 +702,12 @@ class Solver:
         self.timings["solve"] = time.perf_counter() - start
 
         start = time.perf_counter()
-        sigma = stress(uh)
+        sigma = stress(uh) - constants.thermal * warmer * ufl.Identity(self.problem.dimension)
         if self.problem.dimension == 2:
             # The out-of-plane stress: 0 in plane stress, lambda tr(eps) in plane strain.
-            szz = 0.0 if elasticity.plane == "stress" else lam * ufl.tr(strain(uh))
+            szz = 0.0
+            if elasticity.plane == "strain":
+                szz = lam * ufl.tr(strain(uh)) - constants.thermal_zz * warmer
             sigma = ufl.as_tensor(
                 [
                     [sigma[0, 0], sigma[0, 1], 0.0],

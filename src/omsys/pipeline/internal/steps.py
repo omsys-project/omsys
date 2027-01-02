@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from omsys.model.catalog import character_of
+from omsys.model.catalog import CATALOG_KEY, catalog_entries, character_of
 from omsys.model.errors import Issue
 from omsys.model.generated import plain
 from omsys.model.pointers import escape
@@ -147,6 +147,18 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                             alternatives=tuple(supported),
                         )
                     )
+        for feature in catalog_entries()[physics.type][CATALOG_KEY].get("features", []):
+            used = getattr(physics, feature["input"], None) is not None
+            if used and feature["name"] not in support.features:
+                issues.append(
+                    Issue(
+                        "backend.unsupported_feature",
+                        f"{pointer}/{feature['input']}",
+                        f"backend {manifest.name!r} has no {feature['name']} for {physics.type!r}",
+                        found=feature["name"],
+                        alternatives=tuple(support.features),
+                    )
+                )
         for i, condition in enumerate(physics.boundary_conditions or []):
             kind = plain(condition).type
             if kind not in support.boundary_conditions:

@@ -1,0 +1,41 @@
+benchmark: omsys-benchmark/v1
+title: A cylinder with a temperature difference across its wall
+description: >-
+  Checks the displacement of a long cylinder that is hotter inside than outside, with a
+  temperature given by an expression. Its error must fall as h^2.
+problem: |
+  A long steel cylinder with the radii $a = 0.1$ m and $b = 0.2$ m, $E = 200$ GPa,
+  $\nu = 0.3$ and $\alpha = 12 \times 10^{-6}$ 1/K, in plane strain. It has no stress at
+  20 °C. Heat flows through its wall steadily, from 120 °C inside to 20 °C outside, so above
+  20 °C the temperature is
+
+  $$\theta(r) = \theta_i\,\frac{\ln(b/r)}{\ln(b/a)}, \qquad \theta_i = 100\ \text{K}.$$
+
+  Nothing loads the cylinder. The hot inner part wants to expand and the cold outer part
+  holds it back. The radial displacement is
+
+  $$u_r(r) = \frac{1 + \nu}{1 - \nu}\,\frac{\alpha}{r}\left[\int_a^r \theta\,s\,\mathrm{d}s + \frac{(1 - 2\nu)\,r^2 + a^2}{b^2 - a^2}\int_a^b \theta\,s\,\mathrm{d}s\right], \qquad \int_a^r \ln\frac{b}{s}\,s\,\mathrm{d}s = \left[\frac{s^2}{2}\ln\frac{b}{s} + \frac{s^2}{4}\right]_a^r.$$
+
+  A quarter of the wall is meshed, with the symmetry conditions on its two straight sides.
+  Linear Lagrange elements give the displacement with an L2 error that falls as $h^2$, and
+  the straight edges that stand for the circles are off by $h^2$ too.
+source: >-
+  S. P. Timoshenko and J. N. Goodier, "Theory of elasticity", 3rd ed., McGraw-Hill, 1970,
+  chapter 13, for the long circular cylinder; with no strain along its axis the constant
+  (1 - 2 nu) stands as above.
+case: hot_cylinder.case.yaml
+exact:
+  displacement:
+    - "0.00321514894826683*((x^2+y^2)/2*log(0.2/sqrt(x^2+y^2)) + (x^2+y^2)/4 - 0.00596573590279973 + (0.4*(x^2+y^2) + 0.01)/0.03*0.00403426409720027)/(x^2+y^2)*x"
+    - "0.00321514894826683*((x^2+y^2)/2*log(0.2/sqrt(x^2+y^2)) + (x^2+y^2)/4 - 0.00596573590279973 + (0.4*(x^2+y^2) + 0.01)/0.03*0.00403426409720027)/(x^2+y^2)*y"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [10 mm, 5 mm, 2.5 mm]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

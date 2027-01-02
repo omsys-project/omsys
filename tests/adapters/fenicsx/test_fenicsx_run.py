@@ -186,6 +186,8 @@ SWEEP = {
     "minimal.json": ("refused", ["backend.not_well_posed"]),
     "elastic_plate.yaml": ("succeeded", []),
     "elastic_cube.yaml": ("succeeded", []),
+    "elastic_expansion_without_temperature.yaml": ("succeeded", []),
+    "elastic_thermal_expansion.yaml": ("succeeded", []),
     "exponent_numbers.yaml": ("refused", ["backend.not_well_posed"]),
     "existing_mesh.yaml": ("failed", ["mesh.file_not_found"]),
     "plate_step.yaml": ("failed", ["mesh.file_not_found"]),

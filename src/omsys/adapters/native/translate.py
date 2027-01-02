@@ -255,8 +255,22 @@ def _elasticity(
         poisson_ratio=float(plain(material["poisson_ratio"])),
         plane=plain(physics.plane),
         body_force=vector_components(case, f"{base}/body_force", physics.body_force),
+        **_thermal(case, base, physics, material),
         conditions=conditions,
     )
+
+
+def _thermal(
+    case: SICase, base: str, physics: LinearElasticity, material: dict[str, Any]
+) -> dict[str, Any]:
+    """Translate the temperature that makes an elastic body expand (ADR 0108)."""
+    if physics.temperature is None:
+        return {}
+    return {
+        "temperature": value(case, f"{base}/temperature", physics.temperature),
+        "reference_temperature": float(plain(physics.reference_temperature)),
+        "thermal_expansion": float(plain(material["thermal_expansion"])),
+    }
 
 
 def linear_settings(case: SICase, default_preconditioner: Preconditioner) -> LinearSolverSettings:

@@ -15,14 +15,18 @@ from typing import Any
 
 from omsys.model.catalog import CATALOG_KEY, catalog_entries
 from omsys.model.errors import ErrorCode, Issue, register
+from omsys.model.pointers import escape
 
 from ..interfaces import SICase
-from .fields import ReaderUnavailable, modules
+from .fields import ReaderUnavailable, evaluate_array, modules
 from .query import FieldOf, QueryError, _times, fields_of, read
 
 Block = dict[str, Any]
 Found = tuple[float, float | None]
 """The value measured, and the limit of it where the material gives one."""
+Warmer = Callable[[Any], Any] | None
+"""How far an elastic body's temperature is above the reference, at points; None without
+thermal expansion."""
 
 
 class NotEvaluated(Exception):
@@ -42,29 +46,37 @@ def _given(material: Block, name: str) -> float:
     return float(value)
 
 
-def displacement(fields: dict[str, FieldOf], material: Block) -> Found:
+def displacement(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
     """Return how far the body moves relative to itself, over its size."""
     np, _ = modules()
-    del material
+    del material, warmer
     data = read(_field(fields, "displacement"), None)
     size = float(np.linalg.norm(np.ptp(data.points, axis=0)))
     return float(np.linalg.norm(np.ptp(data.values, axis=0))) / size, None
 
 
-def strain(fields: dict[str, FieldOf], material: Block) -> Found:
-    """Return the largest principal strain in size, by Hooke's law from the stress."""
+def strain(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
+    """Return the largest principal strain in size, by Hooke's law from the stress.
+
+    The expansion with the temperature is part of it (ADR 0108).
+    """
     np, _ = modules()
     e, nu = _given(material, "youngs_modulus"), _given(material, "poisson_ratio")
-    stress = read(_field(fields, "stress"), None).values.reshape(-1, 3, 3)
+    data = read(_field(fields, "stress"), None)
+    stress = data.values.reshape(-1, 3, 3)
     trace = np.trace(stress, axis1=1, axis2=2)
     strains = ((1 + nu) * stress - nu * trace[:, None, None] * np.eye(3)) / e
+    if warmer is not None:
+        expansion = _given(material, "thermal_expansion") * warmer(data.points)
+        strains = strains + expansion[:, None, None] * np.eye(3)
     if not np.all(np.isfinite(strains)):
         return math.nan, None
     return float(np.max(np.abs(np.linalg.eigvalsh(strains)))), None
 
 
-def von_mises(fields: dict[str, FieldOf], material: Block) -> Found:
+def von_mises(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
     """Return the largest von Mises stress, and the yield strength."""
+    del warmer
     np, _ = modules()
     limit = _given(material, "yield_strength")
     return float(np.max(read(_field(fields, "von_mises_stress"), None).values)), limit
@@ -76,19 +88,21 @@ def _temperatures(fields: dict[str, FieldOf], best: Callable[..., Any]) -> float
     return float(best([float(best(read(of, t).values.ravel())) for t in _times(of.file)]))
 
 
-def highest(fields: dict[str, FieldOf], material: Block) -> Found:
+def highest(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
     """Return the highest temperature, and the highest the properties are valid at."""
+    del warmer
     limit = _given(material, "highest_temperature")
     return _temperatures(fields, modules()[0].max), limit
 
 
-def lowest(fields: dict[str, FieldOf], material: Block) -> Found:
+def lowest(fields: dict[str, FieldOf], material: Block, warmer: Warmer = None) -> Found:
     """Return the lowest temperature, and the lowest the properties are valid at."""
+    del warmer
     limit = _given(material, "lowest_temperature")
     return _temperatures(fields, modules()[0].min), limit
 
 
-MEASURES: dict[str, Callable[[dict[str, FieldOf], Block], Found]] = {
+MEASURES: dict[str, Callable[[dict[str, FieldOf], Block, Warmer], Found]] = {
     "small_displacement": displacement,
     "small_strain": strain,
     "below_yield": von_mises,
@@ -106,8 +120,10 @@ def assumptions(
     issues: list[Issue] = []
     for name, block in sorted((case.get("physics") or {}).items()):
         entry = catalog_entries()[block["type"]][CATALOG_KEY]
+        warmer = _warmer(si, name, block)
         for check in entry.get("assumption_checks", []):
-            row = _evaluate(directory, record, case["materials"][block["material"]], check)
+            material = case["materials"][block["material"]]
+            row = _evaluate(directory, record, material, check, warmer)
             made.append({"assumption": check["name"], "physics": name, **row})
             if row["status"] == "may_not_hold":
                 issues.append(
@@ -116,7 +132,26 @@ def assumptions(
     return made, issues
 
 
-def _evaluate(directory: Path, record: dict[str, Any], material: Block, check: Block) -> Block:
+def _warmer(si: SICase, name: str, block: Block) -> Warmer:
+    """Return the temperature above the reference, as a function of the points."""
+    if block["type"] != "linear_elasticity" or block.get("temperature") is None:
+        return None
+    reference, given = block["reference_temperature"], block["temperature"]
+    conversion = si.expressions.get(f"/physics/{escape(name)}/temperature")
+
+    def at(points: Any) -> Any:
+        np, _ = modules()
+        if conversion is None:
+            return np.full(len(points), float(given) - reference)
+        found = conversion.scale * evaluate_array(conversion.tree, points, 0.0)
+        return np.broadcast_to(found + conversion.offset - reference, (len(points),))
+
+    return at
+
+
+def _evaluate(
+    directory: Path, record: dict[str, Any], material: Block, check: Block, warmer: Warmer
+) -> Block:
     row: Block = {
         "status": "not_evaluated",
         "measure": check["measure"],
@@ -127,7 +162,7 @@ def _evaluate(directory: Path, record: dict[str, Any], material: Block, check: B
         "reason": "",
     }
     try:
-        value, limit = MEASURES[check["name"]](fields_of(directory, record), material)
+        value, limit = MEASURES[check["name"]](fields_of(directory, record), material, warmer)
         if not math.isfinite(value):
             raise NotEvaluated(f"the {check['measure']} is not a finite number")
     except NotEvaluated as err:

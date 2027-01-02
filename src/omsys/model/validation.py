@@ -736,6 +736,8 @@ def _cross_field(data: dict[str, Any]) -> list[Issue]:
                         expected=parameter["name"],
                     )
                 )
+        for feature in entries[block["type"]][CATALOG_KEY].get("features", []):
+            issues += _feature_issues(base, block, feature, materials.get(block["material"]))
         material = block["material"]
         if material not in materials:
             close = tuple(difflib.get_close_matches(material, sorted(materials), n=3))
@@ -944,6 +946,45 @@ def _exchange_issues(base: str, coupling: dict[str, Any], data: dict[str, Any]) 
                         fix="remove the condition",
                     )
                 )
+    return issues
+
+
+def _feature_issues(
+    base: str, block: dict[str, Any], feature: dict[str, Any], material: dict[str, Any] | None
+) -> list[Issue]:
+    """Return what an optional part of a physics lacks: its other inputs and properties."""
+    name = feature["input"]
+    if name not in block:
+        return [
+            Issue(
+                "model.unused_parameter",
+                f"{base}/{other}",
+                f"`{other}` has no effect without `{name}`",
+                fix=f"add `{name}`, or remove `{other}`",
+            )
+            for other in feature["needs"]
+            if other in block
+        ]
+    issues = [
+        Issue(
+            "model.missing_parameter",
+            base,
+            f"`{name}` needs `{other}`",
+            expected=other,
+        )
+        for other in feature["needs"]
+        if other not in block
+    ]
+    issues += [
+        Issue(
+            "material.missing_property",
+            f"/materials/{escape(block['material'])}",
+            f"material {block['material']!r} needs {prop!r}, since the case gives `{name}`",
+            expected=prop,
+        )
+        for prop in feature["material_properties"]
+        if material is not None and prop not in material
+    ]
     return issues
 
 

@@ -114,3 +114,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0105](0105-checking-the-models-assumptions.md) | Check the model's assumptions in the results | Accepted |
 | [0106](0106-mesh-studies.md) | Estimate the error of a case's mesh | Accepted |
 | [0107](0107-credibility-summary.md) | Say what is known of a result, and what was not checked | Accepted |
+| [0108](0108-thermal-expansion.md) | Thermal expansion in `linear_elasticity`, and optional parts of a physics | Accepted |

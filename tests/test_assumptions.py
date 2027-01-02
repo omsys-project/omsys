@@ -66,6 +66,27 @@ def test_a_body_stretched_too_far_is_reported(
         assert row["value"] > row["limit"] and row["source"]
 
 
+def test_the_expansion_with_the_temperature_is_part_of_the_strain(
+    fakes: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The fixture's stress alone is a strain of 0.5 along x; 100 K of 1e-2 1/K add 1.
+    use(monkeypatch, "StretchedBackend")
+    for n, temperature in enumerate(("400 K", "{expression: 300 + 100*x, unit: K}")):
+        case = STRETCHED % ", thermal_expansion: 1e-2 1/K"
+        case = case.replace(
+            "    plane: stress\n",
+            f"    plane: stress\n    temperature: {temperature}\n"
+            "    reference_temperature: 300 K\n",
+        )
+        (fakes / "case.yaml").write_text(case, encoding="utf-8")
+        call(capsys, "run", "case.yaml", "-o", f"run{n}")
+        _, document = call(capsys, "query", f"run{n}", "checks")
+        rows = {a["assumption"]: a for a in document["result"]["assumptions"]}
+        assert rows["small_strain"]["value"] == pytest.approx(1.5)
+
+
 def test_a_material_without_a_yield_strength_is_not_evaluated_and_says_so(
     fakes: Path,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,

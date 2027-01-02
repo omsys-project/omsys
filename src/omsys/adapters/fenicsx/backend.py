@@ -90,6 +90,7 @@ class FenicsxBackend:
                 "linear_elasticity": PhysicsSupport(
                     boundary_conditions=["displacement", "traction", "pressure"],
                     analyses=["steady"],
+                    features=["thermal_expansion"],
                 ),
             },
             mesh_formats=["msh4"],
