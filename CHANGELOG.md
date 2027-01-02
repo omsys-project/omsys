@@ -103,6 +103,7 @@ All notable changes to omsys are recorded here. The format follows [Keep a Chang
 - A unit may start with `1/`, as in `12e-6 1/K` (ADR 0108).
 - A material property may vary: a formula in the position (`conductivity`, `specific_heat`, `density`, `youngs_modulus`, `poisson_ratio`, `thermal_expansion`) or in the temperature, and a table against the temperature (`conductivity`, `specific_heat`). FEniCSx and MFEM solve the first; FEniCSx solves the second with Newton's iteration, and `solver.nonlinear` applies to it. A backend's manifest lists the forms it takes, and another is refused with `backend.unsupported_property` (ADR 0110).
 - One physics is solved on several domains, each with its own material: `materials: {brick: masonry, insulation: foam}` in place of `region` and `material`, for heat conduction and linear elasticity on FEniCSx and MFEM. `mesh.leave_out` leaves domains of the geometry out on purpose. Domains that do not share a boundary are refused (`mesh.domains_not_joined`), and so is a flux or force on a boundary inside the body, which engines left out before (`mesh.condition_inside_the_body`). The stress at an interface between two materials is an average, with the warning `backend.stress_smoothed` (ADR 0111).
+- `incompressible_flow` takes `pressure` and `slip` conditions besides `velocity`, so it can have an outlet and a line of symmetry, and it runs in time with `solver.time` and `initial_velocity`, without a temperature. OpenFOAM solves it with `simpleFoam` and `pimpleFoam` (ADR 0112).
 
 ### Changed
 

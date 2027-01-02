@@ -2,7 +2,7 @@
 
 The `openfoam` backend solves laminar flow in two dimensions with the finite volume method, on OpenFOAM v2512:
 
-- [`incompressible_flow`](../catalog/incompressible_flow.md), steady, with `simpleFoam` ([ADR 0084](../../adr/0084-openfoam-backend.md));
+- [`incompressible_flow`](../catalog/incompressible_flow.md), steady with `simpleFoam` ([ADR 0084](../../adr/0084-openfoam-backend.md)) and in time with `pimpleFoam` ([ADR 0112](../../adr/0112-open-and-transient-flow.md));
 - [`thermal_flow`](../catalog/thermal_flow.md), flow that carries heat, in time, with `buoyantBoussinesqPimpleFoam` and no gravity ([ADR 0093](../../adr/0093-thermal-flow.md)).
 
 ## Installing
@@ -27,8 +27,8 @@ The container has no network and sees only the run's OpenFOAM case, `native/open
 
 | | |
 |---|---|
-| Physics | `incompressible_flow`: velocity conditions. `thermal_flow`: velocity, slip, pressure, temperature and heat flux conditions. Values are constants or [expressions](../expressions.md) in x and y, not in t |
-| Analyses | `incompressible_flow` steady, `thermal_flow` transient |
+| Physics | velocity, slip and pressure conditions; for `thermal_flow`, temperature and heat flux conditions too. Values are constants or [expressions](../expressions.md) in x and y, not in t |
+| Analyses | `incompressible_flow` steady and transient, `thermal_flow` transient |
 | Time schemes | `implicit_euler` (default) and `bdf2` |
 | Mesh | Gmsh `.msh` 4.1 with physical groups; triangles of order 1, in the x-y plane, in one piece |
 | Schemes | second-order central differences, corrected for skewed and non-orthogonal faces |
@@ -74,8 +74,8 @@ OpenFOAM does not solve on the triangles of the mesh. The backend builds one cel
 The backend carries each cell's value to its node with a linear function fitted to the cells next to it, and the run record says so in `backend.settings.node_values`.
 
 - On the boundary, the velocity is the one the case prescribes. At a corner where two conditions meet, it is that of the first in the case.
-- Along a boundary, the pressure is fitted to cells that have no face on the boundary, and extrapolated. Its mean over the domain is 0. It is less accurate than the velocity, most of all along a boundary the flow crosses: on [Kovasznay flow](../benchmarks/incompressible_flow/kovasznay.md) the velocity converges at order 2 and the pressure at about 1.5.
-- In a `thermal_flow`, nodes on a boundary have the velocity, pressure or temperature prescribed there, and the pressure is extrapolated only to `velocity` and `slip` boundaries. Where a boundary has a `pressure` condition, the pressure is not shifted to a mean of 0.
+- Along a boundary, the pressure is fitted to cells that have no face on the boundary, and extrapolated. It is less accurate than the velocity, most of all along a boundary the flow crosses: on [Kovasznay flow](../benchmarks/incompressible_flow/kovasznay.md) the velocity converges at order 2 and the pressure at about 1.5.
+- Nodes on a boundary have the velocity, pressure or temperature prescribed there, and the pressure is extrapolated only to `velocity` and `slip` boundaries. Its mean over the domain is 0 where no boundary has a `pressure` condition, and it is not shifted where one has.
 - Any triangle mesh will do, regular or not. The order falls towards 1 where obtuse triangles lie along a boundary and all lean one way.
 - Along a `slip` boundary where the speed varies, the velocity is accurate to the first order only ([ADR 0093](../../adr/0093-thermal-flow.md)).
 

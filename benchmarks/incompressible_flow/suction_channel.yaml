@@ -1,0 +1,40 @@
+benchmark: omsys-benchmark/v1
+title: Steady flow through a channel with porous walls
+description: >-
+  Checks an inlet, an outlet at a pressure, and convection across a channel, in a steady flow
+  without heat. The L2 error of the velocity must fall as h^2.
+problem: |
+  A fluid with $\rho = 2$ kg/m³ and $\mu = 0.2$ Pa s flows between two porous walls 1 m apart.
+  Fluid enters through the lower wall and leaves through the upper one at $V = 0.5$ m/s, and a
+  pressure gradient drives it along the channel. Far from the ends the velocity depends on $y$
+  only, and $u_y = V$ everywhere, so
+
+  $$\rho V \frac{d u_x}{d y} = G + \mu \frac{d^2 u_x}{d y^2}, \qquad u_x(0) = u_x(1) = 0,$$
+
+  with $G = -dp/dx$. With $\rho V / \mu = 5$ 1/m and $G = 4$ Pa/m the solution is
+
+  $$u_x = 4 \left( y - \frac{e^{5y} - 1}{e^5 - 1} \right), \qquad p = 3 + 4\,(1 - x).$$
+
+  The case takes a square of the channel. It gives the velocity on $x = 0$ and on the walls, and
+  the pressure, 3 Pa, on $x = 1$ m. The solution meets the condition of an outlet there, as
+  nothing in the velocity changes along $x$. Without the convection across the channel the
+  profile would be a parabola, about 1 m/s away from this one.
+source: >-
+  The Berman channel at a uniform cross-flow: F. M. White, "Viscous fluid flow", 2nd ed.,
+  McGraw-Hill, 1991, section 3-6 (flow between plates with wall suction and injection).
+case: suction_channel.case.yaml
+exact:
+  velocity: ["4*(y - (exp(5*y) - 1)/(exp(5) - 1))", "0.5", "0"]
+  pressure: "3 + 4*(1 - x)"
+refinement:
+  pointer: /mesh/size
+  values: [0.04, 0.01]
+rules:
+  - rule: convergence_rate
+    field: velocity
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: >-
+      central schemes with a correction for skewed faces are second-order accurate; the sizes are
+      a factor of 4 apart, as the error over h^2 scatters by a tenth between irregular meshes

@@ -1,6 +1,5 @@
 # issue: coupling.unsupported_field "/coupling/contact/exchange/0/field"
 # issue: coupling.unsupported_field "/coupling/contact/exchange/1/field"
-# issue: model.unsupported_analysis "/solver/time"
 schema: omsys/v0.1
 problem: {kind: field}
 geometry: {file: two_plates.step}
@@ -26,6 +25,7 @@ physics:
     type: incompressible_flow
     region: right
     material: water
+    initial_velocity: {x: 0 m/s}
     boundary_conditions:
       - {boundary: hot, type: velocity, value: {x: 0 m/s}}
       - {boundary: middle, type: velocity, value: {x: 0 m/s}}  # not what the coupling gives

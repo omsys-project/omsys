@@ -1,7 +1,7 @@
 """The OpenFOAM backend: laminar, incompressible flow in 2D, with heat or without.
 
-Steady flow is `incompressible_flow` (ADR 0084), and flow that carries heat, in time,
-`thermal_flow` (ADR 0093).
+`incompressible_flow` is steady or in time (ADR 0084, ADR 0112), and `thermal_flow` carries
+heat, in time (ADR 0093).
 
 Its steps run in the ``openfoam`` environment, through the isolated runner; OpenFOAM
 runs in its container, which only the solver process that ``run`` starts uses.
@@ -57,7 +57,6 @@ from .problem import (
     HeatBoundary,
     NonlinearSettings,
     ThermalFlowProblem,
-    VelocityBoundary,
 )
 
 OPENFOAM_BACKEND = "omsys.adapters.openfoam:OpenfoamBackend"
@@ -98,7 +97,8 @@ class OpenfoamBackend:
             methods=["fvm"],
             physics={
                 "incompressible_flow": PhysicsSupport(
-                    boundary_conditions=["velocity"], analyses=["steady"]
+                    boundary_conditions=["velocity", "slip", "pressure"],
+                    analyses=["steady", "transient"],
                 ),
                 "thermal_flow": PhysicsSupport(
                     boundary_conditions=[
@@ -153,7 +153,7 @@ class OpenfoamBackend:
             command.append("--count")
         if resources.wall_time is not None:
             command += ["--wall-time", f"{resources.wall_time:.3f}"]
-        thermal = native.settings["application"] != "simpleFoam"
+        thermal = native.settings["application"] == "buoyantBoussinesqPimpleFoam"
         fields = THERMAL_FIELDS if thermal else FLOW_FIELDS
         return run_solver(command, native, resources.wall_time, fields)
 
@@ -166,7 +166,7 @@ class OpenfoamBackend:
         return read_diagnostics(native, outcome)
 
 
-def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
+def problem_of(case: SICase, mesh: Mesh) -> FlowProblem:
     """Translate the case's one flow block on ``mesh``."""
     ((key, block),) = case.case.physics.items()
     physics = block.root
@@ -177,11 +177,11 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
         raise TypeError("the material was not read from its file (ADR 0064)")
     properties = {plain(k): plain(v) for k, v in material.root.items()}
     base = f"/physics/{plain(key)}"
-    thermal = isinstance(physics, ThermalFlow)
     asked = case.case.solver.nonlinear if case.case.solver is not None else None
     tolerance = asked.relative_tolerance if asked is not None else None
     most = asked.max_iterations if asked is not None else None
-    default = MAX_STEP_ITERATIONS if thermal else MAX_ITERATIONS
+    in_time = case.analysis == "transient"
+    default = MAX_STEP_ITERATIONS if in_time else MAX_ITERATIONS
     common: dict[str, Any] = {
         "mesh": "mesh.msh",
         "dimension": mesh.dimension,
@@ -201,14 +201,6 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
         pointer = f"{base}/boundary_conditions/{i}"
         where = {"pointer": pointer, "region": region, "tag": mesh.regions[region].tag}
         given.append((condition, where))
-    if not isinstance(physics, ThermalFlow):
-        conditions = [
-            VelocityBoundary(
-                **where, components=vector_components(case, f"{where['pointer']}/value", c.value)
-            )
-            for c, where in given
-        ]
-        return FlowProblem(**common, conditions=conditions)
     flow, heat = [], []
     for condition, where in given:
         kind, pointer = condition.type, f"{where['pointer']}/value"
@@ -225,19 +217,22 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
         else:
             flow.append(FlowBoundary(**where, type=kind))
     velocity = physics.initial_velocity
+    common |= {
+        "conditions": flow,
+        "initial_velocity": vector_components(case, f"{base}/initial_velocity", velocity),
+        "time": time_settings(case),
+    }
+    if not isinstance(physics, ThermalFlow):
+        return FlowProblem(**common)
     start = value(case, f"{base}/initial_temperature", physics.initial_temperature)
-    time = time_settings(case)
-    if start is None or time is None:  # the catalog entry asks for both
+    if start is None or common["time"] is None:  # the catalog entry asks for both
         raise TypeError("a thermal flow without a start")
     return ThermalFlowProblem(
         **common,
         conductivity=float(properties["conductivity"]),
         specific_heat=float(properties["specific_heat"]),
-        conditions=flow,
         heat=heat,
-        initial_velocity=vector_components(case, f"{base}/initial_velocity", velocity),
         initial_temperature=start,
-        time=time,
         coupling=case.coupling,
         interface_tag=None if case.coupling is None else mesh.regions[case.coupling.interface].tag,
     )
@@ -246,34 +241,17 @@ def problem_of(case: SICase, mesh: Mesh) -> FlowProblem | ThermalFlowProblem:
 CELLS = "one around each mesh node, built from the triangles (ADR 0096)"
 
 
-def settings_of(problem: FlowProblem | ThermalFlowProblem) -> dict[str, Any]:
+PRESSURE_AT_NODES = (
+    "interpolated: a linear least-squares fit to the cells around each node that have no face on "
+    "a `velocity` or `slip` boundary, so extrapolated to those; the pressure prescribed on a "
+    "boundary that has one, and shifted to mean 0 where none has"
+)
+
+
+def settings_of(problem: FlowProblem) -> dict[str, Any]:
     """Return the settings the solver applies, for the run record."""
-    if isinstance(problem, ThermalFlowProblem):
-        return {
-            "application": "buoyantBoussinesqPimpleFoam",
-            "container_image": IMAGE,
-            "cells": CELLS,
-            "schemes": "second-order central for the convection and the diffusion",
-            "gravity": "none: the temperature does not act on the flow",
-            "time": problem.time.model_dump(mode="json"),
-            "nonlinear_solver": {
-                "method": "PIMPLE, repeated in each time step",
-                **problem.nonlinear.model_dump(mode="json"),
-            },
-            "node_values": {
-                "velocity": "interpolated: the value of the cell around each node, carried to "
-                "it by a linear least-squares fit; the velocity prescribed on a boundary that "
-                "has one",
-                "pressure": "interpolated: a linear least-squares fit to the cells around each "
-                "node that have no face on a `velocity` or `slip` boundary, so extrapolated to "
-                "those; the pressure prescribed on a boundary that has one, and shifted to mean "
-                "0 where none has",
-                "temperature": "interpolated: the value of the cell around each node, carried "
-                "to it by a linear least-squares fit; the temperature prescribed on a boundary "
-                "that has one",
-            },
-        }
-    return {
+    thermal = isinstance(problem, ThermalFlowProblem)
+    settings: dict[str, Any] = {
         "application": "simpleFoam",
         "container_image": IMAGE,
         "cells": CELLS,
@@ -283,12 +261,22 @@ def settings_of(problem: FlowProblem | ThermalFlowProblem) -> dict[str, Any]:
             **problem.nonlinear.model_dump(mode="json"),
         },
         "node_values": {
-            "velocity": "interpolated: the value of the cell around each node, carried to it "
-            "by a linear least-squares fit; on the boundary, the velocity prescribed there",
-            "pressure": "interpolated: a linear least-squares fit to the cells around each "
-            "node that have no face on the boundary, so extrapolated to it; shifted to mean 0",
+            "velocity": "interpolated: the value of the cell around each node, carried to it by a "
+            "linear least-squares fit; the velocity prescribed on a boundary that has one",
+            "pressure": PRESSURE_AT_NODES,
         },
     }
+    if problem.time is not None:
+        settings["application"] = "buoyantBoussinesqPimpleFoam" if thermal else "pimpleFoam"
+        settings["time"] = problem.time.model_dump(mode="json")
+        settings["nonlinear_solver"]["method"] = "PIMPLE, repeated in each time step"
+    if thermal:
+        settings["gravity"] = "none: the temperature does not act on the flow"
+        settings["node_values"]["temperature"] = (
+            "interpolated: the value of the cell around each node, carried to it by a linear "
+            "least-squares fit; the temperature prescribed on a boundary that has one"
+        )
+    return settings
 
 
 # --- validate --------------------------------------------------------------------------
@@ -364,11 +352,11 @@ def validate_case(case: SICase) -> list[Issue]:
 
 
 def _time_dependent(case: SICase) -> list[Issue]:
-    """Report the conditions of a thermal flow that change in time, which are not supported."""
+    """Report the conditions of a flow that change in time, which are not supported."""
     issues = []
     for name, block in case.case.physics.items():
-        if not isinstance(block.root, ThermalFlow):
-            continue  # a steady flow refuses `t` in the core (ADR 0056)
+        if not isinstance(block.root, IncompressibleFlow | ThermalFlow):
+            continue
         base = f"/physics/{plain(name)}/boundary_conditions/"
         issues += [
             Issue(
@@ -395,7 +383,7 @@ register(
     ErrorCode(
         "openfoam.time_dependent_condition",
         "error",
-        "A condition on the boundary of a thermal flow depends on time, which the OpenFOAM "
+        "A condition on the boundary of a flow depends on time, which the OpenFOAM "
         "backend cannot apply.",
         "Give a value without `t`.",
     ),

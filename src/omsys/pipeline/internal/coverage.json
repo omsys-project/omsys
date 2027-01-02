@@ -83,12 +83,18 @@
     }
   },
   "incompressible_flow": {
+    "transient": {
+      "openfoam": [
+        "incompressible_flow/decaying_half_channel"
+      ]
+    },
     "steady": {
       "openfoam": [
         "incompressible_flow/ghia_cavity",
         "incompressible_flow/kovasznay",
         "incompressible_flow/kovasznay_alternating",
-        "incompressible_flow/kovasznay_leaning"
+        "incompressible_flow/kovasznay_leaning",
+        "incompressible_flow/suction_channel"
       ]
     }
   },

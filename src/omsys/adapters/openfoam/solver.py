@@ -31,8 +31,12 @@ from omsys.adapters.native.vtkhdf import write_field
 from omsys.adapters.openfoam.cells import around_nodes, measure, swap_edges
 from omsys.adapters.openfoam.container import IMAGE, OPENFOAM_VERSION, image_platform, run_openfoam
 from omsys.adapters.openfoam.foam import (
+    PRESSURE_CONDITION,
     PlaneMesh,
     last_time,
+    listed_scalars,
+    listed_vectors,
+    patch,
     read_internal,
     read_iterations,
     write_case,
@@ -44,7 +48,6 @@ from omsys.adapters.openfoam.problem import (
     FlowProblem,
     HeatBoundary,
     ThermalFlowProblem,
-    VelocityBoundary,
 )
 from omsys.adapters.openfoam.relay import PortUnavailable
 from omsys.model.errors import Issue
@@ -85,7 +88,7 @@ class PlaneSolver:
     fields: tuple[str, ...]
     """The result fields it writes."""
 
-    def __init__(self, directory: Path, problem: FlowProblem | ThermalFlowProblem) -> None:
+    def __init__(self, directory: Path, problem: FlowProblem) -> None:
         """Read the problem's mesh."""
         self.directory = directory
         self.problem = problem
@@ -96,11 +99,31 @@ class PlaneSolver:
         self.mesh = self.read_mesh()
         self.timings["read_mesh"] = time.monotonic() - start
         self.dofs: dict[str, int] = {}
+        self.pressure_level = 0.0
+        """What OpenFOAM's pressure is counted from: the mean prescribed."""
         self._weights: dict[bytes, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 
     def prepare(self) -> None:
         """Work out what OpenFOAM is given; refuse what it cannot be."""
-        raise NotImplementedError
+        self.velocities: dict[int, np.ndarray] = {}
+        self.pressures: dict[int, np.ndarray] = {}
+        net = speed = 0.0
+        for condition in self.problem.conditions:
+            if condition.type == "velocity":
+                values, through, size = self.on_faces(
+                    condition.tag, partial(velocity_at, condition)
+                )
+                self.velocities[condition.tag] = values
+                net, speed = net + through, speed + size
+            elif condition.type == "pressure":
+                values = self.on_faces(condition.tag, partial(pressure_at, condition))[0]
+                self.pressures[condition.tag] = values
+        if self.pressures:
+            values = np.concatenate(list(self.pressures.values()))
+            flat = float(np.ptp(values)) == 0
+            self.pressure_level = float(values[0, 0] if flat else values.mean())
+        else:
+            self.check_net_flow(net, speed)
 
     def solve(self, wall_time: float | None) -> None:
         """Run OpenFOAM and write the result files."""
@@ -296,6 +319,91 @@ class PlaneSolver:
                 )
             )
 
+    def check_varies(self, start: np.ndarray | None = None) -> None:
+        """Refuse a flow that is the same everywhere and is not at rest.
+
+        ``start`` is the velocity at the start of a run in time, points x 3.
+        """
+        parts = [*([] if start is None else [start]), *self.velocities.values()]
+        given = np.concatenate(parts) if parts else np.zeros((1, 3))
+        largest = float(np.abs(given).max())
+        if largest == 0 or float(np.ptp(given, axis=0).max()) > UNIFORM * largest:
+            return
+        for condition in self.problem.conditions:  # a slip boundary the flow crosses turns it
+            if condition.type != "slip":
+                continue
+            edges = self.mesh.points[self.mesh.edges[condition.tag]]
+            along = edges[:, 1] - edges[:, 0]
+            across = given[0, 0] * along[:, 1] - given[0, 1] * along[:, 0]
+            if float(np.abs(across).max()) > UNIFORM * largest * float(np.abs(along).max()):
+                return
+        levels = list(self.pressures.values())
+        if levels and float(np.ptp(np.concatenate(levels))) > 0:
+            return
+        where = "on the boundary" if start is None else "at the start and on the boundary"
+        raise CaseIssue(
+            Issue(
+                "openfoam.uniform_flow",
+                f"{self.problem.physics}/boundary_conditions",
+                f"the velocity is the same everywhere {where}; OpenFOAM measures its residuals "
+                "against how much the flow varies, so it cannot tell when such a flow has "
+                "converged",
+                fix="prescribe a velocity that varies, such as 0 on a wall",
+            )
+        )
+
+    def flow_patches(self) -> tuple[str, str]:
+        """Return OpenFOAM's conditions on the velocity and on the pressure, by patch."""
+        velocity, pressure = "", ""
+        for condition in self.problem.conditions:
+            tag, name = condition.tag, patch(condition.tag)
+            flow = f"type {PRESSURE_CONDITION};"
+            if tag in self.velocities:
+                speed = f"type fixedValue;\nvalue {listed_vectors(self.velocities[tag])};"
+            elif tag in self.pressures:
+                speed = "type zeroGradient;"
+                level = (self.pressures[tag] - self.pressure_level) / self.problem.density
+                flow = f"type fixedValue;\nvalue {listed_scalars(level)};"
+            else:
+                speed = "type slip;"
+            velocity += f"{name}\n{{\n{speed}\n}}\n"
+            pressure += f"{name}\n{{\n{flow}\n}}\n"
+        return velocity, pressure
+
+    def inner_cells(self) -> np.ndarray:
+        """Return the cells the pressure at the nodes is fitted to.
+
+        Those on a boundary with no ``pressure`` condition are left out, as the pressure is
+        less accurate there (ADR 0084).
+        """
+        everywhere = np.arange(len(self.mesh.cells))
+        beside = [self.mesh.owners[c.tag] for c in self.problem.conditions if c.type != "pressure"]
+        inner = np.setdiff1d(everywhere, np.concatenate([np.zeros(0, dtype=int), *beside]))
+        if len(inner) < RINGS:
+            self.warn_few_cells()
+            return everywhere
+        return inner
+
+    def flow_at_nodes(
+        self, velocity: np.ndarray, pressure: np.ndarray, inner: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return the velocity and the pressure at the nodes, from the cells' values.
+
+        Nodes on a boundary have what the case prescribes there. Without a ``pressure``
+        condition the pressure has the mean 0 (ADR 0083).
+        """
+        mesh = self.mesh
+        flat = self.at_nodes(velocity[:, :2], np.arange(len(mesh.cells)))
+        speeds = np.hstack([flat, np.zeros((len(flat), 1))])
+        found = self.at_nodes(pressure, inner) + self.pressure_level
+        for condition in reversed(self.problem.conditions):  # the first in the case wins
+            nodes = np.unique(mesh.edges[condition.tag])
+            if condition.type == "velocity":
+                speeds[nodes] = velocity_at(condition, mesh.points[nodes])
+            elif condition.type == "pressure":
+                found[nodes] = pressure_at(condition, mesh.points[nodes])
+        return speeds, found if self.pressures else self.centred(found)
+
     def centred(self, pressure: np.ndarray) -> np.ndarray:
         """Return nodal values shifted so that their mean over the domain is 0 (ADR 0083)."""
         mean = self.areas @ pressure[self.mesh.triangles, 0].mean(axis=1) / self.areas.sum()
@@ -385,44 +493,21 @@ class Solver(PlaneSolver):
         self.dofs = {"velocity": len(AXES) * cells, "pressure": cells}
 
     def prepare(self) -> None:
-        """Work out the boundary velocities, which a dry run refuses too."""
-        self.boundary_velocities()
-
-    def boundary_velocities(self) -> dict[int, np.ndarray]:
-        """Return each condition's velocity averaged over each of its faces, by tag."""
-        found: dict[int, np.ndarray] = {}
-        net = speed = 0.0
-        for condition in self.problem.conditions:
-            values = partial(velocity_at, condition)
-            found[condition.tag], through, size = self.on_faces(condition.tag, values)
-            net += through
-            speed += size
-        self.check_net_flow(net, speed)
-        given = np.concatenate(list(found.values()))
-        largest = float(np.abs(given).max())
-        if largest > 0 and float(np.ptp(given, axis=0).max()) <= UNIFORM * largest:
-            raise CaseIssue(
-                Issue(
-                    "openfoam.uniform_flow",
-                    f"{self.problem.physics}/boundary_conditions",
-                    "the velocity prescribed is the same on the whole boundary; OpenFOAM measures "
-                    "its residuals against how much the flow varies, so it cannot tell when such "
-                    "a flow has converged",
-                    fix="prescribe a velocity that varies along the boundary",
-                )
-            )
-        return found
+        """Work out what OpenFOAM is given, which a dry run refuses too."""
+        super().prepare()
+        self.check_varies()
 
     # --- the solve --------------------------------------------------------------------------
 
     def solve(self, wall_time: float | None) -> None:
         """Run OpenFOAM and write the result files."""
         problem, start = self.problem, time.monotonic()
+        self.prepare()
         case = self.directory / FOLDER
         write_mesh(case, self.mesh)
         write_case(
             case,
-            self.boundary_velocities(),
+            *self.flow_patches(),
             problem.dynamic_viscosity / problem.density,
             problem.nonlinear.relative_tolerance,
             problem.nonlinear.max_iterations,
@@ -479,24 +564,12 @@ class Solver(PlaneSolver):
     # --- the results ------------------------------------------------------------------------
 
     def write(self, velocity: np.ndarray, pressure: np.ndarray) -> None:
-        """Write both fields at the mesh nodes, the pressure with mean 0 (ADR 0083)."""
-        mesh = self.mesh
-        everywhere = np.arange(len(mesh.cells))
-        touching = np.concatenate(list(mesh.owners.values()))
-        inner = np.setdiff1d(everywhere, touching)
-        flat = self.at_nodes(velocity[:, :2], everywhere)
-        speeds = np.hstack([flat, np.zeros((len(flat), 1))])
-        for condition in reversed(self.problem.conditions):  # the first in the case wins
-            nodes = np.unique(mesh.edges[condition.tag])
-            speeds[nodes] = velocity_at(condition, mesh.points[nodes])
-        if len(inner) < RINGS:
-            inner = everywhere
-            self.warn_few_cells()
-        p = self.centred(self.at_nodes(pressure, inner))
-        cells = mesh.triangles.tolist()
+        """Write both fields at the mesh nodes."""
+        found = self.flow_at_nodes(velocity, pressure, self.inner_cells())
+        cells = self.mesh.triangles.tolist()
         types = [VTK_LAGRANGE_TRIANGLE] * len(cells)
-        for field, values in zip(FLOW_FIELDS, (speeds, p), strict=True):
-            write_field(self.directory, field, mesh.points, cells, types, values)
+        for field, values in zip(FLOW_FIELDS, found, strict=True):
+            write_field(self.directory, field, self.mesh.points, cells, types, values)
 
 
 def _spread(offsets: np.ndarray) -> bool:
@@ -587,22 +660,27 @@ def three_dimensions(pointer: str) -> Issue:
     )
 
 
-def _inside(condition: VelocityBoundary | FlowBoundary | HeatBoundary) -> Issue:
+def _inside(condition: FlowBoundary | HeatBoundary) -> Issue:
     return Issue(
         "openfoam.boundary_inside",
         f"{condition.pointer}/boundary",
         f"the boundary {condition.region!r} has facets inside the domain, not on its edge, "
-        "where the OpenFOAM backend cannot prescribe a velocity",
+        "where the OpenFOAM backend cannot prescribe anything",
         found=condition.region,
         fix="cut the domain along it, or choose a boundary of the domain",
     )
 
 
-def velocity_at(
-    condition: VelocityBoundary | FlowBoundary, points: np.ndarray, t: float = 0.0
-) -> np.ndarray:
-    """Return the velocity a condition prescribes at ``points`` at a time, points x 3."""
-    return vector_at(condition.components, f"{condition.pointer}/value", points, t)
+def velocity_at(condition: FlowBoundary, points: np.ndarray) -> np.ndarray:
+    """Return the velocity a condition prescribes at ``points``, points x 3."""
+    return vector_at(condition.components, f"{condition.pointer}/value", points, 0.0)
+
+
+def pressure_at(condition: FlowBoundary, points: np.ndarray) -> np.ndarray:
+    """Return the pressure a condition prescribes at ``points``, points x 1."""
+    assert condition.pressure is not None
+    pointer = f"{condition.pointer}/value"
+    return scalar_at(condition.pressure, pointer, "the pressure", points)[:, None]
 
 
 def vector_at(
@@ -651,11 +729,14 @@ def point_function(
 def solver_of(directory: Path) -> PlaneSolver:
     """Return the solver of the native case in ``directory``."""
     text = (directory / "problem.json").read_bytes()
-    if "specific_heat" not in json.loads(text):
-        return Solver(directory, FlowProblem.from_json(text))
-    from omsys.adapters.openfoam.thermal import ThermalSolver
+    given = json.loads(text)
+    from omsys.adapters.openfoam.transient import ThermalSolver, TransientSolver
 
-    return ThermalSolver(directory, ThermalFlowProblem.from_json(text))
+    if "specific_heat" in given:
+        return ThermalSolver(directory, ThermalFlowProblem.from_json(text))
+    if given.get("time") is not None:
+        return TransientSolver(directory, FlowProblem.from_json(text))
+    return Solver(directory, FlowProblem.from_json(text))
 
 
 def main(argv: list[str]) -> int:

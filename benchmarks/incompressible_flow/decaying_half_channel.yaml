@@ -1,0 +1,28 @@
+benchmark: omsys-benchmark/v1
+title: Flow in a channel that friction stops
+description: >-
+  Checks a flow in time without heat, between two open ends, with a wall and a line of symmetry.
+  The velocity at the end must be within a bound that a scheme of order 1 in time cannot meet.
+problem: |
+  A fluid with $\rho = 2$ kg/m³ and $\mu = 0.4$ Pa s moves along a channel 2 m wide, with the same
+  pressure at both ends. Nothing drives it, so friction on the walls stops it. By symmetry the
+  case takes half of the channel, with the wall at $y = 0$ and `slip` on the middle, $y = 1$ m:
+
+  $$\rho \frac{\partial u_x}{\partial t} = \mu \frac{\partial^2 u_x}{\partial y^2}, \qquad u_x = \sin\frac{\pi y}{2}\, e^{-\lambda t}, \qquad \lambda = \frac{\mu}{\rho} \frac{\pi^2}{4} = 0.05\, \pi^2 \text{ s}^{-1}, \qquad p = 0.$$
+
+  Of a decay $e^{-\lambda t}$ alone, in ten steps of 0.1 s, the implicit Euler scheme leaves an
+  error of 0.0072 at $t = 1$ s and BDF2, started with one step of implicit Euler, 0.0009. The
+  bound is 0.002, which BDF2 meets on this mesh and a scheme of order 1 cannot.
+source: 'Time integration schemes: E. Hairer and G. Wanner, "Solving ordinary differential
+  equations II: stiff and differential-algebraic problems", 2nd ed., Springer, 1996, chapters
+  IV.3 and V.1. Exact solution by separation of variables.'
+case: decaying_half_channel.case.yaml
+exact:
+  velocity: ["sin(pi*y/2)*exp(-0.05*pi^2*t)", "0", "0"]
+rules:
+  - rule: max_error
+    field: velocity
+    norm: nodal
+    tolerance: 0.002
+    time: 1
+    reason: under a third of the error a scheme of order 1 leaves at this step

@@ -1,0 +1,22 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}
+mesh: {generator: gmsh, size: 0.03}
+materials:
+  fluid:
+    density: 2 kg/m^3
+    dynamic_viscosity: 0.4 Pa*s
+physics:
+  flow:
+    type: incompressible_flow
+    region: domain
+    material: fluid
+    initial_velocity:
+      x: {expression: "sin(pi*y/2)", unit: m/s}
+    boundary_conditions:
+      - {boundary: xmin, type: pressure, value: 0 Pa}
+      - {boundary: xmax, type: pressure, value: 0 Pa}
+      - {boundary: ymin, type: velocity, value: {x: 0 m/s}}
+      - {boundary: ymax, type: slip}
+solver:
+  time: {end: 1 s, step: 0.1 s, scheme: bdf2}

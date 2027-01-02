@@ -51,7 +51,7 @@ def test_capabilities_need_no_docker(monkeypatch: pytest.MonkeyPatch) -> None:
         ["fvm"],
     )
     assert {name: s.analyses for name, s in manifest.physics.items()} == {
-        "incompressible_flow": ["steady"],
+        "incompressible_flow": ["steady", "transient"],
         "thermal_flow": ["transient"],
     }
     Draft202012Validator(manifest_schema()).validate(json.loads(manifest.to_json()))
@@ -238,7 +238,7 @@ def test_the_cavity_runs_and_records_what_it_ran(tmp_path: Path) -> None:
     settings = record["backend"]["settings"]
     assert settings["container_image"] == IMAGE
     assert settings["node_values"]["velocity"].startswith("interpolated")
-    assert "no face on the boundary" in settings["node_values"]["pressure"]
+    assert "no face on a `velocity` or `slip` boundary" in settings["node_values"]["pressure"]
     diagnostics = record["diagnostics"]
     nodes = record["mesh"]["nodes"]  # one cell around each (ADR 0096)
     assert diagnostics["dofs"] == {"velocity": 2 * nodes, "pressure": nodes}
@@ -519,6 +519,36 @@ def test_a_thermal_flow_has_every_field_at_every_step(tmp_path: Path) -> None:
     assert [(r.system, r.time) for r in run.diagnostics.convergence] == [
         (system, time) for time in (0.1, 0.2) for system in ("velocity", "pressure", "temperature")
     ]
+
+
+def without_heat(text: str) -> str:
+    """Return the heated channel's case as a flow alone."""
+    text = text.replace("thermal_flow", "incompressible_flow")
+    text = text.replace(", conductivity: 1 W/(m*K), specific_heat: 2 J/(kg*K)", "")
+    kept = [
+        line for line in text.splitlines() if "temperature" not in line and "heat_flux" not in line
+    ]
+    return "\n".join(kept) + "\n"
+
+
+def test_a_flow_without_heat_runs_in_time_and_steady(tmp_path: Path) -> None:
+    text = without_heat(CHANNEL)
+    run = solve(case_from(text), tmp_path / "time", "openfoam")
+    assert run.issues == []
+    assert run.results is not None and run.diagnostics is not None
+    assert [f.path.name for f in run.results.files] == ["velocity.vtkhdf", "pressure.vtkhdf"]
+    assert [(r.system, r.time) for r in run.diagnostics.convergence] == [
+        (system, time) for time in (0.1, 0.2) for system in ("velocity", "pressure")
+    ]
+    steady = text[: text.index("solver:")].replace("    initial_velocity: {x: 1 m/s}\n", "")
+    run = solve(case_from(steady), tmp_path / "steady", "openfoam")
+    assert run.issues == []
+    assert run.diagnostics is not None
+    assert {r.time for r in run.diagnostics.convergence} == {None}
+    # The whole fluid moves as one when the wall does not hold it back.
+    uniform = steady.replace("value: {x: 0 m/s}", "value: {x: 1 m/s}")
+    run = solve(case_from(uniform), tmp_path / "uniform", "openfoam")
+    assert [i.code for i in run.issues] == ["openfoam.uniform_flow"]
 
 
 def test_a_time_step_that_does_not_converge_is_named(tmp_path: Path) -> None:
