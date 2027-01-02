@@ -165,10 +165,13 @@ def test_benchmark(engine: str, name: str, tmp_path: Path) -> None:
         # or runs and succeeds; one at least is refused.
         statuses = []
         for level in done.result["levels"]:
-            record = json.loads((tmp_path / "runs" / level["directory"] / "run.json").read_text())
-            statuses.append(record["status"])
-            if record["status"] != "succeeded":
-                assert code in [i["code"] for i in record["issues"]], record["issues"]
-        assert set(statuses) != {"succeeded"}
+            place = tmp_path / "runs" / level["directory"]
+            one = place / "run.json"  # a command's level holds its runs in folders
+            for file in [one] if one.exists() else sorted(place.glob("*/run.json")):
+                record = json.loads(file.read_text())
+                statuses.append(record["status"])
+                if record["status"] != "succeeded":
+                    assert code in [i["code"] for i in record["issues"]], record["issues"]
+        assert set(statuses) - {"succeeded"}
         return
     assert done.passed, [i.message for i in done.issues]

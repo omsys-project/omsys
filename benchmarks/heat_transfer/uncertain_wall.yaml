@@ -1,0 +1,72 @@
+benchmark: omsys-benchmark/v1
+title: The spread of a wall's temperature from an uncertain conductivity and temperature
+description: >-
+  Checks the statistics of `omsys uncertainty` against a case whose results have known
+  distributions.
+problem: |
+  Steady heat conduction on the unit square, held at $T_0$ on $x = 0$, with the heat flux
+  $q = 4500$ W/m² entering through $x = 1$ and the other sides insulated. The solution is
+  $T = T_0 + (q / k)\,x$, so the highest temperature is $T_0 + q/k$ and the lowest is $T_0$.
+
+  $T_0$ is normal with the mean 300 K and the standard deviation 5 K. The conductivity is
+  uniform between $a = 30$ and $b = 60$ W/(m K), and independent of it. Then
+
+  $$E[1/k] = \frac{\ln(b/a)}{b - a}, \qquad E[1/k^2] = \frac{1}{ab},$$
+
+  so the highest temperature has the mean $300 + 4500 \ln 2 / 30 = 403.97208$ K and the standard
+  deviation $\sqrt{5^2 + 4500^2/1800 - (4500 \ln 2 / 30)^2} = 21.559387$ K. Its correlation with
+  the conductivity is $(q - E[k]\,E[q/k])$ over the product of their standard deviations,
+  $-0.957333$. The lowest temperature is normal itself, and 5 % of it lies below
+  $300 - 1.644854 \cdot 5 = 291.77573$ K.
+
+  Linear elements hold the solution exactly, so what is left is the error of 24 samples. Each
+  tolerance is the error that 95 % of 300 other seeds stay under, found with the formulas above
+  in place of the solver: 0.443 K, 2.130 K and 0.0208, then 0.265, 0.571 and 1.504 K, rounded
+  up. The seed is the command's default.
+source: >-
+  The solution as in linear_heat_flux. The moments of a reciprocal and of a sum of
+  independent variables follow from their definitions. Latin hypercube: M. D. McKay,
+  R. J. Beckman and W. J. Conover, "A comparison of three methods for selecting values of input
+  variables in the analysis of output from a computer code", Technometrics 21(2), 239-245, 1979.
+case: uncertain_wall.case.yaml
+exact:
+  temperature: "300 + 100*x"
+command:
+  name: uncertainty
+  vary:
+    - T0=normal(300 K, 5 K)
+    - k=uniform(30 W/(m*K), 60 W/(m*K))
+  quantities: [max temperature, min temperature]
+  samples: 24
+  seed: 1
+rules:
+  - rule: result
+    pointer: /quantities/0/statistics/mean
+    expected: 403.97208
+    tolerance: 0.45
+    reason: the error of the mean of 24 samples
+  - rule: result
+    pointer: /quantities/0/statistics/standard_deviation
+    expected: 21.559387
+    tolerance: 2.2
+    reason: the error of the standard deviation of 24 samples
+  - rule: result
+    pointer: /quantities/0/statistics/correlations/k
+    expected: -0.957333
+    tolerance: 0.021
+    reason: the error of the correlation of 24 samples
+  - rule: result
+    pointer: /quantities/1/statistics/mean
+    expected: 300
+    tolerance: 0.27
+    reason: the error of the mean of 24 samples
+  - rule: result
+    pointer: /quantities/1/statistics/standard_deviation
+    expected: 5
+    tolerance: 0.58
+    reason: the error of the standard deviation of 24 samples
+  - rule: result
+    pointer: /quantities/1/statistics/percentiles/p5
+    expected: 291.77573
+    tolerance: 1.6
+    reason: the error of the percentile of 24 samples

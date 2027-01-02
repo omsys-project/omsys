@@ -44,6 +44,7 @@ from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.query import QueryError, interpolate, read_file
 from omsys.pipeline.internal.run import Backends, Component, RunResult, claim, run_case
 from omsys.pipeline.internal.study import InvalidQuantity, estimate, measure, parse_quantity
+from omsys.pipeline.internal.uncertainty import UncertaintyResult, uncertainty_of
 
 T = TypeVar("T")
 
@@ -187,6 +188,10 @@ def load_benchmark(path: Path) -> tuple[_Benchmark | None, list[Issue]]:
                 )
             )
         profiles[profile["name"]] = profile
+    if "refinement" in data and "command" in data:
+        issues.append(
+            _invalid("/command", "a benchmark has a `refinement` or a `command`, not both")
+        )
     for i, rule in enumerate(data["rules"]):
         issues.extend(_rule_issues(i, rule, data, published, profiles))
     case_file = (path.parent / data["case"]).absolute()
@@ -274,6 +279,16 @@ def _rule_issues(
                 "this benchmark is valid against the schema but cannot be verified",
             )
         ]
+    if (rule["rule"] == "result") != ("command" in data):
+        return [
+            _invalid(
+                f"/rules/{index}/rule",
+                "a result rule judges what a `command` found, and no other rule does",
+                fix="use result rules with a `command`, and the others without one",
+            )
+        ]
+    if rule["rule"] == "result":
+        return []
     if rule["rule"] == "mesh_study":
         return _study_issues(index, rule, data)
     if rule["field"] not in exact:
@@ -370,6 +385,15 @@ def verify_benchmark(
         return VerificationResult(None, [err.issue])
     directory = directory.absolute()
     claim(directory, "verification", "cases")
+    if "command" in benchmark.data:
+        return _verify_command(
+            benchmark,
+            directory,
+            mesher=mesher,
+            backend=backend,
+            limits=limits,
+            requested_wall_time=requested_wall_time,
+        )
     refinement = benchmark.data.get("refinement")
     runs: list[RunResult] = []
     levels: list[dict[str, Any]] = []
@@ -427,6 +451,16 @@ def verify_benchmark(
         else:
             ok = not_refined[rule["rule"]] is None
             rules.append(_rate(i, rule, benchmark, runs, ok, issues))
+    return _verdict(benchmark, directory, levels, rules, issues)
+
+
+def _verdict(
+    benchmark: _Benchmark,
+    directory: Path,
+    levels: list[dict[str, Any]],
+    rules: list[dict[str, Any]],
+    issues: list[Issue],
+) -> VerificationResult:
     passed = all(rule["status"] == "passed" for rule in rules)
     passed = passed and not any(issue.severity == "error" for issue in issues)
     return VerificationResult(
@@ -441,6 +475,66 @@ def verify_benchmark(
         },
         issues,
     )
+
+
+def _verify_command(benchmark: _Benchmark, directory: Path, **settings: Any) -> VerificationResult:
+    """Run the benchmark's ``command`` once and judge its result (ADR 0132)."""
+    asked = dict(benchmark.data["command"])
+    call = COMMANDS[asked.pop("name")]
+    done = call(benchmark.case_file, directory / "level-1", **asked, **settings)
+    result = done.result
+    found = result is not None and result["status"] == "done"
+    level = {
+        "value": None,
+        "directory": "level-1",
+        "status": "succeeded" if found else "invalid" if result is None else "failed",
+        "dimension": None,
+        "cells": None,
+        "nodes": None,
+    }
+    issues = list(done.issues)
+    rules = [_result(i, rule, result, issues) for i, rule in enumerate(benchmark.data["rules"])]
+    return _verdict(benchmark, directory, [level], rules, issues)
+
+
+COMMANDS: dict[str, Callable[..., UncertaintyResult]] = {"uncertainty": uncertainty_of}
+"""What a benchmark's ``command`` can name: the commands that make a result from many runs."""
+
+
+def _result(
+    index: int, rule: dict[str, Any], result: dict[str, Any] | None, issues: list[Issue]
+) -> dict[str, Any]:
+    """Judge a number of a command's result against its exact value."""
+    value: Any = result
+    for token in tokens(rule["pointer"]):
+        if isinstance(value, dict):
+            value = value.get(token)
+        elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
+            value = value[int(token)]
+        else:
+            value = None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        value = None
+    passed = value is not None and abs(value - rule["expected"]) <= rule["tolerance"]
+    if not passed:
+        what = "there is no number there" if value is None else f"it is {value:.6g}"
+        issues.append(
+            Issue(
+                "verify.rule_failed",
+                f"/rules/{index}",
+                f"{rule['pointer']} of the result must be {rule['expected']:.6g} ± "
+                f"{rule['tolerance']:g}; {what}",
+            )
+        )
+    return {
+        "rule": "result",
+        "block": None,
+        "pointer": rule["pointer"],
+        "expected": rule["expected"],
+        "tolerance": rule["tolerance"],
+        "status": "passed" if passed else "failed",
+        "values": [value],
+    }
 
 
 RATES = {

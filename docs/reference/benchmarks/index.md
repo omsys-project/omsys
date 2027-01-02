@@ -57,6 +57,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Order of the Crank-Nicolson scheme in time](heat_transfer/time_order_crank_nicolson.md) | temperature L2 rate in time 2 ± 0.1; temperature nodal error ≤ 0.001 K at t = 1 s |
 | [Order of the implicit Euler scheme in time](heat_transfer/time_order_implicit_euler.md) | temperature L2 rate in time 1 ± 0.1; temperature nodal error ≤ 0.05 K at t = 1 s |
 | [Two slabs in contact that cool together](heat_transfer/two_slabs.md) | temperature L2 rate 2 ± 0.1 |
+| [The spread of a wall's temperature from an uncertain conductivity and temperature](heat_transfer/uncertain_wall.md) | statistics mean 403.972 ± 0.45; statistics standard_deviation 21.5594 ± 2.2; statistics correlations k -0.957333 ± 0.021; statistics mean 300 ± 0.27; statistics standard_deviation 5 ± 0.58; statistics percentiles p5 291.776 ± 1.6 |
 | [A conductivity that varies with the position](heat_transfer/varying_conductivity.md) | temperature L2 rate 2 ± 0.1 |
 | [A thin thermal layer at a wall, on a mesh that is finer there](heat_transfer/wall_layer.md) | temperature L2 error ≤ 0.21 K·m^(d/2) |
 | [A thin strip bent far over by a force at its end](hyperelasticity/bent_strip.md) | end_x ≤ 0.002 relative; end_y ≤ 0.002 relative |

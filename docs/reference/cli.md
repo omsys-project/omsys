@@ -24,10 +24,11 @@ omsys study CASE --quantity TEXT... [--levels N] [--ratio R] [--backend NAME] [-
                                                solve a case on coarser meshes too and estimate
                                                the error of its own
 omsys sweep CASE --vary NAME=VALUES... --quantity TEXT... [--backend NAME] [--output DIR] [--wall-time TIME]
+omsys uncertainty CASE --vary NAME=DISTRIBUTION... --quantity TEXT... [--samples N] [--seed N] [--backend NAME] [--output DIR] [--wall-time TIME]
                                                solve a case for every combination of some of
                                                its parameters' values
 omsys start COMMAND FILE [the options of COMMAND]
-                                               start a run, verification, study or sweep as a job
+                                               start a command that solves as a job
 omsys status [JOB] [--wait TIME]               tell a job's state, step and outcome, or list them
 omsys logs JOB [--file NAME] [--lines N]       print the end of one of a job's logs
 omsys cancel JOB                               stop a job and the engines it started
@@ -134,9 +135,35 @@ Each `--vary` names a parameter of the case and its values. With more than one, 
 
 Every point is checked before the first is solved. Each has a run directory of its own, `point-<n>`, and its case in `cases/`. A point that fails gives the error `sweep.point_failed` and no values, and the others are solved all the same. The table of parameters and quantities is in `sweep.csv`, `sweep.json` and the report, `sweep.md` and `sweep.html`.
 
+## Uncertainty
+
+`omsys uncertainty` gives the spread of a result when some [parameters](parameters.md) are uncertain ([ADR 0132](../adr/0132-uncertainty.md)):
+
+```bash
+omsys uncertainty case.yaml --vary "k=normal(45 W/(m*K), 3 W/(m*K))" --vary "size=uniform(9 mm, 11 mm)" --quantity "max temperature"
+```
+
+| Distribution | Its values |
+|---|---|
+| `normal(MEAN, DEVIATION)` | the mean and the standard deviation, in the same unit |
+| `uniform(LOW, HIGH)` | the limits, in the same unit |
+| `lognormal(MEDIAN, S)` | the median, and the standard deviation of the logarithm, without a unit: with 0.1, about two thirds lie within 10 % of the median |
+
+The parameters are independent of each other. The case is solved for 50 samples unless `--samples` says otherwise, 10 to 1000, each in a run directory of its own. They are drawn as a Latin hypercube: each distribution is cut into as many equally likely parts as there are samples, and each part is drawn from once. The same `--seed` draws the same samples; it is 1 by default.
+
+For each quantity the result, also in `uncertainty.json`, `uncertainty.csv` and the report, has:
+
+- **`mean` and its `standard_error`:** the error that comes from having only so many samples. Four times the samples halve it.
+- **`standard_deviation`, `minimum`, `maximum`** and the `percentiles` below which 5 %, 50 % and 95 % of the distribution lie.
+- **`correlations`** with each parameter: near 1 or -1 when the quantity follows it along a line, near 0 when it does not. Null when the quantity does not change.
+
+Every sample is checked before the first is solved: a normal distribution that reaches below 0 may give a conductivity that is not valid. A lognormal one never does. A sample that fails ends the command without statistics, since those of the others would leave out a part of the distribution.
+
+The spread comes from the given parameters alone. A [mesh study](#mesh-studies) says how large the error of the mesh is.
+
 ## Jobs
 
-`omsys start` runs `omsys run`, `omsys verify`, `omsys study` or `omsys sweep` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
+`omsys start` runs `omsys run`, `omsys verify`, `omsys study`, `omsys sweep` or `omsys uncertainty` in the background, in a process that outlives the terminal, and returns the job's name ([ADR 0087](../adr/0087-asynchronous-jobs.md)):
 
 ```bash
 omsys start run case.yaml --backend fenicsx

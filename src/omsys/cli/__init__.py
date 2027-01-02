@@ -27,6 +27,7 @@ from omsys.model.errors import Issue
 from omsys.pipeline.internal.credibility import OF_THE_CASE
 from omsys.pipeline.internal.query import SAMPLES
 from omsys.pipeline.internal.study import LEVELS, RATIO
+from omsys.pipeline.internal.uncertainty import DRAWS, SEED
 
 from . import commands
 from .commands import Outcome
@@ -261,6 +262,13 @@ def _text_verify(result: dict[str, Any]) -> None:
                 f" {rule['expected']} ± {rule['tolerance']}: {order}"
             )
             continue
+        if rule["rule"] == "result":
+            values = ", ".join("-" if v is None else f"{v:.6g}" for v in rule["values"])
+            print(
+                f"  {rule['status']}: {rule['pointer']}, {rule['expected']:.6g}"
+                f" ± {rule['tolerance']:.3g}: {values}"
+            )
+            continue
         if rule["rule"] == "point_value":
             values = ", ".join("-" if v is None else f"{v:.6g}" for v in rule["values"])
             print(
@@ -321,6 +329,24 @@ def _text_sweep(result: dict[str, Any]) -> None:
             shown = "not measured" if value is None else f"{value:.6g}{unit}"
             print(f"    {column['quantity']}: {shown}")
     print(f"table: {Path(result['directory']) / 'sweep.csv'}")
+
+
+def _text_uncertainty(result: dict[str, Any]) -> None:
+    print(f"{result['status']}: {result['case']}")
+    print(f"  {result['samples']} samples, seed {result['seed']}")
+    for q in result["quantities"]:
+        unit = "" if q["unit"] is None else f" {q['unit']}"
+        s = q["statistics"]
+        if s is None:
+            print(f"  {q['quantity']}: no statistics, since a sample did not give its values")
+            continue
+        low, middle, high = s["percentiles"].values()
+        print(f"  {q['quantity']}: {s['mean']:.6g} ± {s['standard_error']:.2g}{unit} (mean)")
+        print(f"    standard deviation {s['standard_deviation']:.3g}{unit}")
+        print(f"    5 %, 50 % and 95 %: {low:.6g}, {middle:.6g}, {high:.6g}{unit}")
+        for name, r in s["correlations"].items():
+            print(f"    correlation with {name}: {'-' if r is None else f'{r:.2f}'}")
+    print(f"table: {Path(result['directory']) / 'uncertainty.csv'}")
 
 
 def _text_compare(result: dict[str, Any]) -> None:
@@ -476,6 +502,7 @@ _TEXT: dict[str, Callable[[dict[str, Any]], None]] = {
     "verify": _text_verify,
     "study": _text_study,
     "sweep": _text_sweep,
+    "uncertainty": _text_uncertainty,
     "compare": _text_compare,
     "query": _text_query,
     "picture": _text_picture,
@@ -545,6 +572,18 @@ def _call(args: argparse.Namespace) -> Outcome:
             backend=args.backend,
             wall_time=args.wall_time,
         )
+    if command == "uncertainty":
+        output = None if args.output is None else Path(args.output)
+        return commands.uncertainty(
+            Path(args.case),
+            vary=args.vary,
+            quantities=args.quantity,
+            samples=args.samples,
+            seed=args.seed,
+            output=output,
+            backend=args.backend,
+            wall_time=args.wall_time,
+        )
     if command == "compare":
         output = None if args.output is None else Path(args.output)
         return commands.compare(
@@ -585,6 +624,8 @@ def _call(args: argparse.Namespace) -> Outcome:
             levels=args.levels,
             ratio=args.ratio,
             vary=args.vary,
+            samples=args.samples,
+            seed=args.seed,
         )
     if command == "status":
         return commands.status(args.job, wait=args.wait)
@@ -604,13 +645,26 @@ def _coordinate(text: str) -> float | str:
         return text
 
 
-def _vary_argument(p: argparse.ArgumentParser, when: str) -> None:
+_VALUES = (
+    'a parameter of the case and its values, such as "size=5 mm, 10 mm"; give it once per '
+    "parameter, and every combination is solved"
+)
+_DISTRIBUTION = (
+    'an uncertain parameter of the case and its distribution: "k=normal(45 W/(m*K), 3 W/(m*K))" '
+    'with the mean and the standard deviation, "size=uniform(9 mm, 11 mm)" with the limits, or '
+    '"k=lognormal(45 W/(m*K), 0.1)" with the median and the standard deviation of the logarithm; '
+    "give it once per parameter"
+)
+
+
+def _vary_argument(p: argparse.ArgumentParser, help: str) -> None:
+    p.add_argument("--vary", action="append", metavar="NAME=VALUES", help=help)
+
+
+def _sample_arguments(p: argparse.ArgumentParser, when: str) -> None:
+    p.add_argument("--samples", type=int, help=f"{when}how many samples (default: {DRAWS})")
     p.add_argument(
-        "--vary",
-        action="append",
-        metavar="NAME=VALUES",
-        help=f'{when}a parameter of the case and its values, such as "size=5 mm, 10 mm"; give it '
-        "once per parameter, and every combination is solved",
+        "--seed", type=int, help=f"{when}the same seed draws the same samples (default: {SEED})"
     )
 
 
@@ -764,13 +818,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
     p = command("sweep", "solve a case for every combination of some parameters' values")
     p.add_argument("case", help="the case file, with the values to vary under `parameters`")
-    _vary_argument(p, "")
+    _vary_argument(p, _VALUES)
     _quantity_argument(p, "")
     p.add_argument("--backend", help="the backend to use; needed when several are installed")
     p.add_argument(
         "--output", "-o", help="the new directory for its runs (default: runs/<case>-<n>)"
     )
     p.add_argument("--wall-time", help='each point\'s wall time, at most the limit, e.g. "10 min"')
+    p = command("uncertainty", "give the spread of a case's results from uncertain parameters")
+    p.add_argument("case", help="the case file, with the uncertain values under `parameters`")
+    _vary_argument(p, _DISTRIBUTION)
+    _quantity_argument(p, "")
+    _sample_arguments(p, "")
+    p.add_argument("--backend", help="the backend to use; needed when several are installed")
+    p.add_argument(
+        "--output", "-o", help="the new directory for its runs (default: runs/<case>-<n>)"
+    )
+    p.add_argument("--wall-time", help='each sample\'s wall time, at most the limit, e.g. "10 min"')
     p = command("compare", "run a benchmark on several backends and report them side by side")
     p.add_argument("benchmark", help="the benchmark file")
     p.add_argument(
@@ -782,16 +846,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", "-o", help="the new directory for the runs (default: runs/<benchmark>-<n>)"
     )
     p.add_argument("--wall-time", help='each level\'s wall time, at most the limit, e.g. "10 min"')
-    p = command("start", "start a run, verification, study or sweep as a job and return at once")
-    p.add_argument("job_command", metavar="COMMAND", help="run, verify, study or sweep")
+    p = command("start", "start a command that solves as a job and return at once")
+    p.add_argument("job_command", metavar="COMMAND", help=", ".join(commands.JOB_COMMANDS))
     p.add_argument("file", help="the case file, or the benchmark file for verify")
     p.add_argument("--backend", help="as for the command started")
     p.add_argument("--output", "-o", help="the new directory to write into, as for the command")
     p.add_argument("--wall-time", help="as for the command started")
     p.add_argument("--retry-alternatives", action="store_true", help="for run: as for `omsys run`")
-    _quantity_argument(p, "for study and sweep: ")
+    _quantity_argument(p, "for study, sweep and uncertainty: ")
     _study_arguments(p, "for study: ")
-    _vary_argument(p, "for sweep: ")
+    _vary_argument(p, "for sweep and uncertainty: as for the command")
+    _sample_arguments(p, "for uncertainty: ")
     p = command("status", "tell a job's state, step and outcome, or list every job")
     p.add_argument("job", nargs="?", help="the job, as `omsys start` named it")
     p.add_argument("--wait", help='wait up to this long for the job to end, e.g. "5 min"')

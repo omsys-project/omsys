@@ -38,7 +38,7 @@ physics:
 
 ## Several values
 
-[`omsys sweep`](cli.md#sweeps) solves the case for several values of its parameters.
+[`omsys sweep`](cli.md#sweeps) solves the case for several values of its parameters, and [`omsys uncertainty`](cli.md#uncertainty) for samples of their distributions.
 
 ## Errors
 

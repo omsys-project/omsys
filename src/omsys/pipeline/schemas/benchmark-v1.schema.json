@@ -100,6 +100,10 @@
         }
       }
     },
+    "command": {
+      "description": "Runs the case through a command that makes its result from many runs, in place of the runs of `refinement`, and judges that result by `result` rules (ADR 0132). Its settings are those of the command.",
+      "$ref": "#/$defs/uncertainty"
+    },
     "rules": {
       "type": "array",
       "minItems": 1,
@@ -117,7 +121,8 @@
               "max_error",
               "point_value",
               "profile",
-              "mesh_study"
+              "mesh_study",
+              "result"
             ]
           }
         },
@@ -210,6 +215,21 @@
             },
             "then": {
               "$ref": "#/$defs/mesh_study"
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "rule"
+              ],
+              "properties": {
+                "rule": {
+                  "const": "result"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/result"
             }
           }
         ]
@@ -739,6 +759,80 @@
           "exclusiveMinimum": 0
         },
         "tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reason": {
+          "description": "Why this rate or tolerance holds.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "uncertainty": {
+      "description": "`omsys uncertainty`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "vary",
+        "quantities",
+        "samples",
+        "seed"
+      ],
+      "properties": {
+        "name": {
+          "const": "uncertainty"
+        },
+        "vary": {
+          "description": "The distribution of each uncertain parameter, such as `k=uniform(1 W/(m*K), 2 W/(m*K))`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "quantities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "samples": {
+          "type": "integer"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      }
+    },
+    "result": {
+      "description": "A number of the command's result must be `expected` ± `tolerance` (ADR 0132).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "pointer",
+        "expected",
+        "tolerance",
+        "reason"
+      ],
+      "properties": {
+        "rule": {
+          "const": "result"
+        },
+        "pointer": {
+          "description": "The number, as a JSON Pointer into the command's result, such as `/quantities/0/statistics/mean`.",
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)+$"
+        },
+        "expected": {
+          "description": "Its exact value in SI units, which follows from `exact`.",
+          "type": "number"
+        },
+        "tolerance": {
+          "description": "The largest difference, in the same unit.",
           "type": "number",
           "exclusiveMinimum": 0
         },

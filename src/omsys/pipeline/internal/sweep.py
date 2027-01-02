@@ -31,7 +31,6 @@ from .report import Block, Code, Heading, Paragraph, Table, Text, number, to_htm
 from .run import Backends, Component, RunResult, claim, run_case
 from .study import InvalidQuantity, Quantity, measure, parse_quantity
 
-FILES = ("sweep.json", "sweep.csv", "sweep.md", "sweep.html")
 MOST_POINTS = 1000
 """The most runs one sweep makes."""
 
@@ -96,7 +95,7 @@ def _points(vary: Sequence[str]) -> list[dict[str, float | str]]:
     ]
 
 
-def _cases(
+def cases_of(
     text: str, points: Sequence[dict[str, float | str]], directory: Path
 ) -> tuple[list[Any], list[Issue]]:
     """Return the case as written for each point, or the issues of the first that is invalid."""
@@ -152,6 +151,52 @@ def _shown(value: float | str) -> str:
     return value if isinstance(value, str) else number(value)
 
 
+class Points:
+    """Solves points of one case, each in a run directory of its own, and measures them."""
+
+    def __init__(
+        self,
+        directory: Path,
+        source: Path,
+        asked: Sequence[Quantity],
+        *,
+        mesher: Component,
+        backend: Backends,
+        limits: Limits | None,
+        requested_wall_time: float | None,
+    ) -> None:
+        """Solve into ``directory``; the files a case names are found from ``source``."""
+        self.directory = directory
+        self.asked = asked
+        self.columns: list[dict[str, Any]] = [{"quantity": q.text, "unit": None} for q in asked]
+        self.rows: list[dict[str, Any]] = []
+        self.issues: list[Issue] = []
+        self._run: dict[str, Any] = {
+            "mesher": mesher,
+            "backend": backend,
+            "limits": limits,
+            "requested_wall_time": requested_wall_time,
+            "source_directory": source,
+        }
+
+    def solve(self, point: dict[str, float | str], case: Any) -> dict[str, Any]:
+        """Solve ``case``, the next point, and return its row: its run and its values."""
+        n = len(self.rows) + 1
+        file = self.directory / "cases" / f"point-{n}.json"
+        file.write_text(json.dumps(case, indent=2) + "\n", "utf-8")
+        run = run_case(file, self.directory / f"point-{n}", **self._run)
+        values, found = _measured(n, run, self.asked, self.columns)
+        self.issues += found
+        row = {
+            "directory": f"point-{n}",
+            "status": run.record["status"],
+            "parameters": point,
+            "values": values,
+        }
+        self.rows.append(row)
+        return row
+
+
 def sweep_case(
     case_file: Path,
     directory: Path,
@@ -176,47 +221,35 @@ def sweep_case(
     except (InvalidSweep, InvalidQuantity, ReaderUnavailable) as err:
         return SweepResult(None, [err.issue])
     source = case_file.absolute().parent
-    cases, issues = _cases(case_file.read_text("utf-8"), points, source)
+    cases, issues = cases_of(case_file.read_text("utf-8"), points, source)
     if issues:
         return SweepResult(None, issues)
     directory = directory.absolute()
     claim(directory, "sweep", "cases")
-    rows: list[dict[str, Any]] = []
+    made = Points(
+        directory,
+        source,
+        asked,
+        mesher=mesher,
+        backend=backend,
+        limits=limits,
+        requested_wall_time=requested_wall_time,
+    )
     record: dict[str, Any] = {
         "status": "failed",
         "case": str(case_file),
         "directory": str(directory),
         "parameters": list(points[0]),
-        "quantities": [{"quantity": q.text, "unit": None} for q in asked],
-        "points": rows,
+        "quantities": made.columns,
+        "points": made.rows,
     }
-    for n, (point, case) in enumerate(zip(points, cases, strict=True), start=1):
-        file = directory / "cases" / f"point-{n}.json"
-        file.write_text(json.dumps(case, indent=2) + "\n", "utf-8")
-        run = run_case(
-            file,
-            directory / f"point-{n}",
-            mesher=mesher,
-            backend=backend,
-            limits=limits,
-            requested_wall_time=requested_wall_time,
-            source_directory=source,
-        )
-        values, found = _measured(n, run, asked, record["quantities"])
-        issues += found
-        rows.append(
-            {
-                "directory": f"point-{n}",
-                "status": run.record["status"],
-                "parameters": point,
-                "values": values,
-            }
-        )
+    for point, case in zip(points, cases, strict=True):
+        made.solve(point, case)
         _write(directory, record)  # after each, so a sweep that is stopped keeps what it found
-    if not any(i.severity == "error" for i in issues):
+    if not any(i.severity == "error" for i in made.issues):
         record["status"] = "done"
         _write(directory, record)
-    return SweepResult(record, issues)
+    return SweepResult(record, made.issues)
 
 
 def _measured(
@@ -247,14 +280,14 @@ def _measured(
 # --- the files -----------------------------------------------------------------------------
 
 
-def _with_unit(column: dict[str, Any]) -> str:
+def with_unit(column: dict[str, Any]) -> str:
+    """Return the quantity as a heading, with its unit."""
     unit = column["unit"]
     return str(column["quantity"]) + ("" if unit is None else f" ({unit})")
 
 
-def sweep_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
-    """Return the report's title and its blocks."""
-    title = f"Sweep: {Path(record['case']).name}"
+def points_table(record: dict[str, Any], names: Sequence[str]) -> Table:
+    """Return the points as a table of the report."""
     rows: list[tuple[Text, ...]] = [
         (
             (Code(point["directory"]),),
@@ -264,12 +297,13 @@ def sweep_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         )
         for point in record["points"]
     ]
-    header = (
-        "Point",
-        "Status",
-        *record["parameters"],
-        *(_with_unit(column) for column in record["quantities"]),
-    )
+    header = ("Point", "Status", *names, *(with_unit(c) for c in record["quantities"]))
+    return Table(header, tuple(rows))
+
+
+def sweep_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
+    """Return the report's title and its blocks."""
+    title = f"Sweep: {Path(record['case']).name}"
     return title, [
         Heading(1, title),
         Paragraph(
@@ -278,35 +312,49 @@ def sweep_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
                 "directory of its own, with its checks.",
             )
         ),
-        Table(header, tuple(rows)),
+        points_table(record, record["parameters"]),
     ]
 
 
-def _table(record: dict[str, Any]) -> str:
+def table_of(record: dict[str, Any], names: Sequence[str]) -> str:
+    """Return the points as CSV: each one's parameters ``names`` and its values."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    columns = [_with_unit(column) for column in record["quantities"]]
-    writer.writerow(["point", "status", *record["parameters"], *columns])
+    columns = [with_unit(column) for column in record["quantities"]]
+    writer.writerow(["point", "status", *names, *columns])
     for point in record["points"]:
-        given = [point["parameters"][name] for name in record["parameters"]]
+        given = [point["parameters"][name] for name in names]
         found = ["" if v is None else repr(v) for v in point["values"]]
         writer.writerow([point["directory"], point["status"], *given, *found])
     return out.getvalue()
 
 
-def _write(directory: Path, record: dict[str, Any]) -> None:
-    title, blocks = sweep_blocks(record)
-    source = "sweep.json", "ADR 0126"
-    texts = (
-        json.dumps(record, indent=2, allow_nan=False) + "\n",
-        _table(record),
-        to_markdown(blocks, source),
-        to_html(blocks, title, source),
-    )
-    for name, text in zip(FILES, texts, strict=True):
-        temporary = directory / (name + ".tmp")
+def write_files(
+    directory: Path,
+    stem: str,
+    record: dict[str, Any],
+    table: str,
+    report: tuple[str, list[Block]],
+    decided: str,
+) -> None:
+    """Write the record, its table and its report as ``stem`` with each ending."""
+    title, blocks = report
+    source = f"{stem}.json", decided
+    texts = {
+        "json": json.dumps(record, indent=2, allow_nan=False) + "\n",
+        "csv": table,
+        "md": to_markdown(blocks, source),
+        "html": to_html(blocks, title, source),
+    }
+    for ending, text in texts.items():
+        temporary = directory / f"{stem}.{ending}.tmp"
         temporary.write_text(text, "utf-8")
-        os.replace(temporary, directory / name)
+        os.replace(temporary, directory / f"{stem}.{ending}")
+
+
+def _write(directory: Path, record: dict[str, Any]) -> None:
+    table = table_of(record, record["parameters"])
+    write_files(directory, "sweep", record, table, sweep_blocks(record), "ADR 0126")
 
 
 register(
@@ -320,19 +368,20 @@ register(
     ErrorCode(
         "sweep.unknown_parameter",
         "error",
-        "The case has no parameter of the name the sweep varies.",
+        "The case has no parameter of the name to vary.",
         "Name the value under `parameters` in the case, and write `${name}` where it goes.",
     ),
     ErrorCode(
         "sweep.unused_parameter",
         "error",
-        "Nothing in the case uses the parameter the sweep varies, so every run would be the same.",
+        "Nothing in the case uses the parameter to vary, so every run would be the same.",
         "Write `${name}` where the value goes.",
     ),
     ErrorCode(
         "sweep.point_failed",
         "error",
-        "The case could not be solved at one point of the sweep.",
-        "Read the issues of that point's run. The other points are not affected.",
+        "The case could not be solved for one point of a sweep, or for one sample of an "
+        "uncertainty run.",
+        "Read the issues of that point's run. A sweep solves the other points all the same.",
     ),
 )

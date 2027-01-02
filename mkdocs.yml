@@ -108,6 +108,7 @@ nav:
           - reference/benchmarks/heat_transfer/pipe_template.md
           - reference/benchmarks/heat_transfer/two_slabs.md
           - reference/benchmarks/heat_transfer/varying_conductivity.md
+          - reference/benchmarks/heat_transfer/uncertain_wall.md
           - reference/benchmarks/heat_transfer/wall_layer.md
           - reference/benchmarks/heat_transfer/submicron_square.md
           - reference/benchmarks/heat_transfer/tilted_cylinder.md

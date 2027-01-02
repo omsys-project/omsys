@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from omsys.model.dimensions import DIMENSIONS
+from omsys.model.pointers import tokens
 from omsys.model.schema import load_schema
 from omsys.model.validation import validate_case_text
 from omsys.pipeline.internal.verification import load_benchmark
@@ -27,6 +28,7 @@ RULE_NAMES = {
     "point_value": "Published value",
     "profile": "Published profile",
     "mesh_study": "Mesh study",
+    "result": "Result of the command",
 }
 NORMS = {"l2": "L2", "nodal": "nodal", "in_time": "in time"}
 
@@ -272,11 +274,22 @@ def _inputs(case_file: Path) -> list[str]:
 def _levels(data: dict[str, Any]) -> list[str]:
     refinement = data.get("refinement")
     if refinement is None:
-        return ["The case runs once, as written."]
+        return _command(data.get("command"))
     values = ", ".join(f"`{v}`" for v in refinement["values"])
     return [
         f"The case runs once per value of `{refinement['pointer']}`: {values}.",
     ]
+
+
+def _command(command: dict[str, Any] | None) -> list[str]:
+    if command is None:
+        return ["The case runs once, as written."]
+    settings = []
+    for name, value in command.items():
+        if name != "name":
+            shown = ", ".join(map(_code, value)) if isinstance(value, list) else _code(str(value))
+            settings.append(f"- {name}: {shown}")
+    return [f"`omsys {command['name']}` solves the case many times, with:", "", *settings]
 
 
 def _tolerance(rule: dict[str, Any], field: str | None = None) -> str:
@@ -316,11 +329,22 @@ def _rule(rule: dict[str, Any], fields: dict[str, str]) -> str:
             f" exact value {rule['value']:.10g} (SI) within the GCI | {rule['expected']:g} |"
             f" {_tolerance(rule)} | {_cell(rule['reason'])} |"
         )
+    if rule["rule"] == "result":
+        return (
+            f"| {RULE_NAMES['result']} | {_subject(rule, 'pointer')} | its exact value |"
+            f" {rule['expected']:.10g} | {_tolerance(rule)} | {_cell(rule['reason'])} |"
+        )
     expected = f"{rule['expected']:g}" if "expected" in rule else ""
     return (
         f"| {RULE_NAMES[rule['rule']]} | {_subject(rule, 'field')} | {NORMS[rule['norm']]} |"
         f" {expected} | {_tolerance(rule)} | {_cell(rule['reason'])} |"
     )
+
+
+def _result_name(pointer: str) -> str:
+    """Return the last names of the pointer, such as ``percentiles p5``, without its numbers."""
+    names = [token for token in tokens(pointer) if not token.isdigit()]
+    return " ".join(names[1:] or names)
 
 
 def _summary(rule: dict[str, Any], fields: dict[str, str]) -> str:
@@ -330,6 +354,8 @@ def _summary(rule: dict[str, Any], fields: dict[str, str]) -> str:
         what = [rule["value"], _tolerance(rule)]
     elif rule["rule"] == "mesh_study":
         what = [f"mesh study of {rule['quantity']}, order {rule['expected']:g}", _tolerance(rule)]
+    elif rule["rule"] == "result":
+        what = [_result_name(rule["pointer"]), f"{rule['expected']:.6g}", _tolerance(rule)]
     elif rule["rule"] == "max_error":
         what = [rule["field"], NORMS[rule["norm"]], "error", _tolerance(rule)]
     else:

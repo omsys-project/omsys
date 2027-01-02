@@ -56,6 +56,7 @@ rules:
     - **`experimental`:** measured data in a file next to the benchmark (`data`), with its `source` (`authors`, `title`, `publication`, `year`, and a `doi` or a `url`), its `location` in the source (a table or a figure), its `uncertainty` and its `licence`, which must allow the data to be redistributed in the repository. The schema refuses an experimental reference without them. The rule comparing results with data at measured points does not exist yet, so an experimental benchmark is valid against the schema but cannot be verified.
     - **`published`:** the target values a standard benchmark publishes, such as NAFEMS LE1. It gives the `source` (`authors`, `title`, `publication`, `year`, and a `doi` or `url` when there is one) and the `values`: each with a `name`, its `field`, the `component` as the result file holds them (left out for a field of one component), the `point` in metres, which must be a node of the mesh, the `value` in the field's SI unit (not 0) and its `location` in the source ([ADR 0072](../adr/0072-published-benchmark-values.md)). It gives `profiles` as well, or instead: each with a `name`, `field`, `component` and `location`, its `points`, which need not be nodes, and one of the `values` per point, 0 allowed ([ADR 0085](../adr/0085-published-profiles.md)).
 - **`refinement`, optional:** the JSON pointer of a value the case sets, and the values to run it with, one run each. Without it, the case runs once as written.
+- **`command`, optional, in place of `refinement`:** a command that makes its result from many runs, with its settings. So far [`uncertainty`](cli.md#uncertainty), with `vary`, `quantities`, `samples` and `seed` ([ADR 0132](../adr/0132-uncertainty.md)).
 - **`rules`:** each with its tolerance and the reason for it. Changing a tolerance needs review ([ADR 0032](../adr/0032-benchmark-tolerances.md)).
 - **`source`:** where the reference and the expected behaviour come from.
 
@@ -69,6 +70,7 @@ rules:
 | `point_value` | At every level, the field at a published value's point differs from it by at most `tolerance`, relative to it |
 | `profile` | At every level, the field at every point of a published profile differs from the value there by at most `tolerance`, in the field's SI unit |
 | `mesh_study` | A [mesh study](cli.md#mesh-studies) of `quantity` over the levels observes the order `expected` ± `tolerance`, and holds the exact `value` within its grid convergence index |
+| `result` | The number at `pointer` in the result of the `command` is `expected` ± `tolerance`, in SI units |
 
 The rate between two consecutive levels is
 
@@ -80,6 +82,8 @@ rate = log(e1 / e2) / log(h1 / h2)
 - **`temporal_rate`:** h is the level's time step, the SI value its run record shows for `/solver/time/step`. Each level must have a shorter step than the one before.
 
 `mesh_study` needs three levels or more. Its `value` is in SI units and follows from `exact`.
+
+A benchmark with a `command` has only `result` rules, and one without it none. The command runs once, as one level, into `level-1/`.
 
 `max_error` takes a `norm`, and an optional `time` in seconds, the time of the step to measure; without it, the last step:
 

@@ -99,7 +99,7 @@ returns this list.
 | `job.not_started` | error | The process of a job ended, or did nothing, before the job began. | Report it as a fault in omsys, with the message. |
 | `job.still_stopping` | warning | The job was asked to stop and is still stopping its engines. | Ask for its status again. |
 | `job.unknown` | error | There is no job with this name. | Use a name `omsys status` lists. |
-| `job.unknown_command` | error | Only a run, a verification, a mesh study or a sweep can be started as a job. | Start `run`, `verify`, `study` or `sweep`; the other commands answer at once. |
+| `job.unknown_command` | error | Only a command that solves can be started as a job. | Start `run`, `verify`, `study`, `sweep` or `uncertainty`; the other commands answer at once, and `compare` cannot be a job. |
 | `job.unknown_log` | error | The job has no log with this name. | Use one of the names in `alternatives`. |
 | `limits.disk_exceeded` | error | The run wrote more to disk than the user's limit allows, and was stopped. | Make the case smaller, or raise `disk` under [limits] in the configuration. |
 | `limits.ranks_exceeded` | error | The case asks for more MPI ranks than the user's limits allow. | Lower `resources.ranks`, or raise `ranks` under [limits] in the configuration. |
@@ -225,12 +225,13 @@ returns this list.
 | `study.no_mesh` | error | A dynamic system has no mesh, so there is nothing to refine. | Use `omsys run`, which checks how much the result depends on the tolerance. |
 | `study.not_refined` | error | Two meshes of the study are nearly the same. | Something other than `mesh.size` sets the elements: use a smaller size, or a geometry file without sizes of its own. |
 | `sweep.invalid_request` | error | A sweep needs parameters with their values, and a quantity to measure. | Vary a parameter as `size=5 mm, 10 mm`, each parameter and each value once, and name a quantity such as `max temperature`. |
-| `sweep.point_failed` | error | The case could not be solved at one point of the sweep. | Read the issues of that point's run. The other points are not affected. |
-| `sweep.unknown_parameter` | error | The case has no parameter of the name the sweep varies. | Name the value under `parameters` in the case, and write `${name}` where it goes. |
-| `sweep.unused_parameter` | error | Nothing in the case uses the parameter the sweep varies, so every run would be the same. | Write `${name}` where the value goes. |
+| `sweep.point_failed` | error | The case could not be solved for one point of a sweep, or for one sample of an uncertainty run. | Read the issues of that point's run. A sweep solves the other points all the same. |
+| `sweep.unknown_parameter` | error | The case has no parameter of the name to vary. | Name the value under `parameters` in the case, and write `${name}` where it goes. |
+| `sweep.unused_parameter` | error | Nothing in the case uses the parameter to vary, so every run would be the same. | Write `${name}` where the value goes. |
 | `system.no_scale` | error | A state starts from 0 and has no `scale`, so nothing says what size of error matters. | Give `scale`, a typical size of the state. |
 | `system.reserved_name` | error | A state or a constant has a name that already means something in a rate, such as `t` or `pi`, or that another one has. | Give it another name. |
 | `system.wrong_dimension` | error | A rate does not have the dimension of its state over time, or adds up what has different dimensions. | Check the units of the constants, and that no factor is missing. |
+| `uncertainty.invalid_request` | error | An uncertainty run needs a distribution for each uncertain parameter, a quantity to measure, and 10 to 1000 samples. | Write a distribution as `k=normal(45 W/(m*K), 3 W/(m*K))`, `size=uniform(9 mm, 11 mm)` or `k=lognormal(45 W/(m*K), 0.1)`, one for each parameter. |
 | `units.bare_number` | warning | A plain number, read as SI (reported in strict mode only). | Give the value with a unit to make it explicit. |
 | `units.below_absolute_zero` | error | An absolute temperature is below 0 K. | Give a temperature of at least 0 K. |
 | `units.delta_for_absolute` | error | A temperature-difference unit is used for an absolute temperature. | Use K, degC or degF. |

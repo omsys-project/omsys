@@ -55,9 +55,10 @@ compares none with measured data. Then query `stats`, `probe`, `line` or `integr
 the numbers you need rather than estimating them, and look at a `picture` of a field to
 see whether it is what was meant. For a number that matters, `study` the
 case on coarser meshes too, and give the number with the error of its mesh. To see how
-a number depends on a value, name the value under `parameters` and `sweep` it. With
+a number depends on a value, name the value under `parameters` and `sweep` it; when
+the value is uncertain, give `uncertainty` its distribution. With
 `retry_alternatives`, a failed solve is tried again with the settings the case leaves
-open; every attempt is recorded. A `run`, `verify`, `study` or `sweep` that may take longer than
+open; every attempt is recorded. A command that solves and may take longer than
 your client waits for a tool: `start` it as a job, follow it with `status` (its `wait`
 returns as soon as the job ends) and `logs`, and `cancel` it if it goes wrong; the
 finished job's `outcome` is the document the command would have returned. omsys reports
@@ -71,6 +72,7 @@ TOOL_NAMES = (
     "report",
     "study",
     "sweep",
+    "uncertainty",
     "verify",
     "compare",
     "query",
@@ -128,6 +130,16 @@ VARY = Annotated[
     _shown(
         "The parameters to vary, each as `NAME=VALUE, VALUE, ...`, such as `size=5 mm, 10 mm`. "
         "The case names them under `parameters`. Every combination is solved."
+    ),
+]
+DISTRIBUTIONS = Annotated[
+    list[str],
+    _shown(
+        "The uncertain parameters, each with its distribution: "
+        "`k=normal(45 W/(m*K), 3 W/(m*K))` with the mean and the standard deviation, "
+        "`size=uniform(9 mm, 11 mm)` with the limits, or `k=lognormal(45 W/(m*K), 0.1)` with the "
+        "median and the standard deviation of the logarithm. The case names them under "
+        "`parameters`. Use what is known of the value; do not make a distribution up."
     ),
 ]
 STUDY_LEVELS = Annotated[int | None, _shown("How many meshes, 3 or more; 3 by default.")]
@@ -406,6 +418,50 @@ def build_server() -> MCPServer:
         )
 
     @server.tool(
+        title="Give the spread of a result from uncertain parameters",
+        description=(
+            "Solve a case for samples of its uncertain parameters and return, for each quantity, "
+            "its mean with the standard error, its standard deviation, its 5 %, 50 % and 95 % "
+            "percentiles and its correlation with each parameter. Every sample is checked before "
+            "the first is solved. It stops at one that fails, without statistics. The spread comes "
+            "from these parameters alone, not from the mesh or the model. `wall_time` bounds each "
+            "run."
+        ),
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def uncertainty(
+        case: CASE,
+        vary: DISTRIBUTIONS,
+        quantities: QUANTITIES,
+        samples: Annotated[int | None, _shown("10 to 1000; 50 by default.")] = None,
+        seed: Annotated[
+            int | None, _shown("The same seed draws the same samples; 1 by default.")
+        ] = None,
+        output: OUTPUT = None,
+        backend: BACKEND = None,
+        wall_time: WALL_TIME = None,
+    ) -> dict[str, Any]:
+        directory = None if output is None else Path(output)
+        return await _in_thread(
+            "uncertainty",
+            lambda: commands.uncertainty(
+                Path(case),
+                vary=vary,
+                quantities=quantities,
+                samples=samples,
+                seed=seed,
+                output=directory,
+                backend=backend,
+                wall_time=wall_time,
+            ),
+        )
+
+    @server.tool(
         title="Compare backends on a benchmark",
         description=(
             "Run a verification benchmark file on several backends, each into a folder "
@@ -577,12 +633,12 @@ def build_server() -> MCPServer:
         )
 
     @server.tool(
-        title="Start a run, a verification, a mesh study or a sweep as a job",
+        title="Start a command that solves as a job",
         description=(
-            "Start `run`, `verify`, `study` or `sweep` in a process of its own and return at once "
-            "with the job's name and the directory it writes into. The job goes on if this server "
-            "stops. `file` is the case file, or the benchmark file for `verify`; the "
-            "other arguments are those of the command. Refused with `limits.too_many_jobs` "
+            "Start `run`, `verify`, `study`, `sweep` or `uncertainty` in a process of its own and "
+            "return at once with the job's name and the directory it writes into. The job goes on "
+            "if this server stops. `file` is the case file, or the benchmark file for `verify`; "
+            "the other arguments are those of the command. Refused with `limits.too_many_jobs` "
             "when as many runs as the user's limit allows are going. Follow the job with "
             "`status` and `logs`; stop it with `cancel`."
         ),
@@ -603,13 +659,15 @@ def build_server() -> MCPServer:
             bool, _shown("For `run` only: as its argument of this name.")
         ] = False,
         quantities: Annotated[
-            list[str] | None, _shown("For `study` and `sweep`: as their argument of this name.")
+            list[str] | None, _shown("For `study`, `sweep` and `uncertainty`: as theirs.")
         ] = None,
         levels: Annotated[int | None, _shown("For `study` only.")] = None,
         ratio: Annotated[float | None, _shown("For `study` only.")] = None,
         vary: Annotated[
-            list[str] | None, _shown("For `sweep` only: as its argument of this name.")
+            list[str] | None, _shown("For `sweep` and `uncertainty`: as theirs.")
         ] = None,
+        samples: Annotated[int | None, _shown("For `uncertainty` only.")] = None,
+        seed: Annotated[int | None, _shown("For `uncertainty` only.")] = None,
     ) -> dict[str, Any]:
         directory = None if output is None else Path(output)
         return await _in_thread(
@@ -625,6 +683,8 @@ def build_server() -> MCPServer:
                 levels=levels,
                 ratio=ratio,
                 vary=vary,
+                samples=samples,
+                seed=seed,
             ),
         )
 

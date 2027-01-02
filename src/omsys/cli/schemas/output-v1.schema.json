@@ -36,6 +36,7 @@
         "report",
         "study",
         "sweep",
+        "uncertainty",
         "verify",
         "compare",
         "query",
@@ -324,6 +325,29 @@
               },
               {
                 "$ref": "#/$defs/sweep_result"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "uncertainty"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/uncertainty_result"
               }
             ]
           }
@@ -1995,6 +2019,54 @@
                     ]
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rule",
+                  "block",
+                  "pointer",
+                  "expected",
+                  "tolerance",
+                  "status",
+                  "values"
+                ],
+                "properties": {
+                  "rule": {
+                    "const": "result"
+                  },
+                  "block": {
+                    "description": "Null: the result is the command's.",
+                    "type": "null"
+                  },
+                  "pointer": {
+                    "description": "Where the number is in the command's result.",
+                    "type": "string"
+                  },
+                  "expected": {
+                    "type": "number"
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "failed"
+                    ]
+                  },
+                  "values": {
+                    "description": "The number found; null where there is none.",
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                }
               }
             ]
           }
@@ -2099,7 +2171,8 @@
                   "max_error",
                   "point_value",
                   "profile",
-                  "mesh_study"
+                  "mesh_study",
+                  "result"
                 ]
               },
               "block": {
@@ -3615,7 +3688,8 @@
             "run",
             "verify",
             "study",
-            "sweep"
+            "sweep",
+            "uncertainty"
           ]
         },
         "file": {
@@ -3667,7 +3741,8 @@
             "run",
             "verify",
             "study",
-            "sweep"
+            "sweep",
+            "uncertainty"
           ]
         },
         "file": {
@@ -3740,7 +3815,8 @@
             "run",
             "verify",
             "study",
-            "sweep"
+            "sweep",
+            "uncertainty"
           ]
         },
         "ok": {
@@ -3841,6 +3917,29 @@
                   },
                   {
                     "$ref": "#/$defs/sweep_result"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "uncertainty"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/uncertainty_result"
                   }
                 ]
               }
@@ -4374,6 +4473,199 @@
           "type": "array",
           "items": {
             "description": "One combination of values, and its run.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "directory",
+              "status",
+              "parameters",
+              "values"
+            ],
+            "properties": {
+              "directory": {
+                "description": "The run's, in the sweep's.",
+                "type": "string"
+              },
+              "status": {
+                "description": "As in the run's record.",
+                "type": "string"
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              },
+              "values": {
+                "description": "One for each quantity, in order; null where it could not be measured.",
+                "type": "array",
+                "items": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "uncertainty_result": {
+      "description": "The result of `omsys uncertainty`, also in `uncertainty.json` (ADR 0132).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "case",
+        "directory",
+        "parameters",
+        "samples",
+        "seed",
+        "quantities",
+        "points"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "done",
+            "failed"
+          ]
+        },
+        "case": {
+          "type": "string"
+        },
+        "directory": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "distribution"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "distribution": {
+                "description": "As it was given.",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "samples": {
+          "type": "integer"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "quantities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quantity",
+              "unit",
+              "statistics"
+            ],
+            "properties": {
+              "quantity": {
+                "type": "string"
+              },
+              "unit": {
+                "description": "Null when no point could be measured.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "statistics": {
+                "description": "Over all samples; null when one of them gave no value.",
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mean",
+                      "standard_deviation",
+                      "standard_error",
+                      "minimum",
+                      "maximum",
+                      "percentiles",
+                      "correlations"
+                    ],
+                    "properties": {
+                      "mean": {
+                        "type": "number"
+                      },
+                      "standard_deviation": {
+                        "description": "Of the samples, with n - 1.",
+                        "type": "number"
+                      },
+                      "standard_error": {
+                        "description": "Of the mean: the standard deviation over the square root of the number of samples. The mean of a Latin hypercube is at least about as good.",
+                        "type": "number"
+                      },
+                      "minimum": {
+                        "type": "number"
+                      },
+                      "maximum": {
+                        "type": "number"
+                      },
+                      "percentiles": {
+                        "description": "The values below which 5 %, 50 % and 95 % of the distribution lie, interpolated between samples.",
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "p5",
+                          "p50",
+                          "p95"
+                        ],
+                        "properties": {
+                          "p5": {
+                            "type": "number"
+                          },
+                          "p50": {
+                            "type": "number"
+                          },
+                          "p95": {
+                            "type": "number"
+                          }
+                        }
+                      },
+                      "correlations": {
+                        "description": "Pearson's correlation with each parameter; null when the quantity does not change.",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "description": "One sample, and its run.",
             "type": "object",
             "additionalProperties": false,
             "required": [

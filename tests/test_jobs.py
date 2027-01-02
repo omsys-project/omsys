@@ -289,6 +289,21 @@ def test_a_sweep_can_be_a_job(use: Use, capsys: pytest.CaptureFixture[str]) -> N
     assert codes(document) == ["job.invalid_request"]
 
 
+def test_an_uncertainty_run_can_be_a_job(use: Use, capsys: pytest.CaptureFixture[str]) -> None:
+    text = Path("case.yaml").read_text("utf-8")
+    Path("uncertain.yaml").write_text(f"{text}parameters: {{size: 1}}\n", "utf-8")
+    spread = ("--vary", "size=uniform(1, 2)", "--quantity", "max temperature")
+    asked = ("uncertain.yaml", *spread, "--samples", "10", "--seed", "4")
+    _, document = call(capsys, "start", "uncertainty", *asked)
+    assert document["ok"], document["issues"]
+    _, document = call(capsys, "status", document["result"]["job"], "--wait", "1 min")
+    outcome = document["result"]["job"]["outcome"]
+    assert outcome["command"] == "uncertainty"
+    assert codes(outcome) == ["sweep.unused_parameter"]
+    _, document = call(capsys, "start", "sweep", *asked)
+    assert codes(document) == ["job.invalid_request"]
+
+
 def test_an_unknown_log_names_the_others(use: Use, capsys: pytest.CaptureFixture[str]) -> None:
     _, document = call(capsys, "start", "run", "case.yaml")
     name = document["result"]["job"]

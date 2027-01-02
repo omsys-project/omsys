@@ -43,8 +43,9 @@ MEASURED = {
     "point_value": ("values", "value"),
     "profile": ("errors", "largest difference"),
     "mesh_study": ("values", "value"),
+    "result": ("values", "value"),
 }
-SUBJECTS = {**PUBLISHED_RULES, "mesh_study": "quantity"}
+SUBJECTS = {**PUBLISHED_RULES, "mesh_study": "quantity", "result": "pointer"}
 """The key that names what a rule measures, where it is not its field."""
 
 
@@ -155,8 +156,8 @@ def _tell_the_runs(directory: Path, entries: list[dict[str, Any]]) -> None:
         )
         for level in own["verification"]["levels"]:
             run = directory / own["directory"] / level["directory"]
-            if level["status"] != "succeeded":
-                continue
+            if level["status"] != "succeeded" or not (run / "run.json").is_file():
+                continue  # a command's level holds many runs, which were not compared one by one
             source = Path(os.path.relpath(directory / "comparison.json", run)).as_posix()
             found = entry("other_engine", "passed" if good else "warning", reason, source=source)
             add_evidence(run, "other_engine", [found], run_record_schema())
@@ -166,8 +167,9 @@ def _entry(name: str, folder: Path, verification: dict[str, Any]) -> dict[str, A
     """One backend's part of the record: its engine, as its first run recorded it."""
     engine = None
     for level in verification["levels"]:
-        record = folder / level["directory"] / "run.json"
-        backend = json.loads(record.read_text("utf-8")).get("backend") if record.is_file() else None
+        made = folder / level["directory"]
+        records = [f for f in (made / "run.json", made / "point-1" / "run.json") if f.is_file()]
+        backend = json.loads(records[0].read_text("utf-8")).get("backend") if records else None
         if backend is not None:
             engine = backend.get("engine")
             break
@@ -280,9 +282,11 @@ def comparison_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         )
         reference = []
         if rule["expected"] is not None:
-            label = {"point_value": "Published value", "mesh_study": "Expected order"}.get(
-                rule["rule"], "Expected rate"
-            )
+            label = {
+                "point_value": "Published value",
+                "mesh_study": "Expected order",
+                "result": "Exact value",
+            }.get(rule["rule"], "Expected rate")
             reference = [f" {label}: {number(rule['expected'])}."]
         units = "" if what == "rate" else ", in SI units"
         blocks.append(Paragraph((f"Each backend's {what}s{units}. {verdicts}.", *reference)))
