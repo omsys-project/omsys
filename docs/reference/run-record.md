@@ -9,7 +9,7 @@ RUN/
   run.json             the run record
   report.md            the run report
   report.html          the same report as one self-contained page
-  pictures/            the result fields drawn, as the report shows them
+  pictures/            the result fields drawn, and the plots, as the report shows them
   case/<file>          the case file as given
   environments/*.txt   what each environment held
   steps/<role>/NN-*/   each step's request, response and log

@@ -20,6 +20,8 @@ from jsonschema import Draft202012Validator
 
 from omsys.model.errors import ErrorCode, Issue, register
 
+from . import plots
+
 REPORT_FILES = ("report.md", "report.html")
 CONVERGENCE_ROWS = 100
 """Rows kept at each end of a long convergence history; the rest are counted, not shown."""
@@ -161,6 +163,12 @@ code, pre { font-family: ui-monospace, monospace; }
 pre { padding: 0.5rem; border: 1px solid #8884; overflow-x: auto; }
 figure { margin: 0 0 1.5rem; }
 img { max-width: 100%; height: auto; background: #fff; }
+@media print {
+  body { max-width: none; margin: 0; font-size: 10pt; }
+  h1, h2, h3 { break-after: avoid; }
+  tr, figure { break-inside: avoid; }
+  pre, code { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
 """.strip()
 
 
@@ -181,7 +189,7 @@ def to_html(
 ) -> str:
     """Render ``blocks`` as one self-contained HTML page: no scripts, no outside resources.
 
-    ``pictures`` holds the PNG files of the figures by name. One that is missing leaves
+    ``pictures`` holds the PNG and SVG files of the figures by name. One that is missing leaves
     its caption.
     """
     out = [
@@ -221,7 +229,8 @@ def to_html(
             if data is not None:
                 inside = base64.b64encode(data).decode("ascii")
                 alt = html.escape(block.title)
-                out.append(f'<img src="data:image/png;base64,{inside}" alt="{alt}">')
+                kind = "svg+xml" if block.file.endswith(".svg") else "png"
+                out.append(f'<img src="data:image/{kind};base64,{inside}" alt="{alt}">')
             out.append(f"<figcaption>{_html_text(block.caption)}</figcaption>")
             out.append("</figure>")
         else:
@@ -330,7 +339,7 @@ def _problem(record: dict[str, Any]) -> list[Block]:
         Paragraph(
             (
                 "Written from the case. Compare it with what was meant."
-                if _is_system(record)
+                if plots.is_system(record)
                 else "Written from the case and the mesh. Compare it with what was meant: "
                 "a load on the wrong boundary shows in its total.",
             )
@@ -377,18 +386,13 @@ def _issues(record: dict[str, Any]) -> list[Block]:
     return [*blocks, Table(("Severity", "Code", "Where", "Message", "Fix"), tuple(rows))]
 
 
-def _is_system(record: dict[str, Any]) -> bool:
-    """Whether the run is of a dynamic system, which has no mesh (ADR 0130)."""
-    return any(f["physics"] == "dynamic_system" for f in record["formulation"].values())
-
-
 def _formulation(record: dict[str, Any]) -> list[Block]:
     blocks: list[Block] = [Heading(2, "Formulation")]
     formulation = record["formulation"]
     if not formulation:
         return [*blocks, Paragraph(("Not known: the case did not validate.",))]
     analysis = record["analysis"]
-    of_system = _is_system(record)
+    of_system = plots.is_system(record)
     blocks.append(
         Paragraph(("The equations of the case, with the values in SI.",))
         if of_system
@@ -705,6 +709,12 @@ def _backend(record: dict[str, Any]) -> list[Block]:
     return blocks + _choices(record) + _selection(record)
 
 
+_RESIDUALS: Text = (
+    "The residual of each solve, in the order they were made. One that is 0 or not finite "
+    "leaves a gap.",
+)
+
+
 def _convergence(record: dict[str, Any]) -> list[Block]:
     diagnostics = record["diagnostics"]
     blocks: list[Block] = [Heading(2, "Convergence")]
@@ -729,6 +739,8 @@ def _convergence(record: dict[str, Any]) -> list[Block]:
             Paragraph((_MEASURED[measure],))
             for measure in dict.fromkeys(row.get("measure", "linear") for row in history)
         )
+        if plots.convergence(record) is not None:
+            blocks.append(Figure(plots.CONVERGENCE, "Residuals", _RESIDUALS))
         timed = any(row.get("time") is not None for row in history)
         named = any(row.get("system") is not None for row in history)
         header = (
@@ -1035,6 +1047,21 @@ def _results(record: dict[str, Any]) -> list[Block]:
     ]
 
 
+def _states(record: dict[str, Any]) -> list[Block]:
+    """Plot the states of a dynamic system over the time (ADR 0131)."""
+    shown = plots.states(record)
+    if not shown:
+        return []
+    count = sum(len(r["fields"]) for r in record["results"])
+    more = (
+        [Paragraph((f"The first {len(shown)} of {count} states.",))] if count > len(shown) else []
+    )
+    figures = [
+        Figure(s["file"], s["name"], _text(Code(s["name"]), " over the time.")) for s in shown
+    ]
+    return [Heading(2, "States"), *more, *figures]
+
+
 def _pictures(record: dict[str, Any]) -> list[Block]:
     """Show the fields; a record of several blocks has none of its own (ADR 0127)."""
     pictures = record.get("pictures")
@@ -1170,10 +1197,11 @@ def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         _formulation,
         _inputs,
         *((_coupling,) if coupled or record["coupling"] else ()),
-        *(() if coupled or _is_system(record) else (_mesh,)),
+        *(() if coupled or plots.is_system(record) else (_mesh,)),
         *(() if coupled else (_backend, _convergence, _checks)),
         _results,
         _pictures,
+        _states,
         _environments,
         _steps,
         _timing,
@@ -1239,10 +1267,15 @@ def read_record(directory: Path, schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def write_report(directory: Path, record: dict[str, Any]) -> list[Path]:
-    """Write ``report.md`` and ``report.html`` for ``record`` into the run ``directory``."""
+    """Write ``report.md`` and ``report.html`` for ``record`` into the run ``directory``.
+
+    The plots they show are made again from the record and the results, and written too.
+    """
     files = [p["file"] for p in (record.get("pictures") or {"drawn": []})["drawn"]]
     pictures = {f: (directory / f).read_bytes() for f in files if (directory / f).is_file()}
-    report = render_report(record, pictures)
+    for file, data in (made := plots.plots_of(directory, record)).items():
+        plots.write(directory, file, data)
+    report = render_report(record, pictures | made)
     written = []
     for name, text in zip(REPORT_FILES, (report.markdown, report.html), strict=True):
         path = directory / name
@@ -1258,6 +1291,9 @@ def remove_report(directory: Path) -> None:
     for name in REPORT_FILES:
         for path in (directory / name, directory / (name + ".tmp")):
             path.unlink(missing_ok=True)
+    for path in (directory / plots.FOLDER).glob("*.svg"):
+        if f"{plots.FOLDER}/{path.name}" == plots.CONVERGENCE or path.name.startswith("state-"):
+            path.unlink()
 
 
 register(

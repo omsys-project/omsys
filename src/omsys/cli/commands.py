@@ -34,6 +34,7 @@ from omsys.pipeline.internal.credibility import brief
 from omsys.pipeline.internal.limits import ConfigError, Limits, load_limits
 from omsys.pipeline.internal.pictures import draw
 from omsys.pipeline.internal.pictures import write as write_picture
+from omsys.pipeline.internal.plots import draw_query
 from omsys.pipeline.internal.query import Point, QueryError, block_of
 from omsys.pipeline.internal.query import query as answer
 from omsys.pipeline.internal.report import REPORT_FILES, RecordUnreadable, read_record
@@ -928,14 +929,19 @@ def query(
     end: Point | None = None,
     samples: int | None = None,
     time: float | None = None,
+    plot: bool = False,
 ) -> Outcome:
     """Answer a query on a run's results (ADR 0075, ADR 0099).
 
     ``kind`` is one of ``KINDS`` of the query module.
     ``block`` names a physics block of a coupled run (ADR 0091).
     A coordinate is a number in metres or a length with its unit. ``time`` is in seconds;
-    without it, the last step.
+    without it, the last step. ``plot`` also draws a ``line`` or a ``history`` as an SVG
+    file in the run directory (ADR 0131).
     """
+    if plot and (kind not in ("line", "history") or (kind == "history" and time is not None)):
+        message = "a plot is of a line, or of a history without a time"
+        return Outcome(None, [Issue("query.invalid_request", "", message, found=kind)])
     try:
         record = read_record(directory, run_record_schema())
         inside = block_of(record, kind, block)
@@ -956,6 +962,8 @@ def query(
         )
     except (RecordUnreadable, QueryError) as err:
         return Outcome(None, [err.issue])
+    if plot:
+        result["plot"] = draw_query(directory, result)
     return Outcome({"directory": str(directory.absolute()), **result})
 
 

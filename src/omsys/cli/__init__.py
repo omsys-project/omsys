@@ -387,6 +387,8 @@ def _text_query(result: dict[str, Any]) -> None:
         for m in result["messages"]:
             print(f"  {m['severity']}: {m['text']}")
         return
+    if "plot" in result:
+        print(f"plot: {Path(result['directory']) / result['plot']}")
     if kind == "history":
         print(f"{result['field']} ({result['unit']})")
         for name in ("min", "max"):
@@ -560,6 +562,7 @@ def _call(args: argparse.Namespace) -> Outcome:
             end=args.end,
             samples=args.samples,
             time=args.time,
+            plot=args.plot,
         )
     if command == "picture":
         return commands.picture(
@@ -731,6 +734,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--samples", type=int, help=f"for line and history: how many to read (default: {SAMPLES})"
     )
     p.add_argument("--time", type=float, help="the step's time in seconds (default: the last)")
+    p.add_argument(
+        "--plot",
+        action="store_true",
+        help="for line and history: also draw it as an SVG file in the run directory",
+    )
     p = command("picture", "draw a result field of a run as a PNG image in its directory")
     p.add_argument("directory", help="the run directory")
     p.add_argument("field", help="a result field")

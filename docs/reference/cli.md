@@ -174,6 +174,8 @@ A job takes one of the slots of the [`jobs` limit](configuration.md), 1 by defau
 
 `--region` names a region or a boundary of the mesh; without it, a query covers the whole mesh. `--time` names a written step, in seconds; without it, the last. Components are named `value` for a scalar, `x` to `z` for a vector and `xx` to `zz`, row by row, for a tensor. In 2D an integral is per metre of thickness.
 
+`--plot` also draws the answer to a `line` or a `history` as an SVG file in the run's `pictures/` ([ADR 0131](../adr/0131-plots-and-no-pdf.md)).
+
 ```bash
 omsys query runs/nafems_le1-1 contents
 omsys query runs/nafems_le1-1 stats von_mises_stress --region membrane

@@ -137,3 +137,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0128](0128-no-partitioning-preferences.md) | No partitioning preferences in a case | Accepted |
 | [0129](0129-weak-forms.md) | An equation of the user's own, as a weak form | Accepted |
 | [0130](0130-dynamic-systems.md) | Dynamic systems: ordinary differential equations as a problem kind | Accepted |
+| [0131](0131-plots-and-no-pdf.md) | Plots in the report, and no PDF | Accepted |

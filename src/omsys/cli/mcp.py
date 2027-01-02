@@ -551,6 +551,13 @@ def build_server() -> MCPServer:
             int | None, _shown(f"For `line` and `history`: how many to read; default {SAMPLES}.")
         ] = None,
         time: Annotated[float | None, _shown("A step's time in seconds; default the last.")] = None,
+        plot: Annotated[
+            bool,
+            _shown(
+                "For `line` and `history`: also draw it as an SVG file in the run directory, "
+                "for a person; the result names the file."
+            ),
+        ] = False,
     ) -> dict[str, Any]:
         return await _in_thread(
             "query",
@@ -565,6 +572,7 @@ def build_server() -> MCPServer:
                 end=end,
                 samples=samples,
                 time=time,
+                plot=plot,
             ),
         )
 

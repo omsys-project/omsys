@@ -2771,6 +2771,10 @@
                   }
                 }
               }
+            },
+            "plot": {
+              "description": "The SVG file of its plot, relative to the run directory (ADR 0131). Only when a plot was asked for.",
+              "type": "string"
             }
           }
         },
@@ -3175,6 +3179,10 @@
             "mean": {
               "description": "The mean over the time, by the trapezoidal rule on the written values.",
               "type": "number"
+            },
+            "plot": {
+              "description": "The SVG file of its plot, relative to the run directory (ADR 0131). Only when a plot was asked for.",
+              "type": "string"
             }
           }
         }
