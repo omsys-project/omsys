@@ -19,11 +19,14 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+import yaml
+
+from omsys.model.case_text import parse_case_text
 from omsys.model.catalog import CATALOG_KEY, catalog_entries, render_entry_markdown
 from omsys.model.errors import ErrorCode, Issue, Severity, register, registered_codes
 from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
-from omsys.model.validation import ValidationResult, validate_case_text
+from omsys.model.validation import ValidationResult, validate_case, validate_case_text
 from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
 from omsys.pipeline.internal import coupling
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
@@ -701,6 +704,86 @@ def _attempts(made: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
         }
         for a in made
     ]
+
+
+GEOMETRY_FILES = (".step", ".stp", ".geo")
+MESH_FILES = (".msh",)
+
+_ANY = "omsys_any"
+"""A region no case needs, for the physics of a case made only to be inspected."""
+
+
+def inspect(file: Path) -> Outcome:
+    """List the domains and boundaries of a geometry, without meshing it (ADR 0103).
+
+    ``file`` is a case, or a STEP, ``.geo`` or ``.msh`` file. Of a case, only the
+    parts that say the geometry count: the rest may be missing or wrong.
+    """
+    missing = _unreadable(file)
+    if missing is not None:
+        return Outcome(None, [missing])
+    suffix = file.suffix.lower()
+    if suffix in GEOMETRY_FILES:
+        given: dict[str, Any] = {"geometry": {"file": file.name}}
+    elif suffix in MESH_FILES:
+        given = {"mesh": {"file": file.name}}
+    else:
+        text = _read_case(file)
+        if isinstance(text, Issue):
+            return Outcome(None, [text])
+        try:
+            read = parse_case_text(text)
+        except yaml.YAMLError:
+            return Outcome(None, list(validate_case_text(text).issues))
+        given = read if isinstance(read, dict) else {}
+    validation = validate_case(_geometry_only(given))
+    issues = [
+        i
+        for i in validation.issues
+        if (
+            i.pointer.startswith(("/geometry", "/regions", "/mesh", "/parameters"))
+            and i.code != "parameter.unused"
+        )
+        or i.code == "model.geometry_required"
+    ]
+    if validation.si is None or any(i.severity == "error" for i in validation.issues):
+        return Outcome(None, issues or list(validation.issues))
+    del validation.si["regions"][_ANY]
+    si = SICase.from_validation(validation, source_directory=file.resolve().parent)
+    component = components.mesher()
+    with tempfile.TemporaryDirectory(prefix="omsys-inspect-") as scratch:
+        runner = SubprocessRunner(component.environment, Path(scratch), deadline=None)
+        try:
+            found = RemoteMesher(component.factory, runner).inspect(si)
+        except StepFailed as err:
+            return Outcome(None, [*issues, err.issue])
+    outcome = Outcome(None, [*issues, *found.issues])
+    if found.geometry is not None:
+        outcome.result = {
+            "file": str(file.absolute()),
+            "dimension": found.geometry.dimension,
+            "entities": [e.model_dump(mode="json") for e in found.geometry.entities],
+        }
+    return outcome
+
+
+def _geometry_only(given: dict[str, Any]) -> dict[str, Any]:
+    """Return a case with the geometry of ``given`` and a physics that asks nothing of it."""
+    mesh = given.get("mesh")
+    from_file = isinstance(mesh, dict) and "file" in mesh
+    regions = given.get("regions")
+    return {
+        "schema": given.get("schema", "omsys/v0.1"),
+        "problem": {"kind": "field"},
+        **{key: given[key] for key in ("parameters", "geometry") if key in given},
+        "mesh": mesh if from_file else {"generator": "gmsh", "size": "1 m"},
+        "regions": {
+            **(regions if isinstance(regions, dict) else {}),
+            _ANY: {"dim": "domain", "select": {"tags": [1]}},
+        },
+        "materials": {_ANY: {"conductivity": "1 W/(m*K)"}},
+        "physics": {_ANY: {"type": "heat_transfer", "region": _ANY, "material": _ANY}},
+    }
 
 
 def dry_run(

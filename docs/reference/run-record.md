@@ -70,7 +70,7 @@ Every run, whatever its status, also has a report, `report.md` and `report.html`
 - the issues;
 - the formulation and mathematical character;
 - every input as written and in SI;
-- the mesh, its regions, and the sizes asked for and made where it is finer;
+- the mesh, the size and extent of its regions, the quality of its elements, and the sizes asked for and made where it is finer;
 - the backend and the settings it applied;
 - the convergence history and engine messages;
 - which checks ran;

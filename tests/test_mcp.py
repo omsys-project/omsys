@@ -69,6 +69,7 @@ def test_every_tool_returns_the_cli_document(fakes: Path) -> None:
         ("run", {"case": case, "output": str(fakes / "run")}),
         ("report", {"directory": str(fakes / "run")}),
         ("schema", {"at": "/geometry"}),
+        ("inspect", {"file": case}),
         ("examples", {}),
         ("examples", {"name": "geo_file", "output": str(fakes / "example")}),
     ]
@@ -83,6 +84,7 @@ def test_every_tool_returns_the_cli_document(fakes: Path) -> None:
     assert documents[7]["result"]["directory"] == str(fakes / "run")
     assert (fakes / "run" / "run.json").is_file()
     assert documents[9]["result"]["schema"]["title"] == "Geometry"
+    assert documents[10]["result"]["entities"][0]["regions"] == ["domain"]
     assert (fakes / "example" / "plate_with_hole.geo").is_file()
 
 

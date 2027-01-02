@@ -93,9 +93,11 @@ returns this list.
 | `mesh.empty_shape` | error | A built-in shape has no extent: `max` is not greater than `min` in every direction. | Swap or correct the coordinates. |
 | `mesh.file_has_fields` | error | The case refines the mesh near regions, and its .geo file sets sizes with fields. | Give the sizes in one place: the file's fields, or `mesh.refine`. |
 | `mesh.file_not_found` | error | A geometry or mesh file named in the case does not exist. | Give the path relative to the case file. |
+| `mesh.inverted_elements` | error | The mesh has elements that are flat or folded over, where no solution has a meaning. | Use a smaller mesh size where the geometry is thin or curved, or `order: 1`. |
 | `mesh.no_domain` | error | The geometry has no surface or volume to mesh. | Check that the geometry file holds a 2D or 3D body. |
 | `mesh.not_refined` | error | The mesh near a region is much coarser than `mesh.refine` asks for. | Remove what fixes the number of elements there in the .geo file, such as Transfinite. |
 | `mesh.overlapping_regions` | error | Two regions share part of the geometry but not all of it, so the mesh cannot say which of them a facet or cell belongs to. | Use regions that are the same or share nothing. |
+| `mesh.poor_elements` | warning | Some elements of the mesh are badly shaped; gradients such as stress are less accurate there. | Use a smaller mesh size near thin parts, or remove tiny edges from the geometry. |
 | `mesh.unknown_tag` | error | A region names entity tags the geometry does not have. | Use tags from `alternatives`; the Gmsh GUI shows them. |
 | `mfem.preconditioner_not_available` | error | The case asks for a preconditioner PyMFEM's serial build does not have. | Use `jacobi`, `ilu` or `none`, or another backend. |
 | `mfem.unknown_option` | error | `solver.backend_options.mfem` is given, but the MFEM backend has no options. | Remove it. |

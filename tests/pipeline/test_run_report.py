@@ -151,7 +151,7 @@ def test_strings_from_the_case_and_engine_are_escaped(succeeded: dict[str, Any])
     for line in report.markdown.splitlines():
         if line.startswith("| ") and ("a\\|b" in line or "x\\|y" in line or "odd" in line):
             columns = len(re.findall(r"(?<!\\)\|", line)) - 1
-            header = {"a\\|b": 3, "x\\|y": 5, "odd": 2}
+            header = {"a\\|b": 7, "x\\|y": 5, "odd": 2}
             expected = next(n for key, n in header.items() if key in line)
             assert columns == expected, line
     assert "second line" in report.markdown

@@ -7,6 +7,7 @@ environment is not installed (``pixi install -e gmsh``); in CI they must run.
 """
 
 import json
+import math
 import os
 import subprocess
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 
 from omsys.adapters.gmsh import GMSH_MESHER, gmsh_environment_python
+from omsys.cli import commands
 from omsys.model.case_text import parse_case_text
 from omsys.model.validation import validate_case
 from omsys.pipeline.interfaces import Mesher, MeshOutcome, SICase
@@ -511,6 +513,8 @@ def test_every_mesh_code_is_produced_by_a_test() -> None:
         "mesh.overlapping_regions",
         "mesh.file_has_fields",
         "mesh.not_refined",
+        "mesh.inverted_elements",
+        "mesh.poor_elements",
     }
     assert {c.code for c in registered_codes() if c.code.startswith("mesh.")} == tested
 
@@ -638,4 +642,167 @@ def test_refinements_that_cannot_be_made(tmp_path: Path) -> None:
         "fields": [("mesh.file_has_fields", "/mesh/refine")],
         "fixed": [("mesh.not_refined", "/mesh/refine/0")],
         "plain": [("reference.unknown_region", "/mesh/refine/0/near")],
+    }
+
+
+# --- what the mesh turned out to be (ADR 0102) -------------------------------------------
+
+
+def test_the_size_of_every_region(tmp_path: Path) -> None:
+    outcome = mesh(
+        case_from(HOLE.replace("size: 0.25", "size: 0.1, order: 2"), base=HERE), tmp_path
+    )
+    assert outcome.mesh is not None and outcome.issues == []
+    plate, hole = (outcome.mesh.regions[n] for n in ("plate", "hole"))
+    assert plate.measure == pytest.approx(2 - math.pi * 0.2**2, rel=1e-4)
+    assert hole.measure == pytest.approx(2 * math.pi * 0.2, rel=1e-4)  # curved edges
+    assert (plate.low, plate.high) == ([0, 0], pytest.approx([2, 1]))
+    assert hole.low == pytest.approx([0.8, 0.3], abs=0.01)
+    assert plate.elements == outcome.mesh.cells
+    assert hole.quality is None
+    assert plate.quality is not None
+    assert 0.3 < plate.quality.minimum <= plate.quality.percentile_5 <= plate.quality.median <= 1
+    assert plate.quality.poor == 0
+
+
+def test_the_volume_of_a_curved_solid(tmp_path: Path) -> None:
+    text = PART.replace("size: 0.25", "size: 0.2 mm, order: 2")
+    outcome = mesh(case_from(text, base=HERE), tmp_path)
+    assert outcome.mesh is not None, outcome.issues
+    solid, top = (outcome.mesh.regions[n] for n in ("solid", "top"))
+    assert solid.measure == pytest.approx(math.pi * 0.3e-3**2 * 1e-3, rel=1e-3)
+    assert top.measure == pytest.approx(math.pi * 0.3e-3**2, rel=1e-3)
+
+
+NODES = '$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n1\n2 1 "all"\n$EndPhysicalNames\n'
+
+
+def mesh_file(
+    path: Path, points: list[tuple[float, float]], cells: list[tuple[int, ...]]
+) -> SICase:
+    """Write a mesh of triangles and quadrilaterals, and return a case on it."""
+    kinds = {3: 2, 4: 3}
+    path.write_text(
+        NODES
+        + f"$Nodes\n{len(points)}\n"
+        + "".join(f"{i} {x} {y} 0\n" for i, (x, y) in enumerate(points, 1))
+        + f"$EndNodes\n$Elements\n{len(cells)}\n"
+        + "".join(
+            f"{i} {kinds[len(c)]} 2 1 1 {' '.join(map(str, c))}\n" for i, c in enumerate(cells, 1)
+        )
+        + "$EndElements\n"
+    )
+    text = MINIMAL.replace("{generator: gmsh, size: 0.25}", f"{{file: {path.name}}}")
+    return case_from(text.replace("region: domain", "region: all"), base=path.parent)
+
+
+def test_badly_shaped_elements(tmp_path: Path) -> None:
+    square = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    backwards = mesh(mesh_file(tmp_path / "a.msh", square, [(1, 3, 2), (1, 4, 3)]), tmp_path / "a")
+    assert backwards.mesh is not None and backwards.issues == []  # only listed the other way
+    assert backwards.mesh.regions["all"].measure == pytest.approx(1)
+
+    sliver = [(0.0, 0.0), (1.0, 0.0), (1.0, 0.01)]
+    poor = mesh(mesh_file(tmp_path / "b.msh", sliver, [(1, 2, 3)]), tmp_path / "b")
+    assert poor.mesh is not None
+    assert [(i.code, i.severity) for i in poor.issues] == [("mesh.poor_elements", "warning")]
+    quality = poor.mesh.regions["all"].quality
+    assert quality is not None and quality.poor == 1
+    sides = 1 + 0.01**2 + (1 + 0.01**2)
+    assert quality.minimum == pytest.approx(4 * math.sqrt(3) * 0.005 / sides, rel=1e-6)
+
+    folded = [(0.0, 0.0), (1.0, 0.0), (0.2, 0.2), (0.0, 1.0)]
+    for name, points, cell in (
+        ("folded", folded, (1, 2, 3, 4)),
+        ("flat", [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)], (1, 2, 3)),
+    ):
+        bad = mesh(mesh_file(tmp_path / f"{name}.msh", points, [cell]), tmp_path / name)
+        assert bad.mesh is None
+        assert [i.code for i in bad.issues] == ["mesh.inverted_elements"], name
+
+
+# --- what a geometry holds (ADR 0103) ----------------------------------------------------
+
+
+def look(file: Path) -> tuple[dict[int, Any], dict[int, Any], list[str]]:
+    """Inspect a file: the domains and the boundaries by tag, and the codes of the issues."""
+    outcome = commands.inspect(file)
+    entities = [] if outcome.result is None else outcome.result["entities"]
+    domains, boundaries = (
+        {e["tag"]: e for e in entities if e["kind"] == kind} for kind in ("domain", "boundary")
+    )
+    return domains, boundaries, [i.code for i in outcome.issues]
+
+
+def test_inspect_a_step_file() -> None:
+    domains, boundaries, codes = look(HERE / "cylinder.step")
+    assert codes == []
+    (solid,) = domains.values()
+    assert solid["measure"] == pytest.approx(math.pi * 0.3e-3**2 * 1e-3)  # it is in millimetres
+    assert solid["centre"] == pytest.approx([0, 0, 0.5e-3], abs=1e-9)
+    assert sorted(b["flat"] for b in boundaries.values()) == [False, True, True]
+    for b in boundaries.values():
+        assert b["beside"] == [solid["tag"]] and b["regions"] == []
+        assert b["normal"] == (pytest.approx([0, 0, 1]) if b["flat"] else None)
+
+
+def test_inspect_a_geo_file_and_a_shape(tmp_path: Path) -> None:
+    domains, boundaries, codes = look(HERE / "plate_with_hole.geo")
+    assert codes == []
+    assert domains[3]["regions"] == ["plate"]
+    assert boundaries[5]["regions"] == ["hole"] and boundaries[5]["flat"] is False
+    assert boundaries[2]["normal"] == pytest.approx([1, 0])
+
+    case = tmp_path / "case.yaml"  # no mesh, materials or physics yet
+    case.write_text(
+        "schema: omsys/v0.1\ngeometry: {shape: box, min: [0, 0, 0], max: [1, 2, 3 m]}\n"
+        "regions: {lid: {dim: boundary, select: {plane: {point: [0, 0, 3], normal: [0, 0, 1]}}}}\n"
+    )
+    domains, boundaries, codes = look(case)
+    assert codes == []
+    assert domains[1]["measure"] == pytest.approx(6)
+    (lid,) = (b for b in boundaries.values() if "lid" in b["regions"])
+    assert lid["regions"] == ["lid", "zmax"] and lid["measure"] == pytest.approx(2)
+
+
+def test_inspect_says_what_is_there_when_a_selector_picks_nothing(tmp_path: Path) -> None:
+    case = tmp_path / "case.yaml"
+    case.write_text(
+        "geometry: {shape: rectangle, min: [0, 0], max: [1, 1]}\n"
+        "regions: {top: {dim: boundary, select: {tags: [9]}}}\n"
+    )
+    _, boundaries, codes = look(case)
+    assert codes == ["mesh.unknown_tag"]
+    assert len(boundaries) == 4
+
+
+def test_inspect_the_built_in_kernel_and_a_mesh(tmp_path: Path) -> None:
+    (tmp_path / "plain.geo").write_text(
+        "Point(1) = {0, 0, 0}; Point(2) = {3, 0, 0}; Point(3) = {0, 4, 0};\n"
+        "Line(1) = {1, 2}; Line(2) = {2, 3}; Line(3) = {3, 1};\n"
+        "Curve Loop(1) = {1, 2, 3}; Plane Surface(1) = {1};\n"
+    )
+    domains, boundaries, codes = look(tmp_path / "plain.geo")
+    assert codes == []
+    assert domains[1]["measure"] is None  # the kernel does not tell it
+    assert [boundaries[t]["measure"] for t in (1, 2, 3)] == pytest.approx([3, 5, 4])
+    assert boundaries[2]["normal"] == pytest.approx([0.8, 0.6])
+
+    mesh_file(tmp_path / "m.msh", [(0, 0), (1, 0), (0, 1)], [(1, 2, 3)])
+    domains, _, codes = look(tmp_path / "m.msh")
+    assert codes == [] and domains[1]["measure"] == pytest.approx(0.5)
+
+
+def test_inspect_what_cannot_be_read(tmp_path: Path) -> None:
+    (tmp_path / "broken.yaml").write_text("geometry: [")
+    (tmp_path / "empty.yaml").write_text("problem: {kind: field}\n")
+    (tmp_path / "lost.yaml").write_text("geometry: {file: lost.step}\n")
+    found = {
+        n: look(tmp_path / n)[2] for n in ("none.step", "broken.yaml", "empty.yaml", "lost.yaml")
+    }
+    assert found == {
+        "none.step": ["cli.file_not_found"],
+        "broken.yaml": ["file.invalid_yaml"],
+        "empty.yaml": ["model.geometry_required"],
+        "lost.yaml": ["mesh.file_not_found"],
     }

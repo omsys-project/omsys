@@ -34,18 +34,19 @@ omsys/v0.1). Every tool returns an omsys-output/v1 document: `ok`, the command's
 where possible, alternatives and a fix. Paths are files on the machine running omsys;
 give absolute paths.
 
-The loop: start from one of the `examples`; read the `catalog` entry of its physics, and
-`schema` with `at` for the part of the case you write; `check` it and fix each
-issue at its pointer; `dry_run` it to see its size; `run` it; then `query` the run
-directory. Give `backend` "auto" to have omsys choose the backend by recorded rules.
-Query `checks` first: take numbers only from a run whose checks passed, and say which
-were not checked. Then query `stats`, `probe`, `line` or `integral` for the numbers you
-need rather than estimating them. With `retry_alternatives`, a failed solve is tried
-again with the settings the case leaves open; every attempt is recorded. A `run` or
-`verify` that may take longer than your client waits for a tool: `start` it as a job,
-follow it with `status` (its `wait` returns as soon as the job ends) and `logs`, and
-`cancel` it if it goes wrong; the finished job's `outcome` is the document the command
-would have returned. omsys reports only numbers its solvers computed.
+The loop: `inspect` a geometry file to see what it holds; start from one of the
+`examples`; read the `catalog` entry of its physics, and `schema` with `at` for the part
+of the case you write; `check` it and fix each issue at its pointer; `dry_run` it to see
+its size; `run` it; then `query` the run directory. Give `backend` "auto" to have omsys
+choose the backend by recorded rules. Query `checks` first: take numbers only from a run
+whose checks passed, and say which were not checked. Then query `stats`, `probe`, `line`
+or `integral` for the numbers you need rather than estimating them. With
+`retry_alternatives`, a failed solve is tried again with the settings the case leaves
+open; every attempt is recorded. A `run` or `verify` that may take longer than your
+client waits for a tool: `start` it as a job, follow it with `status` (its `wait`
+returns as soon as the job ends) and `logs`, and `cancel` it if it goes wrong; the
+finished job's `outcome` is the document the command would have returned. omsys reports
+only numbers its solvers computed.
 """
 
 TOOL_NAMES = (
@@ -61,6 +62,7 @@ TOOL_NAMES = (
     "logs",
     "cancel",
     "schema",
+    "inspect",
     "examples",
     "catalog",
     "backends",
@@ -511,6 +513,27 @@ def build_server() -> MCPServer:
         ] = None,
     ) -> dict[str, Any]:
         return _document("schema", lambda: commands.schema(name, at))
+
+    @server.tool(
+        title="List the parts of a geometry",
+        description=(
+            "List the domains and boundaries of a geometry, without meshing or solving: each "
+            "one's tag, the named regions that hold it, its length, area or volume, its centre, "
+            "the box around it, and for a flat boundary its normal. Use it before writing "
+            "`regions` for a STEP or .geo file, and to see what a selector picks."
+        ),
+        annotations=_READ_ONLY,
+    )
+    async def inspect(
+        file: Annotated[
+            str,
+            _shown(
+                "Absolute path of a case, or of a STEP, .geo or .msh file. Of a case, only the "
+                "geometry and the regions are read: the rest may be missing."
+            ),
+        ],
+    ) -> dict[str, Any]:
+        return await _in_thread("inspect", lambda: commands.inspect(Path(file)))
 
     @server.tool(
         title="Get a complete example case",

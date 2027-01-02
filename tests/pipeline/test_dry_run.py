@@ -55,7 +55,10 @@ def test_a_dry_run_reports_the_mesh_and_the_count_and_leaves_nothing(tmp_path: P
     assert result.status == "counted", result.issues
     assert result.ok
     assert result.backend == "fake"
+    assert result.mesh is not None
+    regions = result.mesh.pop("regions")
     assert result.mesh == {"dimension": 2, "nodes": 4, "cells": 2}
+    assert [r["name"] for r in regions] == ["domain", "xmax", "xmin", "ymax", "ymin"]
     assert result.dofs == {"temperature": 4}
     assert sorted(p.name for p in tmp_path.iterdir()) == ["case.yaml"]
     assert leftovers() == before

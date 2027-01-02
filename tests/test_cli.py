@@ -1128,6 +1128,8 @@ def test_dry_run_counts_the_unknowns_and_leaves_no_run(
     monkeypatch.setattr(components, "mesher", lambda: Component("fake_backend:SquareMesher", FAKES))
     code, document = call(capsys, "dry-run", "case.yaml")
     assert code == 0, document["issues"]
+    regions = document["result"]["mesh"].pop("regions")
+    assert {r["name"] for r in regions} == {"domain", "xmin", "xmax", "ymin", "ymax"}
     assert document["result"] == {
         "status": "counted",
         "backend": "fake",

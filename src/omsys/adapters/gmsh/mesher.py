@@ -5,7 +5,8 @@ from __future__ import annotations
 import importlib.metadata
 import itertools
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -16,6 +17,10 @@ from omsys.model.errors import ErrorCode, Issue, register
 from omsys.model.generated import plain
 from omsys.pipeline.interfaces import (
     CONTRACT_VERSION,
+    ElementQuality,
+    Geometry,
+    GeometryEntity,
+    GeometryOutcome,
     Mesh,
     MesherManifest,
     MeshOutcome,
@@ -38,6 +43,13 @@ SAMPLES = 16
 COARSEST = 2.0
 """The mean edge on a refined region, over the size asked for, above which it is not refined.
 Gmsh's own edges scatter around the size; twice as long only happens when it is not applied."""
+
+POOR = 0.1
+"""The quality below which an element is badly shaped (ADR 0102): a triangle with two equal
+sides has it when the angle between them is 3.3 degrees."""
+
+FLAT = 1e-10
+"""The quality below which an element has no area or volume to speak of."""
 
 
 def gmsh_environment_python() -> list[str]:
@@ -71,18 +83,30 @@ class GmshMesher:
 
     def mesh(self, case: SICase, directory: Path) -> MeshOutcome:
         """Build the geometry, assign named regions and write ``mesh.msh``."""
-        import gmsh
-
-        gmsh.initialize([], readConfigFiles=False, interruptible=False)
-        try:
-            gmsh.option.setNumber("General.Terminal", 1)
-            gmsh.option.setNumber("General.Verbosity", 2)
-            # A STEP file states its unit, which Gmsh would otherwise leave out (ADR 0100).
-            gmsh.option.setString("Geometry.OCCTargetUnit", "M")
-            gmsh.model.add("omsys")
+        with _gmsh() as gmsh:
             return _Builder(gmsh, case).build(directory)
-        finally:
-            gmsh.finalize()
+
+    def inspect(self, case: SICase) -> GeometryOutcome:
+        """Build the geometry and list its domains and their boundaries (ADR 0103)."""
+        with _gmsh() as gmsh:
+            return _Builder(gmsh, case).inspect()
+
+
+@contextmanager
+def _gmsh() -> Iterator[ModuleType]:
+    """Start Gmsh with an empty model, and end it."""
+    import gmsh
+
+    gmsh.initialize([], readConfigFiles=False, interruptible=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 1)
+        gmsh.option.setNumber("General.Verbosity", 2)
+        # A STEP file states its unit, which Gmsh would otherwise leave out (ADR 0100).
+        gmsh.option.setString("Geometry.OCCTargetUnit", "M")
+        gmsh.model.add("omsys")
+        yield gmsh
+    finally:
+        gmsh.finalize()
 
 
 def _gmsh_version() -> str:
@@ -109,27 +133,109 @@ class _Builder:
 
     # --- geometry -----------------------------------------------------------------
 
-    def build(self, directory: Path) -> MeshOutcome:
+    def _open(self) -> bool:
+        """Read the geometry or the mesh file, with its groups; False, with the issues, if not."""
         gmsh = self.gmsh
         mesh_section = self.case.case.mesh.root
-        generate = hasattr(mesh_section, "generator")
-        made: list[MeshRefinement] = []
-        if generate:
+        if hasattr(mesh_section, "generator"):
             self._geometry()
         else:
-            path = self.case.resolve(plain(mesh_section.file))  # type: ignore[union-attr]
-            if not path.is_file():
-                return self._missing_file(path, "/mesh/file")
-            gmsh.open(str(path))
+            path = self.case.resolve(plain(mesh_section.file))
+            if path.is_file():
+                gmsh.open(str(path))
+            else:
+                self._missing_file(path, "/mesh/file")
         if self.issues:
-            return MeshOutcome(mesh=None, issues=self.issues)
+            return False
         self.dim = max((d for d, _ in gmsh.model.getEntities()), default=0)
         if self.dim < 2:
             self.issues.append(
                 Issue("mesh.no_domain", "", "the geometry has no surface or volume to mesh")
             )
-            return MeshOutcome(mesh=None, issues=self.issues)
+            return False
         self._read_file_groups()
+        return True
+
+    def inspect(self) -> GeometryOutcome:
+        if not self._open():
+            return GeometryOutcome(geometry=None, issues=self.issues)
+        named = self._regions()
+        entities = [
+            self._entity(kind, tag, named)
+            for kind in ("domain", "boundary")
+            for _, tag in self.gmsh.model.getEntities(self._dim(kind))
+        ]
+        dimension: Literal[2, 3] = 2 if self.dim == 2 else 3
+        return GeometryOutcome(
+            geometry=Geometry(dimension=dimension, entities=entities), issues=self.issues
+        )
+
+    def _entity(self, kind: Kind, tag: int, named: dict[str, _Region]) -> GeometryEntity:
+        """Return what the geometry says of one entity (ADR 0103)."""
+        model, dim = self.gmsh.model, self._dim(kind)
+        points = self._points(dim, tag)
+        measure = centre = normal = flat = None
+        if (dim, tag) in model.occ.getEntities(dim):
+            measure = float(model.occ.getMass(dim, tag))
+            centre = [float(c) for c in model.occ.getCenterOfMass(dim, tag)[: self.dim]]
+        elif "Discrete" in model.getType(dim, tag):  # a mesh file: its elements are all it has
+            measure = self._facts("", _Region(kind, [tag]), 1).measure
+        elif dim == 1:
+            measure = self._span(1, tag)
+        beside: list[int] = []
+        if kind == "boundary":
+            beside = sorted(int(t) for t in model.getAdjacencies(dim, tag)[0])
+            normal = self._normal(points)
+            flat = normal is not None
+        return GeometryEntity(
+            kind=kind,
+            tag=tag,
+            regions=sorted(n for n, r in named.items() if r.kind == kind and tag in r.entities),
+            low=[_clean(min(p[i] for p in points)) for i in range(self.dim)],
+            high=[_clean(max(p[i] for p in points)) for i in range(self.dim)],
+            measure=measure,
+            centre=centre,
+            normal=normal,
+            flat=flat,
+            beside=beside,
+        )
+
+    def _normal(self, points: list[list[float]]) -> list[float] | None:
+        """Return the normal of the line or plane through a boundary's points, if they are on one.
+
+        Its sign has no meaning: the first coordinate that is not zero is positive.
+        """
+        a = points[0]
+        b = max(points, key=lambda p: math.dist(a, p))
+        along = [q - p for p, q in zip(a, b, strict=True)]
+        if self.dim == 2:
+            normal = [-along[1], along[0], 0.0]
+        else:
+            crosses = [
+                [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+                for u, v in ((along, [q - p for p, q in zip(a, c, strict=True)]) for c in points)
+            ]
+            normal = max(crosses, key=lambda n: math.hypot(*n))
+        length = math.hypot(*normal)
+        if length == 0:
+            return None
+        normal = [n / length for n in normal]
+        normal = [0.0 if abs(n) < 1e-12 else n for n in normal]
+        sign = next(math.copysign(1.0, n) for n in normal if n)
+        if any(
+            abs(sum(n * (q - p) for n, p, q in zip(normal, a, c, strict=True))) > self._tolerance
+            for c in points
+        ):
+            return None
+        return [sign * n + 0.0 for n in normal[: self.dim]]
+
+    def build(self, directory: Path) -> MeshOutcome:
+        gmsh = self.gmsh
+        mesh_section = self.case.case.mesh.root
+        generate = hasattr(mesh_section, "generator")
+        made: list[MeshRefinement] = []
+        if not self._open():
+            return MeshOutcome(mesh=None, issues=self.issues)
         regions = self._regions()
         self._check_references(regions)
         if any(issue.severity == "error" for issue in self.issues):
@@ -167,15 +273,15 @@ class _Builder:
         gmsh.option.setNumber("Mesh.SaveAll", 0)
         gmsh.write(str(path))
         nodes, cells = self._size(regions)
+        facts = {name: self._facts(name, regions[name], tags[name]) for name in sorted(tags)}
+        if any(issue.severity == "error" for issue in self.issues):
+            return MeshOutcome(mesh=None, issues=self.issues)
         return MeshOutcome(
             mesh=Mesh(
                 path=path,
                 format="msh4",
                 dimension=2 if self.dim == 2 else 3,
-                regions={
-                    name: MeshRegion(kind=regions[name].kind, tag=tag)
-                    for name, tag in sorted(tags.items())
-                },
+                regions=facts,
                 nodes=nodes,
                 cells=cells,
                 refinements=made,
@@ -293,6 +399,87 @@ class _Builder:
                     (min(a, b), max(a, b)) for a, b in zip(pairs[::2], pairs[1::2], strict=True)
                 )
         return math.fsum(math.dist(at[a], at[b]) for a, b in edges) / len(edges)
+
+    def _facts(self, name: str, region: _Region, tag: int) -> MeshRegion:
+        """Return what a region turned out to be in the mesh: its size and extent (ADR 0102).
+
+        For a domain it includes the shape of the elements, and it is an error when one is
+        flat or folded over: the solution is meaningless there.
+        """
+        import numpy as np
+
+        mesh = self.gmsh.model.mesh
+        dim = self._dim(region.kind)
+        measure, count, folded = 0.0, 0, 0
+        points, shapes = [], []
+        for entity in region.entities:
+            points.append(mesh.getNodes(dim, entity, includeBoundary=True)[1].reshape(-1, 3))
+            for kind, cells, _ in zip(*mesh.getElements(dim, entity), strict=True):
+                count += len(cells)
+                _, _, order, corners, nodes, _ = mesh.getElementProperties(kind)
+                places, weights = mesh.getIntegrationPoints(kind, f"Gauss{2 * order + 2}")
+                sizes = mesh.getJacobians(kind, places, entity)[1].reshape(-1, len(weights))
+                measure += float(np.sum(np.abs(sizes) @ np.asarray(weights)))
+                if region.kind == "boundary":
+                    continue
+                shape = np.abs(mesh.getElementQualities(cells, "minSICN"))
+                # The sign of the map at the nodes: it changes inside an element folded over.
+                local = np.zeros((corners, 3))
+                local[:, :dim] = np.reshape(nodes, (corners, dim))
+                jacobians = mesh.getJacobians(kind, local.ravel(), entity)[0].reshape(-1, 3, 3)
+                signs = np.linalg.det(jacobians[:, :dim, :dim]).reshape(-1, corners)
+                turned = signs.min(axis=1) * signs.max(axis=1) <= 0
+                folded += int(np.count_nonzero(turned | (shape < FLAT)))
+                shapes.append(shape)
+        quality = None
+        if shapes:
+            shape = np.clip(np.concatenate(shapes), 0, 1)
+            poor = int(np.count_nonzero(shape < POOR))
+            quality = ElementQuality(
+                minimum=float(shape.min()),
+                percentile_5=float(np.percentile(shape, 5)),
+                median=float(np.median(shape)),
+                poor=poor,
+                threshold=POOR,
+            )
+            self._shape_issues(name, count, folded, quality)
+        nodes_at = np.concatenate(points)[:, : self.dim]
+        return MeshRegion(
+            kind=region.kind,
+            tag=tag,
+            measure=measure,
+            elements=count,
+            low=[float(v) for v in nodes_at.min(axis=0)],
+            high=[float(v) for v in nodes_at.max(axis=0)],
+            quality=quality,
+        )
+
+    def _shape_issues(self, name: str, count: int, folded: int, quality: ElementQuality) -> None:
+        if folded:
+            self.issues.append(
+                Issue(
+                    "mesh.inverted_elements",
+                    "/mesh",
+                    f"{folded} of the {count} elements of {name!r} are flat or folded over",
+                    found=str(folded),
+                    expected="0",
+                    fix="use a smaller mesh size where the geometry is thin or curved, or "
+                    "`order: 1`; for a mesh file, make the mesh again",
+                )
+            )
+        elif quality.poor:
+            self.issues.append(
+                Issue(
+                    "mesh.poor_elements",
+                    "/mesh",
+                    f"{quality.poor} of the {count} elements of {name!r} are badly shaped: their "
+                    f"quality is below {POOR:g}, the lowest {quality.minimum:.2g}",
+                    found=f"{quality.minimum:.2g}",
+                    expected=f"at least {POOR:g}",
+                    fix="use a smaller mesh size near thin parts, or remove tiny edges and "
+                    "gaps from the geometry",
+                )
+            )
 
     def _size(self, regions: dict[str, _Region]) -> tuple[int, int]:
         """Return the numbers of nodes and cells in the file."""
@@ -724,6 +911,11 @@ def _point(values: Any) -> list[float]:
     return coords + [0.0] * (3 - len(coords))
 
 
+def _clean(coordinate: float) -> float:
+    """Return 0 for a coordinate that only misses it by rounding, in metres."""
+    return 0.0 if abs(coordinate) < 1e-15 else coordinate
+
+
 def _triples(flat: Iterable[float]) -> list[list[float]]:
     """Return Gmsh's flat list of coordinates as points."""
     values = [float(v) for v in flat]
@@ -755,6 +947,19 @@ register(
         "error",
         "The mesh near a region is much coarser than `mesh.refine` asks for.",
         "Remove what fixes the number of elements there in the .geo file, such as Transfinite.",
+    ),
+    ErrorCode(
+        "mesh.inverted_elements",
+        "error",
+        "The mesh has elements that are flat or folded over, where no solution has a meaning.",
+        "Use a smaller mesh size where the geometry is thin or curved, or `order: 1`.",
+    ),
+    ErrorCode(
+        "mesh.poor_elements",
+        "warning",
+        "Some elements of the mesh are badly shaped; gradients such as stress are less accurate "
+        "there.",
+        "Use a smaller mesh size near thin parts, or remove tiny edges from the geometry.",
     ),
     ErrorCode(
         "mesh.no_domain",
