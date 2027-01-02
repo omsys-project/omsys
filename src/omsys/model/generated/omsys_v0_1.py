@@ -221,6 +221,16 @@ class PlaneModel(RootModel[Literal["stress", "strain"]]):
     """
 
 
+class ElasticSymmetryCondition(BaseModel):
+    """A plane of symmetry, in any direction: the body does not move through it, and nothing holds it back along it. The boundary must lie in one plane."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    boundary: Name
+    type: Literal["symmetry"]
+
+
 class SlipCondition(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -771,9 +781,13 @@ class HeatTransferBc(RootModel[TemperatureCondition | HeatFluxCondition | Convec
     ]
 
 
-class LinearElasticityBc(RootModel[DisplacementCondition | TractionCondition | PressureCondition]):
+class LinearElasticityBc(
+    RootModel[
+        DisplacementCondition | ElasticSymmetryCondition | TractionCondition | PressureCondition
+    ]
+):
     root: Annotated[
-        DisplacementCondition | TractionCondition | PressureCondition,
+        DisplacementCondition | ElasticSymmetryCondition | TractionCondition | PressureCondition,
         Field(title="LinearElasticityBoundaryCondition"),
     ]
 

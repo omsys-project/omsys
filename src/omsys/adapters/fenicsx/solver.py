@@ -35,6 +35,7 @@ from dolfinx.io import vtkhdf
 from mpi4py import MPI
 
 from omsys.adapters.fenicsx.problem import FenicsxProblem, petsc_options_for
+from omsys.adapters.fenicsx.symmetry import HeldProblem, Plane, directions
 from omsys.adapters.native.nodal import read_nodal
 from omsys.adapters.native.outputs import (
     CASE_ISSUE_EXIT,
@@ -137,6 +138,9 @@ def to_ufl(node: ExpressionNode, coordinates: Any, t: Any, T: Any = None) -> Any
         return left / right
     return left**right
 
+
+ALIGNED = 1e-12
+"""A component of a unit normal below this is rounding: the plane is along that axis."""
 
 STRESS_SHAPE = (3, 3)
 """The stress is projected as a 3-by-3 tensor, in 2D too (ADR 0066)."""
@@ -417,10 +421,12 @@ class Solver:
         u: fem.Function,
         bcs: list[fem.DirichletBC],
         options: dict[str, Any] | None = None,
+        held: bool = False,
     ) -> LinearProblem:
         """Make a linear problem with the chosen solver and its PETSc options.
 
-        ``options`` replaces the case's solver options, for auxiliary solves.
+        ``options`` replaces the case's solver options, for auxiliary solves. ``held`` asks for
+        one that can hold any direction at a node (ADR 0118).
         """
         a, L = ufl.system(form)
         if L.empty():  # no source and no flux: dolfinx needs a right-hand side all the same
@@ -428,7 +434,7 @@ class Solver:
             zero = fem.Constant(self.mesh, np.zeros(space.value_shape, dtype=np.float64))
             v = ufl.TestFunction(space)
             L = (ufl.inner(zero, v) if space.value_shape else zero * v) * ufl.dx(domain=self.mesh)
-        problem = LinearProblem(
+        problem = (HeldProblem if held else LinearProblem)(
             a,
             L,
             bcs=bcs,
@@ -462,7 +468,8 @@ class Solver:
                 time=t,
                 values=[float(self.comm.allreduce(supplied, op=MPI.SUM))],
             )
-        if not bcs:
+        held = problem.held if isinstance(problem, HeldProblem) else []
+        if not bcs and not isinstance(problem, HeldProblem):
             return
         u = problem.u
         residual = la.vector(
@@ -487,6 +494,18 @@ class Solver:
             taken[mine] = True
             values = totals.setdefault(pointer, [0.0] * width)
             values[axis or 0] += float(np.sum(residual.array[mine]))
+        if isinstance(problem, HeldProblem):
+            assert self.problem.elasticity is not None
+            totals = {
+                c.pointer: [0.0] * width
+                for c in self.problem.elasticity.conditions
+                if c.type in ("displacement", "symmetry")
+            }
+        for d in held:
+            part = float(d.along @ residual.array[d.node * width : (d.node + 1) * width])
+            values = totals[d.pointer]
+            for k, c in enumerate(d.along.tolist()):
+                values[k] += part * c
         for pointer, values in totals.items():
             summed = [float(self.comm.allreduce(v, op=MPI.SUM)) for v in values]
             self.reactions[(system, pointer)] = Reaction(
@@ -815,6 +834,26 @@ class Solver:
                 self.fixed[id(found[-1])] = (found[-1], condition.pointer, "xyz".index(axis))
         return found
 
+    def planes(self) -> list[Plane]:
+        """Return the planes of symmetry with their normals (ADR 0118)."""
+        assert self.problem.elasticity is not None
+        found = []
+        width, tdim = self.problem.dimension, self.mesh.topology.dim
+        for condition in self.problem.elasticity.conditions:
+            if condition.type != "symmetry":
+                continue
+            facets = self.facet_tags.find(condition.tag)
+            nodes = fem.locate_dofs_topological(self.V, tdim - 1, facets)
+            x = self.V.tabulate_dof_coordinates()[nodes][:, :width]
+            # The direction the nodes spread least in; the core has checked that they lie flat.
+            total = self.comm.allreduce(np.append(x.sum(axis=0), len(x)), op=MPI.SUM)
+            apart = x - total[:-1] / total[-1]
+            spread = self.comm.allreduce(apart.T @ apart, op=MPI.SUM)
+            normal = np.linalg.eigh(spread)[1][:, 0]
+            normal[np.abs(normal) < ALIGNED] = 0.0
+            found.append(Plane(nodes, normal / np.linalg.norm(normal), condition.pointer))
+        return found
+
     def solve_elasticity(self) -> None:
         """Solve static linear elasticity and write displacement, stress and von Mises stress.
 
@@ -876,7 +915,10 @@ class Solver:
                 pressure = self.value(condition.pressure, self.zero, f"{condition.pointer}/value")
                 form += pressure * ufl.inner(n, v) * ds
         uh = fem.Function(self.V)
-        problem = self.linear_problem(form, uh, self.displacement_conditions())
+        bcs, planes = self.displacement_conditions(), self.planes()
+        problem = self.linear_problem(form, uh, [] if planes else bcs, held=bool(planes))
+        if isinstance(problem, HeldProblem):
+            problem.hold(directions(self.V, [self.fixed[id(bc)] for bc in bcs], planes))
         if petsc_options_for(self.problem, self.comm.size).get("pc_type") == "gamg":
             problem.A.setNearNullSpace(self.rigid_body_modes())
         problem.solve()

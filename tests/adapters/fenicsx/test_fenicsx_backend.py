@@ -7,9 +7,11 @@ installed; in CI they must run.
 """
 
 import json
+import shutil
 import tomllib
 from pathlib import Path
 
+import pytest
 from engines import (
     FLUX,
     PULL,
@@ -17,12 +19,14 @@ from engines import (
     backend,
     case_from,
     elastic,
+    run_on,
     solve,
     square,
 )
 from jsonschema import Draft202012Validator
 
 from omsys.pipeline.interfaces import manifest_schema
+from omsys.pipeline.internal.run import RunResult
 
 
 def test_capabilities(tmp_path: Path) -> None:
@@ -32,7 +36,12 @@ def test_capabilities(tmp_path: Path) -> None:
     assert manifest.physics["heat_transfer"].analyses == ["steady", "transient"]
     support = manifest.physics["linear_elasticity"]
     assert support.analyses == ["steady"]
-    assert sorted(support.boundary_conditions) == ["displacement", "pressure", "traction"]
+    assert sorted(support.boundary_conditions) == [
+        "displacement",
+        "pressure",
+        "symmetry",
+        "traction",
+    ]
     # The published manifest schema accepts what the backend publishes (M2-2).
     Draft202012Validator(manifest_schema()).validate(json.loads(manifest.to_json()))
     # It runs where its pixi environment installs.
@@ -77,3 +86,43 @@ def test_two_ranks_solve_the_same_systems_and_their_results_can_be_queried(
     answer = commands.query(two.directory, "stats", field="von_mises_stress")
     assert answer.ok, answer.issues
     assert answer.result["nodes"] == two.record["mesh"]["nodes"]
+
+
+CONFLICT = "backend.conflicting_supports"
+SECTOR = (ROOT / "benchmarks/linear_elasticity/cylinder_sector.case.yaml").read_text("utf-8")
+ALONG_X = "{boundary: along_x, type: symmetry}"
+
+
+def sector(tmp_path: Path, condition: str, extra: str = "") -> RunResult:
+    """Run the sector of a cylinder with another condition on its side along x."""
+    assert ALONG_X in SECTOR
+    geometry = "cylinder_sector.geo"
+    shutil.copy(ROOT / "benchmarks/linear_elasticity" / geometry, tmp_path / geometry)
+    return run_on("fenicsx", tmp_path, SECTOR.replace(ALONG_X, condition) + extra)
+
+
+@pytest.mark.parametrize(
+    "extra", ["", "resources: {ranks: 2}\n", "solver: {linear: {method: iterative}}\n"]
+)
+def test_planes_of_symmetry_hold_the_load(extra: str, tmp_path: Path) -> None:
+    """The balance of forces closes with what each plane supplies."""
+    result = sector(tmp_path, ALONG_X, extra)
+    assert result.ok, result.issues
+    reactions = result.record["diagnostics"]["reactions"]
+    assert [r["condition"][-1] for r in reactions] == ["0", "1"]
+
+
+@pytest.mark.parametrize(
+    ("condition", "code", "found"),
+    [
+        ("{boundary: outside, type: symmetry}", "backend.symmetry_not_flat", "outside"),
+        ("{boundary: outside, type: traction, value: {x: 0 Pa}}", "backend.not_well_posed", "("),
+        ("{boundary: outside, type: displacement, x: 1 mm, y: 0 mm}", CONFLICT, None),
+    ],
+)
+def test_what_a_plane_of_symmetry_cannot_be(
+    condition: str, code: str, found: str | None, tmp_path: Path
+) -> None:
+    (issue,) = sector(tmp_path, condition).issues
+    assert issue.code == code
+    assert found is None or (issue.found or "").startswith(found)

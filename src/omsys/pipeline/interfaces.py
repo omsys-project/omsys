@@ -861,6 +861,18 @@ register(
         "Add the condition the issue names.",
     ),
     ErrorCode(
+        "backend.symmetry_not_flat",
+        "error",
+        "A boundary with a `symmetry` condition does not lie in one plane.",
+        "Give each plane a region and a condition of its own.",
+    ),
+    ErrorCode(
+        "backend.conflicting_supports",
+        "error",
+        "Where two boundaries meet, one is a plane of symmetry and the other is moved through it.",
+        "Prescribe a displacement that stays in the plane.",
+    ),
+    ErrorCode(
         "backend.setting_not_used",
         "warning",
         "A solver setting does not apply to this problem and is not used.",

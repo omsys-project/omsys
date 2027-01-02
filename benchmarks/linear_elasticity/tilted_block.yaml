@@ -1,0 +1,46 @@
+benchmark: omsys-benchmark/v1
+title: A tilted block on three planes of symmetry
+description: >-
+  Checks planes of symmetry at an angle to every axis, in three dimensions, where the elements
+  hold the exact solution.
+problem: |
+  A steel cube of 1 m, $E = 200$ GPa and $\nu = 0.25$, has a corner at the origin and its edges
+  along $\mathbf a = (1, 2, 2)/3$, $(2, 1, -2)/3$ and $(2, -2, 1)/3$. The three sides at the origin
+  are planes of symmetry, and $S = 90$ MPa pulls on the side opposite the first along
+  $\mathbf a$. So
+
+  $$\boldsymbol\sigma = S\, \mathbf a \otimes \mathbf a, \qquad \mathbf u = \frac{S}{E}\left[(1 + \nu)\,(\mathbf a \cdot \mathbf x)\,\mathbf a - \nu\, \mathbf x\right].$$
+
+  The displacement is linear, so linear elements hold it exactly and only rounding is left. The
+  tolerances are $10^{-10}$ of $S/E$ over 1 m, and $10^{-6}$ of $S$ for the stress, which a
+  second solve brings to the nodes.
+source: >-
+  Uniaxial stress and Hooke's law: S. P. Timoshenko and J. N. Goodier, "Theory of elasticity", 3rd
+  ed., McGraw-Hill, 1970, chapters 1 and 2, here rotated.
+case: tilted_block.case.yaml
+exact:
+  displacement:
+    - "0.0005625*1/3*((x + 2*y + 2*z)/3) - 0.0001125*x"
+    - "0.0005625*2/3*((x + 2*y + 2*z)/3) - 0.0001125*y"
+    - "0.0005625*2/3*((x + 2*y + 2*z)/3) - 0.0001125*z"
+  stress:
+    - "1e+07"
+    - "2e+07"
+    - "2e+07"
+    - "2e+07"
+    - "4e+07"
+    - "4e+07"
+    - "2e+07"
+    - "4e+07"
+    - "4e+07"
+rules:
+  - rule: max_error
+    field: displacement
+    norm: nodal
+    tolerance: 4.5e-14
+    reason: 1e-10 of the strain S/E over 1 m; only rounding is left
+  - rule: max_error
+    field: stress
+    norm: nodal
+    tolerance: 90
+    reason: 1e-6 of S; the stress is projected by a second solve

@@ -950,6 +950,11 @@
             "description": "Prescribed displacement components `x`, `y`, `z` (Dirichlet); components left out are free, so `x: 0 m` alone is a roller on a plane normal to x."
           },
           {
+            "type": "symmetry",
+            "condition": "u·n = 0, no shear stress",
+            "description": "A plane of symmetry in any direction: the body does not move through it, and nothing holds it back along it. The boundary lies in one plane."
+          },
+          {
             "type": "traction",
             "condition": "σ·n = value",
             "description": "Force per unit area applied to the boundary, by component; components left out are 0 (Neumann). n is the outward normal."
@@ -1005,6 +1010,7 @@
       "title": "LinearElasticityBoundaryCondition",
       "oneOf": [
         { "$ref": "#/$defs/linear_elasticity_displacement" },
+        { "$ref": "#/$defs/linear_elasticity_symmetry" },
         { "$ref": "#/$defs/linear_elasticity_traction" },
         { "$ref": "#/$defs/linear_elasticity_pressure" }
       ]
@@ -1035,6 +1041,17 @@
           "$ref": "#/$defs/scalar_field",
           "x-omsys-dimension": "length"
         }
+      }
+    },
+    "linear_elasticity_symmetry": {
+      "title": "ElasticSymmetryCondition",
+      "description": "A plane of symmetry, in any direction: the body does not move through it, and nothing holds it back along it. The boundary must lie in one plane.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boundary", "type"],
+      "properties": {
+        "boundary": { "$ref": "#/$defs/name" },
+        "type": { "const": "symmetry" }
       }
     },
     "linear_elasticity_traction": {

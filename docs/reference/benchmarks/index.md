@@ -63,6 +63,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Uniaxial tension of a cube](linear_elasticity/cube_tension.md) | displacement nodal error ≤ 2.5e-14 m; von_mises_stress nodal error ≤ 50 Pa |
 | [A cylinder heated from inside, its temperature solved first](linear_elasticity/cylinder_heat.md) | heat temperature L2 rate 2 ± 0.1; stress displacement L2 rate 2 ± 0.1 |
 | [A mesh study of a cylinder under internal pressure](linear_elasticity/cylinder_mesh_study.md) | mesh study of probe displacement.x at 0.1, 0, order 2 ± 0.4; displacement L2 rate 2 ± 0.1 |
+| [A sector of a cylinder under pressure](linear_elasticity/cylinder_sector.md) | displacement L2 rate 2 ± 0.1 |
 | [A cylinder under pressure with a stiffness that grows through its wall](linear_elasticity/graded_cylinder.md) | displacement L2 rate 2 ± 0.1 |
 | [A plate whose expansion varies, warmed evenly](linear_elasticity/graded_expansion.md) | displacement L2 rate 2 ± 0.1 |
 | [A heated box that expands freely](linear_elasticity/heated_box_free.md) | displacement nodal error ≤ 1e-14 m; stress nodal error ≤ 0.01 Pa |
@@ -76,6 +77,7 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [A negative pressure pulls a plate as a traction does](linear_elasticity/pressure_tension.md) | displacement nodal error ≤ 2.5e-14 m |
 | [A plate standing under its own weight, on second-order elements](linear_elasticity/standing_plate.md) | displacement nodal error ≤ 5e-18 m; stress nodal error ≤ 1 Pa; von_mises_stress nodal error ≤ 1 Pa |
 | [Uniaxial tension solved iteratively on one and on two MPI ranks](linear_elasticity/tension_two_ranks.md) | displacement nodal error ≤ 1e-10 m |
+| [A tilted block on three planes of symmetry](linear_elasticity/tilted_block.md) | displacement nodal error ≤ 4.5e-14 m; stress nodal error ≤ 90 Pa |
 | [Natural convection in a square cavity (de Vahl Davis)](thermal_flow/de_vahl_davis.md) | largest_horizontal_velocity ≤ 0.01 relative; largest_vertical_velocity ≤ 0.01 relative |
 | [The BDF2 scheme in a flow that carries heat](thermal_flow/decaying_channel_bdf2.md) | velocity nodal error ≤ 0.002 m/s at t = 1 s; temperature nodal error ≤ 0.02 K at t = 1 s |
 | [Order of the implicit Euler scheme in a flow that carries heat](thermal_flow/decaying_channel_implicit_euler.md) | velocity L2 rate in time 1 ± 0.1; temperature L2 rate in time 1 ± 0.1 |

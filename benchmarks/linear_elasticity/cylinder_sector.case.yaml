@@ -1,0 +1,16 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: cylinder_sector.geo}
+mesh: {generator: gmsh, size: 10 mm}  # the benchmark sets it for each level
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.3}
+physics:
+  body:
+    type: linear_elasticity
+    region: wall
+    material: steel
+    plane: strain
+    boundary_conditions:
+      - {boundary: along_x, type: symmetry}
+      - {boundary: inclined, type: symmetry}
+      - {boundary: inside, type: pressure, value: 60 MPa}

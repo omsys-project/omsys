@@ -124,3 +124,4 @@ Format: `NNNN-short-title.md`, status one of `Proposed`, `Accepted`, `Superseded
 | [0115](0115-flow-on-quadrilaterals.md) | Flow on quadrilaterals and mixed meshes | Accepted |
 | [0116](0116-flow-in-three-dimensions.md) | Flow in three dimensions | Accepted |
 | [0117](0117-round-and-combined-shapes.md) | Round and combined shapes | Accepted |
+| [0118](0118-planes-of-symmetry.md) | Planes of symmetry in any direction | Accepted |

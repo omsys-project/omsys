@@ -97,6 +97,8 @@ def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | No
     otherwise the core checks it on the mesh, as it does rigid rotations (ADR 0082), and
     the solver once it has read the mesh (``unheld_axes``).
     """
+    if any(plain(entry).type == "symmetry" for entry in physics.boundary_conditions or []):
+        return []  # which way a plane faces shows on the mesh only, where the core looks
     axes = ("x", "y", "z") if dimension == 3 else ("x", "y")
     held = {
         axis
@@ -112,6 +114,8 @@ def _elasticity_issues(name: str, physics: LinearElasticity, dimension: int | No
 def unheld_axes(problem: PhysicsProblem) -> Issue | None:
     """Return the issue of an elastic body free along an axis of its mesh, if it is."""
     assert problem.elasticity is not None
+    if any(condition.type == "symmetry" for condition in problem.elasticity.conditions):
+        return None  # the core has checked which way each plane faces (ADR 0118)
     held = {
         axis
         for condition in problem.elasticity.conditions
@@ -284,6 +288,8 @@ def _elasticity(case: SICase, base: str, physics: LinearElasticity, mesh: Mesh) 
             conditions.append(
                 ElasticCondition(type="displacement", components=components, **common)
             )
+        elif condition.type == "symmetry":
+            conditions.append(ElasticCondition(type="symmetry", **common))
         elif condition.type == "traction":
             components = vector_components(case, f"{pointer}/value", condition.value)
             conditions.append(ElasticCondition(type="traction", components=components, **common))

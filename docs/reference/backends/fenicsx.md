@@ -19,7 +19,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | | |
 |---|---|
 | Physics | `heat_transfer`: temperature, heat flux and convection conditions; sources and values as constants or [expressions](../expressions.md) |
-| | `linear_elasticity`: displacement (by component), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
+| | `linear_elasticity`: displacement (by component), symmetry on a plane in any direction ([ADR 0118](../../adr/0118-planes-of-symmetry.md)), traction and pressure conditions; body force; thermal expansion, with a temperature given or [taken from a heat block](../coupling.md#one-block-after-the-other); plane stress or plane strain in 2D |
 | Material properties | `heat_transfer`: constant, or varying with the position or the temperature. `linear_elasticity`: constant, or varying with the position ([materials](../materials.md#properties-that-vary)) |
 | Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: steady |
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
@@ -58,6 +58,7 @@ Only solver and preconditioner options pass, each with a single word or number a
 ## Errors
 
 - `backend.not_well_posed`: a steady heat case with only heat flux conditions; an elasticity case whose displacement conditions leave the body free to slide or to rotate. A slide is found before the run for a `rectangle` or `box`, and everything else once the case is meshed, before it is solved.
+- `backend.symmetry_not_flat`, `backend.conflicting_supports`: a `symmetry` condition on a boundary that does not lie in one plane, or next to a displacement that moves the body through it.
 - `backend.setting_not_used` (warning): `solver.nonlinear` on a linear problem.
 - `backend.solver_failed`: the linear solver or Newton's iteration did not converge.
 - `material.out_of_range`: a property that varies leaves its allowed range at a mesh node.

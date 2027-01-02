@@ -112,6 +112,7 @@
         "linear_elasticity/constant_expressions",
         "linear_elasticity/cube_tension",
         "linear_elasticity/cylinder_mesh_study",
+        "linear_elasticity/cylinder_sector",
         "linear_elasticity/graded_cylinder",
         "linear_elasticity/graded_expansion",
         "linear_elasticity/heated_box_free",
@@ -124,7 +125,8 @@
         "linear_elasticity/prescribed_displacement",
         "linear_elasticity/pressure_tension",
         "linear_elasticity/standing_plate",
-        "linear_elasticity/tension_two_ranks"
+        "linear_elasticity/tension_two_ranks",
+        "linear_elasticity/tilted_block"
       ],
       "mfem": [
         "linear_elasticity/compound_cylinder",

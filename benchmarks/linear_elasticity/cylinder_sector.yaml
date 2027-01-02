@@ -1,0 +1,33 @@
+benchmark: omsys-benchmark/v1
+title: A sector of a cylinder under pressure
+description: >-
+  Checks a plane of symmetry at 30 degrees to an axis, next to curved boundaries. The L2 error of
+  the displacement must fall as h^2.
+problem: |
+  A long steel cylinder with the radii $a = 0.1$ m and $b = 0.2$ m, $E = 200$ GPa and $\nu = 0.3$,
+  in plane strain, holds a pressure of $p = 60$ MPa. It moves outwards by
+
+  $$u_r = \frac{(1 + \nu)\,p\,a^2}{E\,(b^2 - a^2)}\left[(1 - 2\nu)\,r + \frac{b^2}{r}\right].$$
+
+  Every plane through its axis is one of symmetry, so a sector of 30° is enough, with `symmetry`
+  on both of its straight sides. On meshes coarser than these the error over $h^2$ scatters, as it
+  does with the exact displacement prescribed on those sides.
+source: >-
+  G. Lame's solution: S. P. Timoshenko and J. N. Goodier, "Theory of elasticity", 3rd ed.,
+  McGraw-Hill, 1970, section 28.
+case: cylinder_sector.case.yaml
+exact:
+  displacement:
+    - "0.00013*(0.4 + 0.04/(x^2 + y^2))*x"
+    - "0.00013*(0.4 + 0.04/(x^2 + y^2))*y"
+    - "0"
+refinement:
+  pointer: /mesh/size
+  values: [2.5 mm, 1.25 mm, 0.625 mm]
+rules:
+  - rule: convergence_rate
+    field: displacement
+    norm: l2
+    expected: 2
+    tolerance: 0.1
+    reason: linear Lagrange elements converge at second order in the L2 norm

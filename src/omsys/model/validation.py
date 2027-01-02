@@ -1251,6 +1251,8 @@ def conflicting_condition_issues(
                 fixed = {"temperature"}
             elif condition["type"] == "displacement":
                 fixed = {"x", "y", "z"} & set(condition)
+            elif condition["type"] == "symmetry":
+                fixed = {"x", "y", "z"}  # its plane may hold any of them
             else:
                 continue
             boundary = condition["boundary"]

@@ -112,6 +112,7 @@ nav:
           - reference/benchmarks/linear_elasticity/cube_tension.md
           - reference/benchmarks/linear_elasticity/cylinder_mesh_study.md
           - reference/benchmarks/linear_elasticity/cylinder_heat.md
+          - reference/benchmarks/linear_elasticity/cylinder_sector.md
           - reference/benchmarks/linear_elasticity/graded_cylinder.md
           - reference/benchmarks/linear_elasticity/graded_expansion.md
           - reference/benchmarks/linear_elasticity/heated_box_free.md
@@ -125,6 +126,7 @@ nav:
           - reference/benchmarks/linear_elasticity/pressure_tension.md
           - reference/benchmarks/linear_elasticity/standing_plate.md
           - reference/benchmarks/linear_elasticity/tension_two_ranks.md
+          - reference/benchmarks/linear_elasticity/tilted_block.md
           - reference/benchmarks/thermal_flow/de_vahl_davis.md
           - reference/benchmarks/thermal_flow/decaying_channel_bdf2.md
           - reference/benchmarks/thermal_flow/decaying_channel_implicit_euler.md

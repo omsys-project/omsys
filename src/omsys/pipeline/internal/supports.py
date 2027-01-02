@@ -28,10 +28,15 @@ Point = Sequence[float]
 Vector = list[float]
 
 
-def free_motions(held: Mapping[str, Iterable[Point]], dimension: int) -> list[Vector]:
+def free_motions(
+    held: Mapping[str, Iterable[Point]],
+    dimension: int,
+    planes: Iterable[tuple[Vector, Iterable[Point]]] = (),
+) -> list[Vector]:
     """Return a basis of the rigid motions that leave every held component at 0.
 
-    ``held`` maps an axis to the points where the displacement along it is prescribed.
+    ``held`` maps an axis to the points where the displacement along it is prescribed, and
+    ``planes`` has the unit normal of each plane of symmetry with the points on it.
     Points must be scaled so that the body has a size of about 1 around the origin. Each
     motion is ``(tx, ty, rz)`` in 2D and ``(tx, ty, tz, rx, ry, rz)`` in 3D.
     """
@@ -41,6 +46,15 @@ def free_motions(held: Mapping[str, Iterable[Point]], dimension: int) -> list[Ve
         for axis, points in held.items()
         for point in points
     ]
+    for normal, points in planes:
+        for point in points:
+            along = [_equation(axis, point, dimension) for axis in range(dimension)]
+            rows.append(
+                [
+                    math.fsum(n * v for n, v in zip(normal, column, strict=True))
+                    for column in zip(*along, strict=True)
+                ]
+            )
     constrained = _orthonormal(rows, size)
     units = [[float(i == j) for j in range(size)] for i in range(size)]
     for q in constrained:
@@ -99,6 +113,45 @@ def _directions(motions: list[Vector]) -> list[Vector]:
     return found
 
 
+def _normal(points: Sequence[Point], dimension: int) -> Vector | None:
+    """Return the unit normal of the line or plane through points, or None if they bend.
+
+    The points are scaled as in ``free_motions``.
+    """
+    start = points[0]
+    apart = [[v - s for v, s in zip(p, start, strict=True)][:dimension] for p in points]
+    along = max(apart, key=_square)
+    if dimension == 2:
+        normal = [-along[1], along[0]]
+    else:
+        normal = max((_cross(along, other) for other in apart), key=_square)
+    length = math.sqrt(_square(normal))
+    if length == 0:
+        return None
+    normal = [v / length for v in normal]
+    flat = all(abs(sum(n * v for n, v in zip(normal, p, strict=True))) <= TOLERANCE for p in apart)
+    return normal if flat else None
+
+
+def _cross(a: Vector, b: Vector) -> Vector:
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _slides(held: Iterable[str], normals: list[Vector], dimension: int) -> list[str]:
+    """Return the directions no condition holds, along the axes where they can be."""
+    rows = [[float(axis == k) for k in AXES[:dimension]] for axis in held] + normals
+    left = [[float(i == j) for j in range(dimension)] for i in range(dimension)]
+    for q in _orthonormal(rows, dimension):
+        left = [_without(row, q) for row in left]
+    free = _orthonormal(left, dimension)
+    names = []
+    for direction in _directions([[0.0] * 3 + row + [0.0] * (3 - dimension) for row in free]):
+        along = [axis for axis, v in zip(AXES, direction, strict=True) if abs(v) > TOLERANCE]
+        shown = ", ".join(f"{v if abs(v) > TOLERANCE else 0:.3g}" for v in direction[:dimension])
+        names.append(along[0] if len(along) == 1 else f"({shown})")
+    return sorted(names)
+
+
 def _rotations(motions: list[Vector], dimension: int) -> list[str]:
     if dimension == 2:
         return ["rotation about z"] if any(abs(m[2]) > TOLERANCE for m in motions) else []
@@ -133,21 +186,32 @@ def support_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
     issues = []
     for name, block in elastic.items():
         tags: dict[str, set[int]] = {}
-        for condition in block.get("boundary_conditions", []):
-            if condition["type"] == "displacement":
+        planes: list[tuple[Vector, list[Vector]]] = []
+        bent: list[Issue] = []
+        for i, condition in enumerate(block.get("boundary_conditions", [])):
+            if condition["type"] in ("displacement", "symmetry"):
                 region = mesh.regions.get(condition["boundary"])
                 on = boundaries.get(region.tag, set()) if region is not None else set()
                 if not on:
                     return []  # the backend reports a condition without facets
+                if condition["type"] == "symmetry":
+                    points = [_scaled(nodes[n], middle, size) for n in on]
+                    normal = _normal(points, mesh.dimension)
+                    if normal is None:
+                        pointer = f"/physics/{escape(name)}/boundary_conditions/{i}/boundary"
+                        bent.append(_bent(pointer, condition["boundary"]))
+                    else:
+                        planes.append((normal, points))
+                    continue
                 for axis in axes:
                     if axis in condition:
                         tags.setdefault(axis, set()).update(on)
-        held = {
-            axis: [[(v - m) / size for v, m in zip(nodes[n], middle, strict=True)] for n in on]
-            for axis, on in tags.items()
-        }
-        motions = free_motions(held, mesh.dimension)
-        slides = [axis for axis in axes if axis not in held]
+        held = {axis: [_scaled(nodes[n], middle, size) for n in on] for axis, on in tags.items()}
+        if bent:
+            issues += bent
+            continue
+        motions = free_motions(held, mesh.dimension, planes)
+        slides = _slides(held, [normal for normal, _ in planes], mesh.dimension)
         rotations = _rotations(motions, mesh.dimension)
         if not slides and not rotations:
             continue
@@ -163,11 +227,28 @@ def support_issues(data: dict[str, Any], mesh: Mesh) -> list[Issue]:
     return issues
 
 
+def _scaled(point: Point, middle: Vector, size: float) -> Vector:
+    return [(v - m) / size for v, m in zip(point, middle, strict=True)]
+
+
+def _bent(pointer: str, boundary: str) -> Issue:
+    return Issue(
+        "backend.symmetry_not_flat",
+        pointer,
+        f"{boundary!r} does not lie in one plane, so it is no plane of symmetry",
+        found=boundary,
+        fix="give each plane a condition of its own; a curved boundary has none",
+    )
+
+
 def _free(pointer: str, slides: list[str], rotations: list[str], where: str) -> Issue:
     free = [f"translation along {axis}" for axis in slides] + rotations
     fixes = []
     if slides:
-        fixes.append("add a displacement condition with " + ", ".join(f"`{a}`" for a in slides))
+        if all(a in AXES for a in slides):
+            fixes.append("add a displacement condition with " + ", ".join(f"`{a}`" for a in slides))
+        else:
+            fixes.append("hold the displacement along " + " and ".join(slides))
     if rotations:
         fixes.append(
             "hold a displacement component on a boundary whose points the rotation moves that way"

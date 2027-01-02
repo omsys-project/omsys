@@ -41,6 +41,27 @@ def test_free_motions_are_counted(
     assert len(free_motions(held, dimension)) == count
 
 
+INCLINED = ([0.6, 0.8], [(-0.4, 0.3), (0.4, -0.3)])
+
+
+@pytest.mark.parametrize(
+    ("held", "planes", "dimension", "count"),
+    [
+        ({}, [INCLINED], 2, 1),  # slides along the plane
+        ({"x": LEFT}, [INCLINED], 2, 0),
+        ({}, [INCLINED, ([0.8, -0.6], [(0.3, 0.4), (-0.3, -0.4)])], 2, 0),
+        ({}, [([0.6, 0.8, 0.0], [(0.0, 0.0, 0.0), (-0.4, 0.3, 0.0), (0.0, 0.0, 0.5)])], 3, 3),
+    ],
+)
+def test_planes_of_symmetry_hold_what_moves_through_them(
+    held: dict[str, list[tuple[float, ...]]],
+    planes: list[tuple[list[float], list[tuple[float, ...]]]],
+    dimension: int,
+    count: int,
+) -> None:
+    assert len(free_motions(held, dimension, planes)) == count
+
+
 def test_a_hinge_leaves_the_rotation_about_its_line() -> None:
     (motion,) = free_motions({a: [CORNER, OPPOSITE] for a in "xyz"}, 3)
     rotation = [v / motion[3] for v in motion[3:]]
@@ -75,6 +96,11 @@ def test_the_issue_names_the_motion_and_where_it_turns(tmp_path: Path) -> None:
         "rotation about z",
     )
     assert "rotation about z through (1, 0) m" in issue.message
+
+
+def test_a_plane_of_symmetry_leaves_a_slide_along_it(tmp_path: Path) -> None:
+    (issue,) = support_issues(physics({"type": "symmetry", "boundary": "xmin"}), square(tmp_path))
+    assert (issue.code, issue.found) == ("backend.not_well_posed", "y")
 
 
 def test_slides_and_rotations_are_named_together(tmp_path: Path) -> None:

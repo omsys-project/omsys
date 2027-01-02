@@ -324,6 +324,8 @@ class _Words:
                 free = [a for a in axes if c.get(a) is None]
                 text = "displacement held at " + self.vector(at, {a: c[a] for a in fixed})
                 text += f"; free in {' and '.join(free)}" if free else ""
+            elif kind == "symmetry":
+                text = "a plane of symmetry: free along it, held from moving through it"
             elif kind == "velocity":
                 given = {a: c["value"].get(a) for a in "xyz"[: self.dimension]}
                 zero = all(v in (None, 0) for v in given.values())

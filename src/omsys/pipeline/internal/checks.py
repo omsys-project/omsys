@@ -573,7 +573,7 @@ def elasticity(b: Balance, name: str, block: dict[str, Any], field_of: FieldOf) 
             terms.append(
                 b.term("pressure", at, condition["boundary"], push, normals=True, load=load)
             )
-        elif kind == "displacement":
+        elif kind in ("displacement", "symmetry"):
             terms.append(Term("support", b.reaction(at, width), at))
     return terms
 

@@ -1,0 +1,16 @@
+schema: omsys/v0.1
+problem: {kind: field}
+geometry: {file: tilted_block.geo}
+mesh: {generator: gmsh, size: 0.3 m}
+materials:
+  steel: {youngs_modulus: 200 GPa, poisson_ratio: 0.25}
+physics:
+  body:
+    type: linear_elasticity
+    region: block
+    material: steel
+    boundary_conditions:
+      - {boundary: first_plane, type: symmetry}
+      - {boundary: second_plane, type: symmetry}
+      - {boundary: third_plane, type: symmetry}
+      - {boundary: pulled, type: traction, value: {x: 30 MPa, y: 60 MPa, z: 60 MPa}}

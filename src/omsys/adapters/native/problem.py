@@ -64,7 +64,7 @@ class ElasticCondition(Message):
     pointer: str
     region: str
     tag: int
-    type: Literal["displacement", "traction", "pressure"]
+    type: Literal["displacement", "symmetry", "traction", "pressure"]
     components: dict[Axis, Value] = Field(default_factory=dict)
     """Displacement (m) or traction (Pa) by axis; displacements left out are free,
     tractions left out are 0."""

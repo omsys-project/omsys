@@ -81,6 +81,7 @@ A backend lists those it solves under `features` in its manifest, and refuses a 
 | `type` | Condition | Description |
 |---|---|---|
 | `displacement` | `u_i = value_i for each component given` | Prescribed displacement components `x`, `y`, `z` (Dirichlet); components left out are free, so `x: 0 m` alone is a roller on a plane normal to x. |
+| `symmetry` | `u·n = 0, no shear stress` | A plane of symmetry in any direction: the body does not move through it, and nothing holds it back along it. The boundary lies in one plane. |
 | `traction` | `σ·n = value` | Force per unit area applied to the boundary, by component; components left out are 0 (Neumann). n is the outward normal. |
 | `pressure` | `σ·n = −value n` | Pressure pushing on the boundary, along the inward normal; a negative value pulls outward (Neumann). |
 

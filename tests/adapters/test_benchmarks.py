@@ -26,6 +26,7 @@ NAMES = [p.relative_to(BENCHMARKS).with_suffix("").as_posix() for p in benchmark
 
 ONE_PROCESS = "backend.unsupported_resources"  # MFEM runs on one process (ADR 0070)
 STEADY_ONLY = "backend.unsupported_analysis"  # MFEM solves steady problems only
+NO_SYMMETRY = "backend.unsupported_boundary_condition"  # on MFEM (ADR 0118)
 NO_FLOW = NO_SOLIDS = "backend.unsupported_physics"  # one solves solids, the other flow
 SIMPLICES_ONLY = "mfem.unsupported_element"  # MFEM sees the cells once the mesh is there
 NO_COUPLING = "backend.unsupported_coupling"
@@ -64,7 +65,9 @@ REFUSED = {
         "heat_transfer/time_order_implicit_euler": STEADY_ONLY,
         "heat_transfer/two_slabs": STEADY_ONLY,
         "linear_elasticity/bent_block": SIMPLICES_ONLY,
+        "linear_elasticity/cylinder_sector": NO_SYMMETRY,
         "linear_elasticity/tension_two_ranks": ONE_PROCESS,
+        "linear_elasticity/tilted_block": NO_SYMMETRY,
     },
 }
 

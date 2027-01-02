@@ -90,7 +90,7 @@ class FenicsxBackend:
                     properties=["constant", "position", "temperature"],
                 ),
                 "linear_elasticity": PhysicsSupport(
-                    boundary_conditions=["displacement", "traction", "pressure"],
+                    boundary_conditions=["displacement", "symmetry", "traction", "pressure"],
                     analyses=["steady"],
                     features=["thermal_expansion"],
                     several_domains=True,

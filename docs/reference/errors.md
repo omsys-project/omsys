@@ -17,6 +17,7 @@ returns this list.
 | `assumption.small_strain` | warning | The strain is larger than the small strains the model takes. | Check the loads, their units and the stiffness. A strain that grows as the mesh gets finer is that of a sharp corner or a point support, not of the body. |
 | `backend.boundary_not_in_mesh` | error | A boundary condition's region has no facets in the mesh the engine read. | Check the region's selector and the mesh; the condition would have no effect. |
 | `backend.cannot_run` | error | The backend cannot run the case, for the reasons the other issues give; `alternatives` lists the installed backends that can. | Choose a backend from `alternatives`, or change the case. |
+| `backend.conflicting_supports` | error | Where two boundaries meet, one is a plane of symmetry and the other is moved through it. | Prescribe a displacement that stays in the plane. |
 | `backend.contract_mismatch` | error | The backend implements a different version of the backend contract. | Install a version of the backend built for this version of omsys. |
 | `backend.field_not_on_mesh` | error | A field of another physics block has no value at a node of this block's mesh. | Report this with the case: both blocks are meshed the same way. |
 | `backend.net_boundary_flow` | error | The velocities prescribed let more flow into the domain than out of it, or less, which no incompressible flow can. | Change the velocities so that as much flows in as out. |
@@ -28,6 +29,7 @@ returns this list.
 | `backend.setting_not_used` | warning | A solver setting does not apply to this problem and is not used. | Remove the setting. |
 | `backend.solver_failed` | error | The engine's solver stopped without converging. | Raise the solver's iteration limit or, where the backend has one, use the direct linear solver. |
 | `backend.stress_smoothed` | warning | The stress is written with one value at each node. It jumps where two materials meet, so the values at the nodes there are averages of both sides. | Read the stress a few elements away from the interface, or use finer elements there. The displacement is not affected. |
+| `backend.symmetry_not_flat` | error | A boundary with a `symmetry` condition does not lie in one plane. | Give each plane a region and a condition of its own. |
 | `backend.timed_out` | error | The run passed its wall-time limit and was stopped. | Coarsen the mesh, lengthen the time step, or ask for a longer wall time. |
 | `backend.unsupported_analysis` | error | The backend cannot run this physics steady or transient, as the case asks. | Choose another backend. |
 | `backend.unsupported_boundary_condition` | error | The backend does not support this boundary condition type for this physics. | Use a supported type (see `alternatives`) or another backend. |
