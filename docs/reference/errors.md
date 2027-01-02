@@ -40,6 +40,7 @@ returns this list.
 | `backend.unsupported_coupling` | error | The backend cannot take part in a coupled run. | Run each physics block as a case of its own, or choose a backend that can. |
 | `backend.unsupported_domains` | error | The case solves a physics on several domains, and the backend takes one. | Choose another backend, or solve on one domain with one material. |
 | `backend.unsupported_feature` | error | The backend does not solve an optional part of this physics that the case uses, such as thermal expansion. | Choose another backend, or leave that part out of the case. |
+| `backend.unsupported_kind` | error | The backend does not solve this kind of problem. | Choose a backend that lists the kind among its `kinds` in `omsys backends`. |
 | `backend.unsupported_mesh_format` | error | The backend cannot read the mesh in the format it was written in. | Choose a mesh format the backend lists, or another backend. |
 | `backend.unsupported_physics` | error | The backend cannot solve this physics. | Choose a backend that lists this physics in `omsys backends`. |
 | `backend.unsupported_platform` | error | The backend does not run on this platform (operating system and processor). | Run on a platform the backend lists (see `alternatives`), or choose another backend. |
@@ -47,6 +48,7 @@ returns this list.
 | `backend.unsupported_resources` | error | The backend cannot use the requested resources (several MPI ranks or a GPU). | Request one rank or no GPU, or choose another backend. |
 | `backend.unsupported_time_stepping` | error | The case chooses output times or lets the time steps adapt, and the backend cannot. | Remove the setting, or use a backend that offers it. |
 | `check.balance_failed` | error | What flows into the body does not add up: the result does not satisfy its equations. | Check the convergence of the run and the loads and conditions of the case, and in a flow the time step. If they are right, the backend's result is wrong: report it with the run directory. |
+| `check.depends_on_tolerance` | error | The states of a dynamic system change too much when its tolerance does, so their values cannot be trusted. | Lower `solver.tolerance` or end the run earlier. In a system where a small change of the start grows without end, no tolerance gives the states late in the run. |
 | `check.not_checked` | warning | A check after the solve could not be made; the reason says why. | Nothing is known to be wrong with the result. Read the reason: a coarse mesh is to be refined, and results that could not be read need the verify extra. |
 | `check.not_converged` | error | A linear solve did not converge, or its true residual is too large to trust. | Use the direct solver, a stronger preconditioner, a tighter tolerance or more iterations; check that the case fixes the body so the system is not singular. |
 | `cli.backend_required` | error | More than one backend is installed and none was named. | Pass --backend with a name `omsys backends` lists. |
@@ -168,7 +170,7 @@ returns this list.
 | `parameter.unused` | warning | A parameter is defined but no placeholder uses it. | Remove it, or use it as `${name}`. |
 | `query.block_required` | error | The run has several physics blocks, and the query does not say which it is about. | Name one of the blocks listed; `contents` lists them too. |
 | `query.component_required` | error | A tensor has no single value to draw. | Name one of the components listed, such as `xx`. |
-| `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, line, integral, convergence or checks, with the arguments each takes. |
+| `query.invalid_request` | error | The query is not one omsys answers, or lacks or has an argument it does not take. | Ask for contents, stats, probe, line, integral, history, convergence or checks, with the arguments each takes. |
 | `query.line_outside_mesh` | error | No sample of the line is inside the mesh. | Give a line through the geometry; a number without a unit is in metres. |
 | `query.no_results` | error | The run has no results to query, or no diagnostics, since it did not get that far. | Query a run that succeeded; a failed run still has its convergence history. |
 | `query.no_step_at_time` | error | The result file has no step at the time given. | Give one of the times listed, in seconds, or leave the time out for the last step. |
@@ -215,16 +217,20 @@ returns this list.
 | `schema.unknown_key` | error | A key is not part of the schema here; unknown keys are never ignored. | Remove the key, or correct its spelling (see `alternatives`). |
 | `schema.unsupported_version` | error | The `schema` key names a schema version this omsys cannot read. | Use one of the versions listed in `alternatives`. |
 | `schema.wrong_type` | error | A value has the wrong type. | Give a value of the type in `expected`. |
-| `study.invalid_quantity` | error | A quantity of a mesh study or a sweep cannot be read or measured. | Write it as `max von_mises_stress in hole`, `integral heat_flux.x in wall` or `probe temperature at 0.1, 20 mm`; for a coupled case end with `of BLOCK`. |
+| `study.invalid_quantity` | error | A quantity of a mesh study or a sweep cannot be read or measured. | Write it as `max von_mises_stress in hole`, `integral heat_flux.x in wall` or `probe temperature at 0.1, 20 mm`; for a coupled case end with `of BLOCK`. Of a state of a dynamic system: `max`, `min`, `mean` or `final`, such as `final position`. |
 | `study.invalid_request` | error | A mesh study needs a quantity, three meshes or more, and a ratio between them. | Name a quantity; leave the levels and the ratio out for three meshes, each twice as fine. |
 | `study.level_failed` | error | The case could not be solved on one of the meshes of the study. | Read the issues of that level's run. Where the coarsest mesh fails, use a smaller `mesh.size` or a smaller ratio. |
 | `study.mesh_fixed` | error | The case reads its mesh from a file, so omsys cannot make a coarser one. | Give the geometry and let omsys mesh it, with a `mesh.size`. |
 | `study.no_estimate` | warning | The values on the meshes do not behave as an error estimate needs, so none is given. | Try a smaller `mesh.size`. A maximum at a sharp corner or a point support has no limit on finer meshes: measure away from it, or round the corner. |
+| `study.no_mesh` | error | A dynamic system has no mesh, so there is nothing to refine. | Use `omsys run`, which checks how much the result depends on the tolerance. |
 | `study.not_refined` | error | Two meshes of the study are nearly the same. | Something other than `mesh.size` sets the elements: use a smaller size, or a geometry file without sizes of its own. |
 | `sweep.invalid_request` | error | A sweep needs parameters with their values, and a quantity to measure. | Vary a parameter as `size=5 mm, 10 mm`, each parameter and each value once, and name a quantity such as `max temperature`. |
 | `sweep.point_failed` | error | The case could not be solved at one point of the sweep. | Read the issues of that point's run. The other points are not affected. |
 | `sweep.unknown_parameter` | error | The case has no parameter of the name the sweep varies. | Name the value under `parameters` in the case, and write `${name}` where it goes. |
 | `sweep.unused_parameter` | error | Nothing in the case uses the parameter the sweep varies, so every run would be the same. | Write `${name}` where the value goes. |
+| `system.no_scale` | error | A state starts from 0 and has no `scale`, so nothing says what size of error matters. | Give `scale`, a typical size of the state. |
+| `system.reserved_name` | error | A state or a constant has a name that already means something in a rate, such as `t` or `pi`, or that another one has. | Give it another name. |
+| `system.wrong_dimension` | error | A rate does not have the dimension of its state over time, or adds up what has different dimensions. | Check the units of the constants, and that no factor is missing. |
 | `units.bare_number` | warning | A plain number, read as SI (reported in strict mode only). | Give the value with a unit to make it explicit. |
 | `units.below_absolute_zero` | error | An absolute temperature is below 0 K. | Give a temperature of at least 0 K. |
 | `units.delta_for_absolute` | error | A temperature-difference unit is used for an absolute temperature. | Use K, degC or degF. |

@@ -528,6 +528,24 @@ register(
         "The form and the conditions leave the unknown open up to a constant.",
         "Add a `value` condition on some boundary.",
     ),
+    # Dynamic systems (ADR 0130).
+    _e(
+        "system.reserved_name",
+        "A state or a constant has a name that already means something in a rate, such as `t` "
+        "or `pi`, or that another one has.",
+        "Give it another name.",
+    ),
+    _e(
+        "system.wrong_dimension",
+        "A rate does not have the dimension of its state over time, or adds up what has "
+        "different dimensions.",
+        "Check the units of the constants, and that no factor is missing.",
+    ),
+    _e(
+        "system.no_scale",
+        "A state starts from 0 and has no `scale`, so nothing says what size of error matters.",
+        "Give `scale`, a typical size of the state.",
+    ),
     # Units (ADR 0049).
     _e(
         "units.unknown_unit",

@@ -51,7 +51,7 @@ class Problem(BaseModel):
     )
     kind: Literal["field"]
     """
-    Kind of problem. Only `field` is supported in v0.1; `dynamic_system`, `algebraic` and `optimisation` are reserved for later versions (ADR 0035).
+    Kind of problem. This schema is for `field`, a problem on a geometry. A case of the kind `dynamic_system`, ordinary differential equations without a geometry, has a schema of its own, omsys-dynamic-system-v0.1.schema.json (ADR 0130). `algebraic` and `optimisation` are reserved for later versions (ADR 0035).
     """
 
 

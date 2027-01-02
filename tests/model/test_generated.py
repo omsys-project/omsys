@@ -14,7 +14,9 @@ from omsys.model.case_text import parse_case_text
 from omsys.model.generated.omsys_v0_1 import CaseFile
 
 CASES = Path(__file__).parent / "cases"
-VALID = sorted((CASES / "valid").iterdir())
+VALID = [  # the cases of the kind `field`; others have a schema of their own
+    p for p in sorted((CASES / "valid").iterdir()) if "dynamic_system" not in p.read_text("utf-8")
+]
 INVALID = sorted((CASES / "invalid").iterdir())
 
 KNOWN_GAPS = {

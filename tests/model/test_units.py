@@ -22,7 +22,9 @@ from omsys.model.units import (
 )
 
 CASES = Path(__file__).parent / "cases"
-VALID = sorted((CASES / "valid").iterdir())
+VALID = [  # the cases of the kind `field`; others have a schema of their own
+    p for p in sorted((CASES / "valid").iterdir()) if "dynamic_system" not in p.read_text("utf-8")
+]
 
 
 def load(name: str) -> dict[str, Any]:

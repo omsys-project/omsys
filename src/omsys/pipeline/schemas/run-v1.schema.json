@@ -424,7 +424,7 @@
       "properties": {
         "file": { "$ref": "#/$defs/path" },
         "block": { "description": "For a case of several physics blocks, the one whose run wrote it.", "type": "string" },
-        "format": { "enum": ["vtkhdf", "xdmf"] },
+        "format": { "description": "csv: the states of a dynamic system, with the time in the first column, `t`, and a column for each state by its name, in SI (ADR 0130).", "enum": ["vtkhdf", "xdmf", "csv"] },
         "fields": {
           "type": "array",
           "items": {
@@ -432,9 +432,9 @@
             "additionalProperties": false,
             "required": ["name", "physics", "location", "dimension", "unit"],
             "properties": {
-              "name": { "description": "A result field name from the physics catalog.", "type": "string" },
-              "physics": { "description": "Catalog entry the field belongs to.", "type": "string" },
-              "location": { "enum": ["point", "cell"] },
+              "name": { "description": "A result field name from the physics catalog, or a state of a dynamic system.", "type": "string" },
+              "physics": { "description": "Catalog entry the field belongs to; `dynamic_system` for a state.", "type": "string" },
+              "location": { "description": "Where its values stand: at the nodes, in the cells, or, for a dynamic system, at the written times only.", "enum": ["point", "cell", "time"] },
               "dimension": { "type": "string" },
               "unit": { "description": "SI unit of the values.", "type": "string" }
             }
@@ -735,7 +735,7 @@
       "additionalProperties": false,
       "required": ["check", "physics", "status", "reason"],
       "properties": {
-        "check": { "enum": ["convergence", "balance"] },
+        "check": { "description": "tolerance: how much the states of a dynamic system change when it is solved again with a looser tolerance (ADR 0130).", "enum": ["convergence", "balance", "tolerance"] },
         "physics": { "description": "The physics block a balance is of; null for convergence, and for two blocks solved as one system.", "type": ["string", "null"] },
         "status": { "enum": ["passed", "failed", "not_checked"] },
         "reason": { "type": "string" },
@@ -744,7 +744,7 @@
         "worst": { "description": "Convergence: the solve whose residual is largest against its bound, as in `diagnostics.convergence`.", "type": ["object", "null"] },
         "quantity": { "description": "Balance: what is conserved, from the catalog, such as energy or force.", "type": "string" },
         "unit": { "description": "Balance: the SI unit of the terms; per metre of thickness in 2D.", "type": "string" },
-        "tolerance": { "description": "Balance: the largest relative imbalance that passes.", "type": "number" },
+        "tolerance": { "description": "Balance: the largest relative imbalance that passes. Tolerance: the largest relative change that passes.", "type": "number" },
         "time": { "type": ["number", "null"] },
         "terms": {
           "description": "Balance: what each load, condition and the storage adds to the body, one value per component.",
@@ -763,7 +763,7 @@
         },
         "imbalance": { "description": "Balance: the sum of the terms.", "type": "array", "items": { "type": "number" } },
         "scale": { "description": "Balance: the sum of the sizes of the terms; for the momentum and the energy of a flow, the integral of those sizes over the domain (ADR 0114).", "type": "number" },
-        "relative": { "description": "Balance: the size of the imbalance over `scale`.", "type": "number" },
+        "relative": { "description": "Balance: the size of the imbalance over `scale`. Tolerance: the largest change of a state over its largest size.", "type": "number" },
         "roundoff": { "description": "Balance: the round-off of the solve the imbalance may hold, 1e-13 times the number of unknowns times the body's stiffness and the largest value of its field, times its size in 3D (ADR 0077).", "type": "number" },
         "residual": { "description": "Balance: the same bound with the true relative residual of the linear solve in place of 1e-13, when that residual is larger; zero otherwise. It is part of `allowed` only while it is at most `tolerance` times `scale`; beyond that, an imbalance above `allowed` is not checked (ADR 0080).", "type": "number" },
         "allowed": { "description": "Balance: the largest size of the imbalance that passes: `tolerance` times `scale`, plus the `quadrature` of every term, plus `roundoff`, plus `residual` when it counts.", "type": "number" },

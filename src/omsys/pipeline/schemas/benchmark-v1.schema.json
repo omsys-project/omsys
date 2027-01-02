@@ -40,7 +40,7 @@
       "minLength": 1
     },
     "exact": {
-      "description": "The analytical reference: the exact solution of each result field, closed-form or manufactured, as omsys expressions of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature). A field with several components takes a list, one expression per component as the result file holds them: 3 for vectors and 9 for tensors.",
+      "description": "The analytical reference: the exact solution of each result field, closed-form or manufactured, as omsys expressions of x, y, z and t in SI units (m, s), giving the field's SI unit (K for temperature). A field with several components takes a list, one expression per component as the result file holds them: 3 for vectors and 9 for tensors. For a state of a dynamic system, an expression of t.",
       "type": "object",
       "minProperties": 1,
       "additionalProperties": {
@@ -334,10 +334,11 @@
           "minLength": 1
         },
         "norm": {
-          "description": "nodal: the largest difference over the nodes and components. l2: the L2 norm over the domain, over all components, on linear simplices.",
+          "description": "nodal: the largest difference over the nodes and components. l2: the L2 norm over the domain, over all components, on linear simplices. in_time: for a state of a dynamic system, the largest difference over the written times, or the one at `time` (ADR 0130).",
           "enum": [
             "nodal",
-            "l2"
+            "l2",
+            "in_time"
           ]
         },
         "tolerance": {

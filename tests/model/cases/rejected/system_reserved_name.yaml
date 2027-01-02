@@ -1,0 +1,10 @@
+# issue: system.reserved_name "/system/constants/pi"
+# issue: system.reserved_name "/system/states/a"
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants: {a: 1 1/s, pi: 3}
+  states:
+    a: {initial: 1, rate: -a*a}
+solver:
+  time: {end: 1 s}

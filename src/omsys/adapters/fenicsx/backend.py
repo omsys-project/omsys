@@ -35,9 +35,12 @@ from omsys.pipeline.interfaces import (
     Results,
     RunOutcome,
     SICase,
+    SISystem,
+    SystemOutcome,
 )
 
 from .problem import FenicsxProblem, petsc_options_for
+from .system import integrate
 
 FENICSX_BACKEND = "omsys.adapters.fenicsx:FenicsxBackend"
 """The factory the runner uses to make the backend in its environment."""
@@ -116,6 +119,7 @@ class FenicsxBackend:
                 "weak_form": PhysicsSupport(boundary_conditions=["value"], analyses=["steady"]),
             },
             mesh_formats=["msh4"],
+            kinds=["field", "dynamic_system"],
             solver_choices=True,
             dry_run=True,
             parallel=True,
@@ -165,6 +169,10 @@ class FenicsxBackend:
     def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
         """Return the diagnostics the solver wrote, or what is known without them."""
         return read_diagnostics(native, outcome)
+
+    def integrate(self, system: SISystem, directory: Path, resources: Resources) -> SystemOutcome:
+        """Follow a dynamic system on PETSc's time integrators (ADR 0130)."""
+        return integrate(system, directory, resources)
 
 
 # --- validate --------------------------------------------------------------------------

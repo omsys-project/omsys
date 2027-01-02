@@ -183,6 +183,7 @@ SWEEP = {
     "rubber_plate.yaml": ("succeeded", []),
     "yielding_plate.yaml": ("succeeded", []),
     "template.yaml": ("succeeded", []),
+    "two_tanks.yaml": ("succeeded", []),
     "weak_form_plate.yaml": ("succeeded", ["check.not_checked"]),
     "vibrating_plate.yaml": ("succeeded", []),
     "combined_shapes.yaml": ("succeeded", []),

@@ -1,0 +1,29 @@
+benchmark: omsys-benchmark/v1
+title: A sensor that follows a slow change almost at once
+description: >-
+  Checks a stiff equation: it follows a slow change within a microsecond, and the solver must take
+  steps that fit the slow change and not the fast one.
+problem: |
+  A temperature $T$ is driven towards $T_m + A \cos \omega t$ at the rate $\lambda = 10^6$ 1/s, with
+  $T_m = 300$ K, $A = 50$ K and $\omega = 1$ 1/s:
+
+  $$\dot{T} = -\lambda\,\bigl(T - T_m - A \cos \omega t\bigr) - A\,\omega \sin \omega t, \qquad
+  T(0) = 350\ \text{K}.$$
+
+  The solution is $T(t) = T_m + A \cos \omega t$. An explicit method would need some ten million time
+  steps over these 10 s to stay stable.
+source: >-
+  Equation of A. Prothero and A. Robinson, On the stability and accuracy of one-step methods for
+  solving stiff systems of ordinary differential equations, Mathematics of Computation 28, 1974,
+  pp. 145-162, doi 10.1090/S0025-5718-1974-0331793-2. Its exact solution is the function in it, as
+  putting it in shows.
+case: fast_relaxation.case.yaml
+exact:
+  temperature: "300 + 50*cos(t)"
+rules:
+  - rule: max_error
+    field: temperature
+    norm: in_time
+    tolerance: 3.5e-03
+    reason: in K; 1e-5 of the 350 K it starts from, since the errors of the time steps, of at most
+      1e-6 each, may add up

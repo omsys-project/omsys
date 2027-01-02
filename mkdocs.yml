@@ -56,6 +56,7 @@ nav:
       - Coupling: reference/coupling.md
       - Expressions: reference/expressions.md
       - Weak forms: reference/weak-forms.md
+      - Dynamic systems: reference/dynamic-systems.md
       - Geometry templates: reference/geometry-templates.md
       - Parameters: reference/parameters.md
       - Materials: reference/materials.md
@@ -163,6 +164,9 @@ nav:
           - reference/benchmarks/thermal_flow/warm_and_cold_plate.md
           - reference/benchmarks/thermal_flow/warm_and_cold_plate_in_space.md
           - reference/benchmarks/thermal_flow/warm_riser.md
+          - reference/benchmarks/dynamic_system/damped_oscillator.md
+          - reference/benchmarks/dynamic_system/fast_relaxation.md
+          - reference/benchmarks/dynamic_system/logistic_growth.md
           - reference/benchmarks/weak_form/advection_diffusion_reaction.md
           - reference/benchmarks/weak_form/linear_convection.md
           - reference/benchmarks/weak_form/radiation.md

@@ -1,0 +1,10 @@
+# issue: schema.unknown_key "/mesh"
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants: {a: 1 1/s}
+  states:
+    level: {initial: 1 m, rate: -a*level}
+solver:
+  time: {end: 1 s}
+mesh: {size: 1 mm}

@@ -31,6 +31,7 @@ from omsys.pipeline.interfaces import (
     ResultWriter,
     RunOutcome,
     SICase,
+    SISystem,
     manifest_schema,
 )
 from omsys.pipeline.internal.coupling import parts
@@ -270,6 +271,12 @@ def test_a_property_that_varies_must_be_in_the_manifest(conductivity: Any, form:
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
 def test_si_case_round_trips_through_json(path: Path) -> None:
     result = validate_case_text(path.read_text("utf-8"), directory=path.parent)
+    if result.kind == "dynamic_system":
+        system = SISystem.from_validation(result)
+        assert SISystem.from_json(system.to_json()) == system
+        with pytest.raises(ValueError, match="field"):
+            SICase.from_validation(result)
+        return
     case = SICase.from_validation(result)
     assert SICase.from_json(case.to_json()) == case
     # The case inside is the SI form, written as a case file.
@@ -372,6 +379,7 @@ def test_every_backend_code_is_produced_by_a_test() -> None:
         "backend.cannot_run",
         "backend.unsupported_coupling",
         "backend.run_failed",
+        "backend.unsupported_kind",  # in tests/test_dynamic_system.py
         # Produced by a backend; asserted in tests/adapters.
         "backend.boundary_not_in_mesh",
         "backend.field_not_on_mesh",

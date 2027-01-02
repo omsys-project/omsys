@@ -50,31 +50,35 @@ class FormNode:
     name: str = ""
 
 
-class _FormParser(_Parser):
+class FormParser(_Parser):
     """The parser of expressions, with the names of a form and functions of several parts."""
 
     pattern = _TOKEN
+    functions: tuple[str, ...] = (*FUNCTIONS, *VECTOR_FUNCTIONS)
 
     def number(self, value: float) -> Any:
+        """Make the node of a number."""
         return FormNode("number", value=value)
 
     def negate(self, operand: Any) -> Any:
+        """Make the node of a part with the other sign."""
         return self.grown(FormNode("negate", (operand,)), operand)  # type: ignore[arg-type]
 
     def binary(self, op: Operator, left: Any, right: Any) -> Any:
+        """Make the node of an operation."""
         return self.grown(FormNode(op, (left, right)), left, right)  # type: ignore[arg-type]
 
     def name(self) -> Any:
+        """Read a name, or a function with its parts."""
         token = self.take()
         if self.token.text == "(":
-            known = (*FUNCTIONS, *VECTOR_FUNCTIONS)
-            if token.text not in known:
+            if token.text not in self.functions:
                 raise ExpressionError(
                     "expression.unknown_function",
                     f"no function {token.text!r}",
                     token.column,
                     found=token.text,
-                    alternatives=known,
+                    alternatives=self.functions,
                 )
             self.take()
             parts = [self.nested(self.expression)]
@@ -110,7 +114,7 @@ def parse_integrand(text: str, coefficients: Sequence[str], *, boundary: bool) -
             "expression.too_complex", f"longer than {MAX_LENGTH} characters", MAX_LENGTH + 1
         )
     names = (UNKNOWN, TEST, *COORDINATES, *((NORMAL,) if boundary else ()), *coefficients)
-    tree: FormNode = _FormParser(text, names).parse()  # type: ignore[assignment]
+    tree: FormNode = FormParser(text, names).parse()  # type: ignore[assignment]
     return tree
 
 
@@ -153,12 +157,19 @@ class Meaning:
 
 
 def meaning(
-    node: FormNode, dimensions: Mapping[str, Any], one: Any, length: Any, space: int | None = None
+    node: FormNode,
+    dimensions: Mapping[str, Any],
+    one: Any,
+    length: Any,
+    space: int | None = None,
+    *,
+    roles: bool = True,
 ) -> Meaning:
     """Return what an integrand is; :class:`FormError` when its parts do not fit together.
 
     ``dimensions`` has that of each name; ``one`` and ``length`` are those of a number and a
-    length. ``space`` is how many components a gradient has, where that is known.
+    length. ``space`` is how many components a gradient has, where that is known. Without
+    ``roles``, ``u``, ``v`` and ``n`` are names like any other, as in a dynamic system.
     """
 
     def walk(n: FormNode) -> Meaning:
@@ -167,6 +178,8 @@ def meaning(
         if n.op == "name":
             if n.name in CONSTANTS:
                 return Meaning(one)
+            if not roles:
+                return Meaning(dimensions[n.name])
             return Meaning(
                 dimensions[n.name],
                 vector=n.name == NORMAL,

@@ -243,6 +243,11 @@ def quantity_to_si(value: Any, dimension: str) -> float:
     return _convert(value, dimension)[0]
 
 
+def converted(value: Any, dimension: str) -> tuple[float, Conversion, bool]:
+    """Return a quantity's SI value, its conversion and whether it had a unit (ADR 0130)."""
+    return _convert(value, dimension)
+
+
 def _convert(value: Any, dimension: str) -> tuple[float, Conversion, bool]:
     """Return the SI value of a quantity, its conversion, and whether it had a unit."""
     number, unit = _split(value)

@@ -59,7 +59,7 @@ The server's instructions, which a client receives when it connects, give an age
 2. `check` the case, and fix each issue at its JSON pointer, using its alternatives.
 3. `dry_run` the case to see its size.
 4. `run` it. `backend` `"auto"` has omsys choose the backend, and `retry_alternatives` tries again after a failed solve.
-5. `query` the run directory, starting with `checks`. Take numbers only from a run whose checks passed, and say which were not checked. Then ask for `stats`, `probe`, `line` or `integral` rather than estimating anything.
+5. `query` the run directory, starting with `checks`. Take numbers only from a run whose checks passed, and say which were not checked. Then ask for `stats`, `probe`, `line` or `integral`, or for the `history` of a state of a dynamic system, rather than estimating anything.
 
 The tests run this loop as a scripted session: an in-process one with fake backends on every change, and one over standard input and output with the real engines on NAFEMS LE1.
 

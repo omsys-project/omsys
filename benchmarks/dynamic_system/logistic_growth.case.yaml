@@ -1,0 +1,12 @@
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+parameters:
+  seed: 0.1 g/l
+system:
+  constants:
+    growth: 2 1/h
+    capacity: 1 g/l
+  states:
+    biomass: {initial: "${seed}", rate: "growth*biomass*(1 - biomass/capacity)"}
+solver:
+  time: {end: 5 h, every: 3 min}

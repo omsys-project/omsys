@@ -85,6 +85,7 @@ rate = log(e1 / e2) / log(h1 / h2)
 
 - **`nodal`:** the largest difference over all nodes and components. It reads cells of any order.
 - **`l2`:** the L2 norm, in the field's unit times m^(dimension/2).
+- **`in_time`:** for a state of a [dynamic system](dynamic-systems.md), the largest difference over all written times, or the one at `time`.
 
 `point_value` names a published `value`, and takes an optional `time` like `max_error`. It reads the value written at the node at the point, without interpolating, and refuses a result with no node there. A benchmark with a `published` reference has only `point_value` and `profile` rules, and one with `exact` neither. Its tolerance cites where it comes from: the band the source allows, or, where the source states none, the errors measured on the engines at that mesh.
 

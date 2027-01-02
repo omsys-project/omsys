@@ -39,6 +39,8 @@ from omsys.pipeline.interfaces import (
     Results,
     RunOutcome,
     SICase,
+    SISystem,
+    SystemOutcome,
 )
 
 Role = Literal["backend", "mesher"]
@@ -50,6 +52,7 @@ STEP_RESULTS: dict[ContractStep, type[Message]] = {
     "run": RunOutcome,
     "collect": Results,
     "diagnostics": Diagnostics,
+    "integrate": SystemOutcome,
 }
 """The message type each backend step returns."""
 
@@ -60,6 +63,7 @@ STEP_ARGUMENTS: dict[ContractStep, dict[str, type[Message] | type[Path]]] = {
     "run": {"native": NativeCase, "resources": Resources},
     "collect": {"native": NativeCase, "outcome": RunOutcome},
     "diagnostics": {"native": NativeCase, "outcome": RunOutcome},
+    "integrate": {"system": SISystem, "directory": Path, "resources": Resources},
 }
 """The arguments of each backend step, by name, and their types."""
 
@@ -431,6 +435,17 @@ class RemoteBackend:
     def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
         """Run ``diagnostics`` in the backend's environment."""
         result: Diagnostics = self._step("diagnostics", native=native, outcome=outcome)
+        return result
+
+    def integrate(self, system: SISystem, directory: Path, resources: Resources) -> SystemOutcome:
+        """Run ``integrate`` in the backend's environment, within the wall-time limit."""
+        result: SystemOutcome = self._step(
+            "integrate",
+            timeout=None if resources.wall_time is None else resources.wall_time + self.grace,
+            system=system,
+            directory=directory,
+            resources=resources,
+        )
         return result
 
 

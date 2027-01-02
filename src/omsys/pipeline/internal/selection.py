@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from omsys.model.errors import ErrorCode, Issue, register
-from omsys.pipeline.interfaces import SICase
+from omsys.pipeline.interfaces import SICase, SISystem
 from omsys.pipeline.internal.limits import Limits, check_resources
 from omsys.pipeline.internal.steps import Preflight, check_capabilities, resources_of
 
@@ -68,7 +68,7 @@ class Selection:
         )
 
 
-def _excluded_by(answer: Answer, case: SICase) -> str | None:
+def _excluded_by(answer: Answer, case: SICase | SISystem) -> str | None:
     """Return the rule that rules ``answer`` out, or None when it accepts the case."""
     if answer.preflight is None:
         return "starts"
@@ -86,7 +86,7 @@ def _warnings(answer: Answer) -> int:
     return sum(1 for i in answer.preflight.issues if i.severity == "warning")
 
 
-def choose(answers: Sequence[Answer], case: SICase) -> Selection:
+def choose(answers: Sequence[Answer], case: SICase | SISystem) -> Selection:
     """Rank the candidates' answers by ``RULES`` and return the choice with its record."""
     out = {a.name: _excluded_by(a, case) for a in answers}
     accepted = sorted(
@@ -180,7 +180,7 @@ register(
 
 
 def over_limits(
-    case: SICase, limits: Limits | None, requested_wall_time: float | None
+    case: SICase | SISystem, limits: Limits | None, requested_wall_time: float | None
 ) -> list[Issue]:
     """Return the limits' refusals of the case, which no backend can change."""
     if limits is None:
@@ -189,7 +189,7 @@ def over_limits(
         resources_of(case),
         limits,
         requested_wall_time=requested_wall_time,
-        solvers=1 if case.coupling is None else 2,
+        solvers=1 if isinstance(case, SISystem) or case.coupling is None else 2,
     )
     return [i for i in issues if i.severity == "error"]
 

@@ -37,6 +37,7 @@ from omsys.pipeline.interfaces import (
     Results,
     RunOutcome,
     SICase,
+    SISystem,
 )
 from omsys.pipeline.internal.boundaries import (
     inner_boundary_issues,
@@ -47,8 +48,10 @@ from omsys.pipeline.internal.limits import Limits, check_disk, check_resources
 from omsys.pipeline.internal.supports import support_issues
 
 
-def resources_of(case: SICase) -> Resources:
+def resources_of(case: SICase | SISystem) -> Resources:
     """Return the resources a case asks for."""
+    if isinstance(case, SISystem):
+        return Resources()
     hints = case.case.resources
     if hints is None:
         return Resources()
@@ -82,7 +85,7 @@ def current_platform() -> str:
     return f"{system}-{arch.get(machine, machine)}"
 
 
-def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
+def check_capabilities(manifest: Manifest, case: SICase | SISystem) -> list[Issue]:
     """Check a case against a backend's manifest before anything runs (ADR 0008)."""
     if manifest.contract != CONTRACT_VERSION:
         return [
@@ -107,6 +110,20 @@ def check_capabilities(manifest: Manifest, case: SICase) -> list[Issue]:
                 alternatives=tuple(manifest.platforms),
             )
         )
+    kind = "dynamic_system" if isinstance(case, SISystem) else "field"
+    if kind not in manifest.kinds:
+        issues.append(
+            Issue(
+                "backend.unsupported_kind",
+                "/problem/kind",
+                f"backend {manifest.name!r} does not solve problems of the kind {kind!r}",
+                found=kind,
+                alternatives=tuple(manifest.kinds),
+            )
+        )
+        return issues
+    if isinstance(case, SISystem):
+        return issues
     analysis = case.analysis
     for name, block in case.case.physics.items():
         physics = block.root
@@ -416,7 +433,7 @@ class Alternatives:
     ``time.monotonic()`` value, or None. A backend that cannot describe itself is left out."""
 
 
-def capable_backends(manifests: Mapping[str, Manifest], case: SICase) -> list[str]:
+def capable_backends(manifests: Mapping[str, Manifest], case: SICase | SISystem) -> list[str]:
     """Return the names of the backends whose manifest accepts the case, sorted."""
     return sorted(
         name
@@ -448,7 +465,7 @@ def cannot_run(name: str, capable: list[str]) -> Issue:
 
 def preflight(
     backend: Backend,
-    case: SICase,
+    case: SICase | SISystem,
     *,
     limits: Limits | None = None,
     requested_wall_time: float | None = None,
@@ -468,7 +485,7 @@ def preflight(
             resources,
             limits,
             requested_wall_time=requested_wall_time,
-            solvers=1 if case.coupling is None else 2,
+            solvers=1 if isinstance(case, SISystem) or case.coupling is None else 2,
         )
     manifest = backend.capabilities()
     refused = check_capabilities(manifest, case)
@@ -477,7 +494,7 @@ def preflight(
         capable = capable_backends(alternatives.manifests(deadline), case)
         issues.append(cannot_run(alternatives.chosen, capable))
     checked = Preflight(manifest, resources, issues)
-    if checked.ok:
+    if checked.ok and isinstance(case, SICase):
         checked.issues += backend.validate(case).issues
     return checked
 

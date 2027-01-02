@@ -1,0 +1,9 @@
+# issue: units.offset_unit "/system/states/level/initial"
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants: {a: 1 1/s}
+  states:
+    level: {initial: 20 degC, rate: -a*level}
+solver:
+  time: {end: 1 s}

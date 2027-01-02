@@ -38,6 +38,15 @@
       ]
     }
   },
+  "dynamic_system": {
+    "transient": {
+      "fenicsx": [
+        "dynamic_system/damped_oscillator",
+        "dynamic_system/fast_relaxation",
+        "dynamic_system/logistic_growth"
+      ]
+    }
+  },
   "heat_transfer": {
     "transient": {
       "fenicsx": [

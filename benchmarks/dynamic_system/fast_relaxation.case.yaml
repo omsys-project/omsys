@@ -1,0 +1,14 @@
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants:
+    fast: 1e6 1/s
+    swing: 50 K
+    mean: 300 K
+    w: 1 1/s
+  states:
+    temperature:
+      initial: 350 K
+      rate: "-fast*(temperature - mean - swing*cos(w*t)) - swing*w*sin(w*t)"
+solver:
+  time: {end: 10 s, every: 0.1 s}

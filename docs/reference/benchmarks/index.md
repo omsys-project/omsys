@@ -23,6 +23,9 @@ Each benchmark file in [`benchmarks/`](https://github.com/omsys-project/omsys/bl
 | [Two slabs in contact, strongly coupled, on one and on two MPI ranks each](coupled/strong_slabs.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
 | [Two blocks in contact in 3D, strongly coupled, with implicit Euler and BDF2](coupled/two_blocks.md) | a temperature nodal error ≤ 0.001 K; b temperature nodal error ≤ 0.001 K |
 | [Order in time of a two-way coupling](coupled/two_way_slabs.md) | a temperature L2 rate in time 1 ± 0.15; b temperature L2 rate in time 1 ± 0.15 |
+| [A mass on a spring with a damper](dynamic_system/damped_oscillator.md) | position in time error ≤ 1e-07; velocity in time error ≤ 2e-06 m/s |
+| [A sensor that follows a slow change almost at once](dynamic_system/fast_relaxation.md) | temperature in time error ≤ 0.0035 K |
+| [Growth up to a limit](dynamic_system/logistic_growth.md) | biomass in time error ≤ 1e-05 |
 | [A burst of heat with steps that adapt](heat_transfer/adaptive_steps.md) | temperature nodal error ≤ 0.02 K at t = 0.5 s; temperature nodal error ≤ 0.02 K at t = 1 s |
 | [Heat through an L-bracket, from a template](heat_transfer/bracket_template.md) | temperature L2 rate 2 ± 0.2 |
 | [A conductivity that depends on the temperature](heat_transfer/conductivity_of_temperature.md) | temperature L2 rate 2 ± 0.1 |

@@ -31,6 +31,9 @@ EXAMPLES = {
     "step_file": Example(
         "A STEP file whose parts the case selects: a cantilever bar in 3D.", "bar.step"
     ),
+    "oscillator": Example(
+        "Ordinary differential equations without a geometry: a mass on a spring with a damper."
+    ),
 }
 
 

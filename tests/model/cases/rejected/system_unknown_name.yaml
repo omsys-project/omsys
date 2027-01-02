@@ -1,0 +1,9 @@
+# issue: expression.unknown_name "/system/states/level/rate"
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants: {a: 1 1/s}
+  states:
+    level: {initial: 1 m, rate: -a*depth}
+solver:
+  time: {end: 1 s}

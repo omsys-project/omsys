@@ -1,0 +1,9 @@
+# issue: system.no_scale "/system/states/level"
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants: {a: 1 1/s}
+  states:
+    level: {initial: 0 m, rate: -a*level}
+solver:
+  time: {end: 1 s}

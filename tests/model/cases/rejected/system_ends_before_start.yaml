@@ -1,0 +1,9 @@
+# issue: model.invalid_time_range "/solver/time/end"
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants: {a: 1 1/s}
+  states:
+    level: {initial: 1 m, rate: -a*level}
+solver:
+  time: {end: -1 s}

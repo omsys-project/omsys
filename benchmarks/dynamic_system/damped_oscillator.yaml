@@ -1,0 +1,34 @@
+benchmark: omsys-benchmark/v1
+title: A mass on a spring with a damper
+description: >-
+  Checks a linear system of two states that swings: an equation of second order written as two of
+  first order, with units other than SI.
+problem: |
+  A mass $m = 2$ kg hangs on a spring of stiffness $k = 800$ N/m with a damper $c = 4$ N s/m. It is
+  let go from rest, 10 mm away from where it would come to rest:
+
+  $$m\,\ddot{x} + c\,\dot{x} + k\,x = 0, \qquad x(0) = 0.01\ \text{m}, \quad \dot{x}(0) = 0.$$
+
+  With $\gamma = c / 2m = 1$ 1/s and $\omega = \sqrt{k/m - \gamma^2} = \sqrt{399}$ 1/s,
+
+  $$x(t) = x_0\, e^{-\gamma t}\left(\cos \omega t + \frac{\gamma}{\omega} \sin \omega t\right), \qquad
+  \dot{x}(t) = -x_0\,\frac{k}{m\,\omega}\, e^{-\gamma t} \sin \omega t.$$
+source: >-
+  Analytical solution of the damped linear oscillator, derived by omsys by solving its
+  characteristic equation.
+case: damped_oscillator.case.yaml
+exact:
+  position: "0.01*exp(-t)*(cos(sqrt(399)*t) + sin(sqrt(399)*t)/sqrt(399))"
+  velocity: "-4/sqrt(399)*exp(-t)*sin(sqrt(399)*t)"
+rules:
+  - rule: max_error
+    field: position
+    norm: in_time
+    tolerance: 1.0e-07
+    reason: in m; 1e-5 of the 10 mm it starts from, since the errors of some hundred time steps of
+      at most 1e-6 each may add up
+  - rule: max_error
+    field: velocity
+    norm: in_time
+    tolerance: 2.0e-06
+    reason: in m/s; 1e-5 of the largest velocity, 0.2 m/s, as for the position

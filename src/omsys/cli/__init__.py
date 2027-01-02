@@ -387,6 +387,17 @@ def _text_query(result: dict[str, Any]) -> None:
         for m in result["messages"]:
             print(f"  {m['severity']}: {m['text']}")
         return
+    if kind == "history":
+        print(f"{result['field']} ({result['unit']})")
+        for name in ("min", "max"):
+            print(f"  {name} {result[name]:.6g} at t = {result[f'{name}_at']:g} s")
+        print(
+            f"  first {result['first']:.6g}, last {result['last']:.6g}, mean {result['mean']:.6g}"
+        )
+        print("  time (s)  value")
+        for at, value in zip(result["times"], result["values"], strict=True):
+            print(f"  {at:.6g}  {value:.6g}")
+        return
     where = f" on {result['region']}" if result.get("region") else ""
     print(f"{result['field']}{where} at t = {result['time']:g} s ({result['unit']})")
     if kind == "probe":
@@ -606,7 +617,8 @@ def _quantity_argument(p: argparse.ArgumentParser, when: str) -> None:
         action="append",
         metavar="TEXT",
         help=f'{when}a number to measure, such as "max von_mises_stress in hole", "integral '
-        'temperature" or "probe displacement.x at 0.1, 20 mm"; give it once per number',
+        'temperature" or "probe displacement.x at 0.1, 20 mm", or "final position" of a state of '
+        "a dynamic system; give it once per number",
     )
 
 
@@ -687,11 +699,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("directory", help="the run directory")
     p = command(
         "query",
-        "query a run's results: contents, stats, probe, line, integral, convergence or checks",
+        "query a run's results: contents, stats, probe, line, integral, history, convergence or "
+        "checks",
     )
     p.add_argument("directory", help="the run directory")
-    p.add_argument("kind", help="contents, stats, probe, line, integral, convergence or checks")
-    p.add_argument("field", nargs="?", help="a result field, for stats, probe, line and integral")
+    p.add_argument(
+        "kind",
+        help="contents, stats, probe, line, integral, history (of a state of a dynamic system), "
+        "convergence or checks",
+    )
+    p.add_argument(
+        "field",
+        nargs="?",
+        help="a result field or state, for stats, probe, line, integral and history",
+    )
     p.add_argument("--block", help="for a run of several physics blocks: the one to query")
     p.add_argument("--region", help="a region or boundary of the mesh (default: the whole mesh)")
     p.add_argument(
@@ -707,7 +728,7 @@ def build_parser() -> argparse.ArgumentParser:
             f"--{end}", nargs="+", type=_coordinate, metavar="X", help=f"for line: its {end}"
         )
     p.add_argument(
-        "--samples", type=int, help=f"for line: how many places to read (default: {SAMPLES})"
+        "--samples", type=int, help=f"for line and history: how many to read (default: {SAMPLES})"
     )
     p.add_argument("--time", type=float, help="the step's time in seconds (default: the last)")
     p = command("picture", "draw a result field of a run as a PNG image in its directory")

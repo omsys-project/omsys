@@ -23,9 +23,21 @@ from omsys.model.units import UnitError, quantity_to_si
 
 from .elements import BY_GMSH, BY_NODES, BY_VTK, READ, Kind
 from .fields import ReaderUnavailable, UnsupportedResult, modules, read_field, rule, shape
+from .histories import FORMAT as SYSTEM_FORMAT
+from .histories import PHYSICS as DYNAMIC_SYSTEM
+from .histories import History, read_history
 from .msh import GmshMesh, MeshUnreadable, read_gmsh
 
-KINDS = ("contents", "stats", "probe", "line", "integral", "convergence", "checks")
+KINDS = (
+    "contents",
+    "stats",
+    "probe",
+    "line",
+    "integral",
+    "history",
+    "convergence",
+    "checks",
+)
 """What a query asks for."""
 
 COMPONENTS = {
@@ -80,6 +92,8 @@ class FieldOf:
 
 
 def _rank(physics: str, field: str) -> str:
+    if physics == DYNAMIC_SYSTEM:
+        return "scalar"
     entry = catalog_entries().get(physics)
     if entry is not None:
         for f in entry[CATALOG_KEY]["fields"]:
@@ -105,6 +119,17 @@ def fields_of(directory: Path, record: dict[str, Any]) -> dict[str, FieldOf]:
 
 
 def _field(directory: Path, record: dict[str, Any], name: str | None) -> FieldOf:
+    """Return a field that has values in space."""
+    field = _any_field(directory, record, name)
+    if field.physics == DYNAMIC_SYSTEM:
+        raise _unsupported(
+            f"{field.name!r} is a state of a dynamic system, which has no place in space",
+            fix="ask for its `history`",
+        )
+    return field
+
+
+def _any_field(directory: Path, record: dict[str, Any], name: str | None) -> FieldOf:
     fields = fields_of(directory, record)
     if not fields:
         raise _error(
@@ -152,7 +177,16 @@ class Read:
     """Of the mesh: the largest dimension of its cells."""
 
 
+def _states(path: Path) -> History:
+    try:
+        return read_history(path)
+    except (OSError, ValueError) as err:
+        raise _unsupported(f"{path.name} cannot be read: {err}") from err
+
+
 def _times(path: Path) -> list[float]:
+    if path.suffix == f".{SYSTEM_FORMAT}":
+        return _states(path).times
     _, h5py = _modules()
     try:
         with h5py.File(path, "r") as file:
@@ -508,6 +542,62 @@ def integral(
         "integrals": [
             {"component": n, "value": v} for n, v in zip(names, total.components, strict=True)
         ],
+    }
+
+
+def history(
+    directory: Path,
+    record: dict[str, Any],
+    name: str | None,
+    samples: int = SAMPLES,
+    time: float | None = None,
+) -> dict[str, Any]:
+    """Return a state of a dynamic system over the time, and its extremes (ADR 0130)."""
+    field = _any_field(directory, record, name)
+    if field.physics != DYNAMIC_SYSTEM:
+        raise _unsupported(
+            f"{field.name!r} is a field in space, and `history` is of a state of a dynamic system",
+            fix="ask for a `probe` at a `time`",
+        )
+    if not 2 <= samples <= MOST_SAMPLES:
+        raise _error(
+            "query.invalid_request",
+            f"a history is read at 2 to {MOST_SAMPLES} samples",
+            found=str(samples),
+        )
+    data = _states(field.file)
+    values, count = data.values[field.name], len(data.times)
+    if time is not None:
+        found = data.at(field.name, time)
+        if found is None:
+            raise _error(
+                "query.no_step_at_time",
+                f"{field.file.name} has nothing written at t = {time:g} s",
+                found=f"{time:g}",
+                fix="give a written time; `solver.time.every` sets them",
+            )
+        shown, read_at = [time], [found]
+    else:
+        kept = min(samples, count)
+        rows = [round(k * (count - 1) / (kept - 1)) for k in range(kept)]
+        shown, read_at = [data.times[k] for k in rows], [values[k] for k in rows]
+    low, high = min(values), max(values)
+    return {
+        "query": "history",
+        "field": field.name,
+        "physics": field.physics,
+        "unit": field.unit,
+        "dimension": field.dimension,
+        "written": count,
+        "times": shown,
+        "values": read_at,
+        "first": values[0],
+        "last": values[-1],
+        "min": low,
+        "min_at": data.times[values.index(low)],
+        "max": high,
+        "max_at": data.times[values.index(high)],
+        "mean": data.mean(field.name),
     }
 
 
@@ -897,13 +987,13 @@ def query(
     unused = [
         name
         for name, value, takes in (
-            ("field", field, ("stats", "probe", "line", "integral")),
+            ("field", field, ("stats", "probe", "line", "integral", "history")),
             ("region", region, ("stats", "integral")),
             ("point", points, ("probe",)),
             ("start", start, ("line",)),
             ("end", end, ("line",)),
-            ("samples", samples, ("line",)),
-            ("time", time, ("stats", "probe", "line", "integral")),
+            ("samples", samples, ("line", "history")),
+            ("time", time, ("stats", "probe", "line", "integral", "history")),
         )
         if value is not None and kind not in takes
     ]
@@ -919,6 +1009,8 @@ def query(
         return checks(record)
     if kind == "contents":
         return coupled_contents(record) if record.get("blocks") else contents(directory, record)
+    if kind == "history":
+        return history(directory, record, field, SAMPLES if samples is None else samples, time)
     if kind == "probe":
         if not points:
             raise _error("query.invalid_request", "a probe needs a point", fix="give a point")
@@ -940,7 +1032,7 @@ register(
         "query.invalid_request",
         "error",
         "The query is not one omsys answers, or lacks or has an argument it does not take.",
-        "Ask for contents, stats, probe, line, integral, convergence or checks, with the "
+        "Ask for contents, stats, probe, line, integral, history, convergence or checks, with the "
         "arguments each takes.",
     ),
     ErrorCode(

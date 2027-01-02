@@ -47,7 +47,9 @@ CONTRACT_VERSION = "omsys-backend/v1"
 BACKENDS_ENTRY_POINT_GROUP = "omsys.backends"
 """Entry point group through which installed backends are found (ADR 0016)."""
 
-ContractStep = Literal["capabilities", "validate", "translate", "run", "collect", "diagnostics"]
+ContractStep = Literal[
+    "capabilities", "validate", "translate", "run", "collect", "diagnostics", "integrate"
+]
 CONTRACT_STEPS: tuple[ContractStep, ...] = (
     "capabilities",
     "validate",
@@ -56,8 +58,12 @@ CONTRACT_STEPS: tuple[ContractStep, ...] = (
     "collect",
     "diagnostics",
 )
+"""The steps of a backend that solves fields. One that solves dynamic systems has
+``capabilities`` and ``integrate`` (ADR 0130)."""
 
 Analysis = Literal["steady", "transient"]
+ProblemKind = Literal["field", "dynamic_system"]
+"""The kinds of problem a case may state (ADR 0035)."""
 NeutralResultFormat = Literal["vtkhdf", "xdmf"]
 """Result formats every run produces (ADR 0014)."""
 MeshFormat = Literal["msh4", "xdmf"]
@@ -314,6 +320,8 @@ class SICase(Message):
         """Build the SI case from a successful validation of a case file."""
         if not result.ok or result.si is None:
             raise ValueError("the case has errors; only a valid case can be given to a backend")
+        if result.kind != "field":
+            raise ValueError(f"a case of the kind {result.kind!r} is not a field problem")
         expressions = {
             c.pointer: ExpressionConversion(
                 dimension=c.dimension,
@@ -339,6 +347,44 @@ class SICase(Message):
             expressions=expressions,
             case_hash=hashlib.sha256(canonical.encode()).hexdigest(),
             source_directory=source_directory,
+        )
+
+
+class SystemState(Message):
+    """A state of a dynamic system, in SI (ADR 0130)."""
+
+    initial: float
+    scale: float = Field(gt=0)
+    """A typical size: an error below the tolerance times this does not matter."""
+    unit: str
+    """Its SI unit, as it is written."""
+    rate: str
+    """How fast it changes: an expression of the states, the constants and ``t``, in SI."""
+
+
+class SISystem(Message):
+    """A dynamic system as backends receive it: every number in SI (ADR 0130)."""
+
+    states: dict[str, SystemState]
+    constants: dict[str, float] = Field(default_factory=dict)
+    start: float
+    end: float
+    every: float = Field(gt=0)
+    """The time between two written results; the end is written too."""
+    tolerance: float = Field(gt=0)
+    """The largest error of a time step, relative to the size of each state."""
+    case_hash: str
+    """SHA-256 of the canonical JSON of the system in SI, for the run record."""
+
+    @classmethod
+    def from_validation(cls, result: ValidationResult) -> SISystem:
+        """Build the system from a successful validation of its case file."""
+        if not result.ok or result.si is None or result.kind != "dynamic_system":
+            raise ValueError("only a valid dynamic system can be given to a backend")
+        canonical = json.dumps(result.si, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        digest = hashlib.sha256(canonical.encode()).hexdigest()
+        return cls.model_validate(
+            {k: v for k, v in result.si.items() if k != "kind"} | {"case_hash": digest}
         )
 
 
@@ -426,6 +472,8 @@ class Manifest(Message):
     """Platforms the backend runs on (ADR 0030)."""
     characters: CharacterSupport
     """Mathematical characters it can solve, matched against the case's (ADR 0036)."""
+    kinds: list[ProblemKind] = Field(default=["field"], min_length=1)
+    """The kinds of problem it solves (ADR 0035, ADR 0130)."""
 
 
 def manifest_schema() -> dict[str, Any]:
@@ -704,6 +752,23 @@ class Diagnostics(Message):
     where an expression was evaluated (ADR 0057)."""
 
 
+class SystemOutcome(Message):
+    """What ``integrate`` returns (ADR 0130)."""
+
+    file: Path | None = None
+    """A CSV file with the time in the first column, ``t``, and a column for each state by its
+    name, in SI; None when the system could not be followed to its end."""
+    steps: int = Field(default=0, ge=0)
+    """Time steps taken."""
+    change: dict[str, float] = Field(default_factory=dict)
+    """For each state, the largest change of a written value, in SI, between this run and one
+    with a tolerance and output times that are coarser."""
+    settings: dict[str, JsonValue] = Field(default_factory=dict)
+    """The settings it applied, as the engine names them."""
+    timings: dict[str, float] = Field(default_factory=dict)
+    issues: list[IssueMessage] = Field(default_factory=list)
+
+
 # --- the interfaces ----------------------------------------------------------------
 
 
@@ -738,6 +803,19 @@ class Backend(Protocol):
 
     def diagnostics(self, native: NativeCase, outcome: RunOutcome) -> Diagnostics:
         """Return convergence, timings and engine messages."""
+        ...
+
+
+@runtime_checkable
+class SystemBackend(Protocol):
+    """A backend that solves dynamic systems; it may solve fields too (ADR 0130)."""
+
+    def capabilities(self) -> Manifest:
+        """Describe what the backend supports, ``dynamic_system`` among its ``kinds``."""
+        ...
+
+    def integrate(self, system: SISystem, directory: Path, resources: Resources) -> SystemOutcome:
+        """Follow the system from its start to its end, and write its states."""
         ...
 
 
@@ -792,6 +870,12 @@ register(
         "error",
         "The backend implements a different version of the backend contract.",
         "Install a version of the backend built for this version of omsys.",
+    ),
+    ErrorCode(
+        "backend.unsupported_kind",
+        "error",
+        "The backend does not solve this kind of problem.",
+        "Choose a backend that lists the kind among its `kinds` in `omsys backends`.",
     ),
     ErrorCode(
         "backend.unsupported_physics",

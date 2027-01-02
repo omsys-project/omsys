@@ -41,6 +41,8 @@ from omsys.pipeline.interfaces import (
     Results,
     RunOutcome,
     SICase,
+    SISystem,
+    SystemOutcome,
 )
 
 
@@ -904,3 +906,39 @@ class SameNameMesher(PlatesMesher):
             for name, region in outcome.mesh.regions.items()
         }
         return MeshOutcome(mesh=outcome.mesh.model_copy(update={"regions": regions}))
+
+
+class SystemBackend(FakeBackend):
+    """Solves no equation: writes a straight line for each state of a dynamic system."""
+
+    change = 1e-9
+
+    def capabilities(self) -> Manifest:
+        return self.manifest.model_copy(update={"kinds": ["dynamic_system"], "dry_run": True})
+
+    def integrate(self, system: SISystem, directory: Path, resources: Resources) -> SystemOutcome:
+        directory.mkdir(parents=True, exist_ok=True)
+        file = directory / "states.csv"
+        rows = ["t," + ",".join(system.states)]
+        for k in range(5):
+            t = system.start + (system.end - system.start) * k / 4
+            rows.append(",".join([repr(t), *(repr(s.initial + t) for s in system.states.values())]))
+        file.write_text("\n".join(rows) + "\n", "utf-8")
+        change = dict.fromkeys(system.states, self.change)
+        return SystemOutcome(file=file, steps=4, change=change, settings={"method": "a line"})
+
+
+class LooseSystemBackend(SystemBackend):
+    """Its two runs of a dynamic system differ."""
+
+    change = 1.0
+
+
+class WrongSystemBackend(SystemBackend):
+    """Writes a file without the states."""
+
+    def integrate(self, system: SISystem, directory: Path, resources: Resources) -> SystemOutcome:
+        outcome = super().integrate(system, directory, resources)
+        assert outcome.file is not None
+        outcome.file.write_text("t,other\n0,1\n1,2\n", "utf-8")
+        return outcome

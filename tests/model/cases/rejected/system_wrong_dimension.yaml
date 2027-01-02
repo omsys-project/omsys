@@ -1,0 +1,9 @@
+# issue: system.wrong_dimension "/system/states/level/rate"
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants: {a: 1 1/s}
+  states:
+    level: {initial: 1 m, rate: -a}
+solver:
+  time: {end: 1 s}

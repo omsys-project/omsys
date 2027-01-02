@@ -27,7 +27,7 @@ from omsys.model.errors import ErrorCode, Issue, Severity, register, registered_
 from omsys.model.schema import load_schema
 from omsys.model.units import UnitError, quantity_to_si
 from omsys.model.validation import ValidationResult, validate_case, validate_case_text
-from omsys.pipeline.interfaces import Manifest, SICase, manifest_schema
+from omsys.pipeline.interfaces import Manifest, SICase, SISystem, manifest_schema
 from omsys.pipeline.internal import coupling, sequence
 from omsys.pipeline.internal.comparison import ComparisonResult, compare_benchmark
 from omsys.pipeline.internal.credibility import brief
@@ -44,6 +44,7 @@ from omsys.pipeline.internal.run import (
     PerBlock,
     RunDirectoryNotEmpty,
     dry_run_case,
+    no_blocks,
     run_case,
     run_record_schema,
     write_run_report,
@@ -94,6 +95,7 @@ def output_schema() -> dict[str, Any]:
 
 SCHEMAS: dict[str, Callable[[], dict[str, Any]]] = {
     "case": load_schema,
+    "dynamic_system": lambda: load_schema(kind="dynamic_system"),
     "run": run_record_schema,
     "output": output_schema,
     "benchmark": benchmark_schema,
@@ -398,6 +400,8 @@ def check(
     outcome = Outcome(result, list(validation.issues))
     if not validation.ok:
         return outcome
+    if validation.kind == "dynamic_system":
+        return _check_system(SISystem.from_validation(validation), outcome, backend, wall_time)
     si = SICase.from_validation(validation, source_directory=case_file.resolve().parent)
     result["analysis"] = si.analysis
     result["case_hash"] = si.case_hash
@@ -439,6 +443,31 @@ def check(
     return outcome
 
 
+def _check_system(
+    system: SISystem, outcome: Outcome, backend: str | None, wall_time: str | float | None
+) -> Outcome:
+    """Finish the check of a valid dynamic system (ADR 0130)."""
+    outcome.result |= {"analysis": "transient", "case_hash": system.case_hash}
+    requested = _wall_time(wall_time, outcome)
+    if backend is None:
+        return outcome
+    chosen = _backend(backend)
+    if isinstance(chosen, Issue):
+        outcome.issues.append(chosen)
+        return outcome
+    name, component = chosen
+    limits = _limits(outcome)
+    if limits is None or not outcome.ok:
+        return outcome
+    if isinstance(component, PerBlock):
+        outcome.issues.append(no_blocks(component))
+        return outcome
+    answer = _check_backend(name, component, system, limits, requested)
+    outcome.issues += answer.issues
+    outcome.result["backend"], outcome.result["selection"] = answer.result
+    return outcome
+
+
 def _name_of(component: Component) -> str:
     """Return the name ``--backend`` takes for an installed backend."""
     return next(name for name, c in components.backends().items() if c == component)
@@ -447,7 +476,7 @@ def _name_of(component: Component) -> str:
 def _check_backend(
     name: str,
     component: Candidates,
-    si: SICase,
+    si: SICase | SISystem,
     limits: Limits,
     requested: float | None,
 ) -> Outcome:
@@ -483,7 +512,10 @@ def _check_backend(
 
 
 def _choose(
-    candidates: Mapping[str, Component], si: SICase, limits: Limits, requested: float | None
+    candidates: Mapping[str, Component],
+    si: SICase | SISystem,
+    limits: Limits,
+    requested: float | None,
 ) -> tuple[Selection, list[Answer]]:
     """Ask every candidate about the case and choose by the rules of ADR 0079."""
     answers = []

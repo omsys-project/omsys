@@ -20,7 +20,7 @@ import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
 from omsys.model.case_text import parse_case_text
-from omsys.model.schema import CURRENT_SCHEMA_VERSION, load_schema, schema_filename
+from omsys.model.schema import CURRENT_SCHEMA_VERSION, PROBLEM_KINDS, load_schema, schema_filename
 
 CASES = Path(__file__).parent / "cases"
 VALID = sorted((CASES / "valid").iterdir())
@@ -46,8 +46,9 @@ def validator() -> Draft202012Validator:
     return Draft202012Validator(load_schema())
 
 
-def test_schema_is_valid_draft_2020_12() -> None:
-    Draft202012Validator.check_schema(load_schema())
+@pytest.mark.parametrize("kind", PROBLEM_KINDS)
+def test_schema_is_valid_draft_2020_12(kind: str) -> None:
+    Draft202012Validator.check_schema(load_schema(kind=kind))
 
 
 def test_schema_identity() -> None:
@@ -83,8 +84,10 @@ def test_there_are_examples() -> None:
 
 
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
-def test_valid_example(path: Path, validator: Draft202012Validator) -> None:
-    errors = [f"{pointer(e)}: {e.message}" for e in validator.iter_errors(load_case(path))]
+def test_valid_example(path: Path) -> None:
+    case = load_case(path)
+    validator = Draft202012Validator(load_schema(kind=case["problem"]["kind"]))
+    errors = [f"{pointer(e)}: {e.message}" for e in validator.iter_errors(case)]
     assert errors == []
 
 

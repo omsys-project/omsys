@@ -23,6 +23,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | | `hyperelasticity` ([ADR 0121](../../adr/0121-large-deformations.md)): large deformations of a compressible neo-Hookean body, in 3D or plane strain, with the same conditions; a pressure follows the deformed boundary |
 | | `plasticity` ([ADR 0122](../../adr/0122-materials-that-yield.md)): small deformations of a body that yields by the von Mises criterion with linear isotropic hardening, in 3D or plane strain, with the same conditions |
 | | `weak_form`: an equation of your own for one scalar unknown, steady, with Newton's iteration where it is not linear ([weak forms](../weak-forms.md), [ADR 0129](../../adr/0129-weak-forms.md)) |
+| Dynamic systems | ordinary differential equations, on PETSc's time integrators ([dynamic systems](../dynamic-systems.md), [ADR 0130](../../adr/0130-dynamic-systems.md)) |
 | Material properties | `heat_transfer`: constant, or varying with the position or the temperature. `linear_elasticity`, `hyperelasticity` and `plasticity`: constant, or varying with the position ([materials](../materials.md#properties-that-vary)) |
 | Analyses | `heat_transfer`: steady; transient with `solver.time` (implicit Euler, BDF2, Crank–Nicolson). `linear_elasticity`: the same, with Crank–Nicolson when the case names no scheme. `hyperelasticity`: steady. `plasticity`: a history of loads in `t`, without inertia, with `solver.time` |
 | Elements | Lagrange, of the mesh's geometric order; vector Lagrange for the displacement |
@@ -36,6 +37,7 @@ MPICH uses its OFI network layer (`MPIR_CVAR_CH4_NETMOD=ofi`). On Linux, conda-f
 | Results | `temperature.vtkhdf`: the temperature at the mesh nodes, one step per output time |
 | | `displacement.vtkhdf`, `stress.vtkhdf`, `von_mises_stress.vtkhdf`, and in time `velocity.vtkhdf`: and for `plasticity` `equivalent_plastic_strain.vtkhdf`: at the mesh nodes; the displacement with three components (z = 0 in 2D), the stress as a 3 × 3 tensor of nine components |
 | | `solution.vtkhdf`: the unknown of a `weak_form`, at the mesh nodes |
+| | `states.csv`: the states of a dynamic system at the written times |
 
 The stress is a derivative of the displacement, discontinuous between elements. It and the von Mises stress are each projected in L2 onto continuous Lagrange elements of the mesh order, which smooths them; the run record says so in `backend.settings.stress`. The von Mises stress is projected on its own, not recomputed from the projected stress.
 

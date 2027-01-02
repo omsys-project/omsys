@@ -9,7 +9,7 @@ a registered code and a JSON pointer.
 import difflib
 import math
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
 from pathlib import Path
@@ -41,8 +41,10 @@ from omsys.model.parameters import (
     substitute,
 )
 from omsys.model.pointers import escape, join, tokens
-from omsys.model.schema import SCHEMA_VERSIONS, case_validator, load_schema
+from omsys.model.schema import PROBLEM_KINDS, SCHEMA_VERSIONS, case_validator, load_schema
 from omsys.model.shapes import DIMENSION, parts_of, shape_dimension, sides
+from omsys.model.systems import KIND as DYNAMIC_SYSTEM
+from omsys.model.systems import system_to_si
 from omsys.model.units import ConvertedValue, UnitError, case_to_si, quantity_to_si, unit_to_si
 from omsys.model.weak_forms import form_issues, size_issues
 
@@ -87,6 +89,8 @@ class ValidationResult:
     conversions: list[ConvertedValue] = field(default_factory=list)
     expressions: dict[str, ExpressionNode] = field(default_factory=dict)
     """The parsed tree of each expression, by the JSON pointer of the expression."""
+    kind: str = "field"
+    """The case's ``problem.kind``; ``si`` is then that kind's own form (ADR 0130)."""
 
     @property
     def ok(self) -> bool:
@@ -141,6 +145,12 @@ def validate_case(
             Issue("file.not_a_mapping", "", "the file must hold a mapping at the top level")
         )
         return result
+    result.kind = problem_kind(data)
+    if unknown := _unknown_kind(data):
+        result.issues = unknown  # which other keys belong in the case depends on its kind
+        return result
+    if result.kind == DYNAMIC_SYSTEM:
+        return _validate_system(data, result, strict)
     issues = _check_version(data)
     if not issues:
         issues = _misplaced(data, schema_issues(data))  # the file as written
@@ -197,6 +207,51 @@ def validate_case(
             if not _has_errors(later):
                 result.si = units.data
     issues = [from_file(i, result.material_files) for i in issues]
+    result.issues = sorted(issues, key=lambda i: (i.severity != "error", i.pointer, i.code))
+    return result
+
+
+def problem_kind(data: Any) -> str:
+    """Return the kind of problem a case states; ``field`` when it does not say a known one."""
+    problem = data.get("problem") if isinstance(data, dict) else None
+    kind = problem.get("kind") if isinstance(problem, dict) else None
+    return kind if isinstance(kind, str) and kind in PROBLEM_KINDS else "field"
+
+
+def _unknown_kind(data: dict[str, Any]) -> list[Issue]:
+    """Return the issue of a ``problem.kind`` that is a name no problem has."""
+    problem = data.get("problem")
+    kind = problem.get("kind") if isinstance(problem, dict) else None
+    if not isinstance(kind, str) or kind in PROBLEM_KINDS or _check_version(data):
+        return []
+    return [i for i in schema_issues(data) if i.pointer == "/problem/kind"]
+
+
+def _validate_system(
+    data: dict[str, Any], result: ValidationResult, strict: bool
+) -> ValidationResult:
+    """Validate a dynamic system, in the same order as a field problem (ADR 0130)."""
+    issues = _check_version(data)
+    if not issues:
+        issues = _misplaced(data, schema_issues(data, DYNAMIC_SYSTEM))
+    used: dict[str, str] = {}
+    if not issues:
+        result.parameters = dict(data.get(PARAMETERS_KEY) or {})
+        substitution = substitute(data)
+        issues, used = substitution.issues, substitution.used
+        if not _has_errors(issues):
+            data = result.data = substitution.data
+            issues += [from_parameter(i, used) for i in schema_issues(data, DYNAMIC_SYSTEM)]
+    if not _has_errors(issues):
+        issues += [from_parameter(i, used) for i in _non_finite(data, "")]
+    if not _has_errors(issues):
+        made = system_to_si(data, strict=strict)
+        issues += [from_parameter(i, used) for i in made.issues]
+        result.conversions = made.conversions
+        known = {c.pointer for c in made.conversions} | {i.pointer for i in made.issues}
+        issues += misplaced(used, known)
+        if not _has_errors(issues):
+            result.si = made.data
     result.issues = sorted(issues, key=lambda i: (i.severity != "error", i.pointer, i.code))
     return result
 
@@ -291,12 +346,17 @@ def _resolve(node: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
     return name, resolved
 
 
-def schema_issues(data: Any) -> list[Issue]:
-    """Return coded issues for every JSON Schema violation in ``data``."""
+def schema_issues(data: Any, kind: str = "field") -> list[Issue]:
+    """Return coded issues for every violation in ``data`` of the schema of its problem kind."""
     issues: list[Issue] = []
-    for error in case_validator().iter_errors(data):
+    for error in case_validator(kind).iter_errors(data):
         issues.extend(_from_error(error, ""))
-    return issues
+    return [  # the schema of fields knows its own kind only
+        replace(i, alternatives=PROBLEM_KINDS)
+        if i.pointer == "/problem/kind" and i.code == "schema.invalid_value"
+        else i
+        for i in issues
+    ]
 
 
 def _from_error(error: ValidationError, base: str) -> list[Issue]:

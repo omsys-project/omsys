@@ -36,6 +36,7 @@ MODEL_AREAS = {
     "expression",
     "parameter",
     "weak_form",
+    "system",
 }
 """Areas of the codes the model layer registers; outer layers test their own codes."""
 

@@ -26,7 +26,7 @@ from jsonschema import Draft202012Validator
 
 from omsys.model.case_text import parse_case_text
 from omsys.model.errors import ErrorCode, Issue, register
-from omsys.model.expressions import ExpressionError, ExpressionNode, parse_expression
+from omsys.model.expressions import ExpressionError, ExpressionNode, evaluate, parse_expression
 from omsys.model.pointers import join, tokens
 from omsys.model.validation import is_monolithic
 from omsys.pipeline.internal.fields import (
@@ -38,6 +38,8 @@ from omsys.pipeline.internal.fields import (
     nodal_error,
     value_at,
 )
+from omsys.pipeline.internal.histories import FORMAT as SYSTEM_FORMAT
+from omsys.pipeline.internal.histories import read_history
 from omsys.pipeline.internal.limits import Limits
 from omsys.pipeline.internal.query import QueryError, interpolate, read_file
 from omsys.pipeline.internal.run import Backends, Component, RunResult, claim, run_case
@@ -556,11 +558,41 @@ def _measure(
     exact = benchmark.exact[field_name]
 
     def measure(file: Path) -> Measurement:
+        if (file.suffix == f".{SYSTEM_FORMAT}") != (rule["norm"] == "in_time"):
+            raise UnsupportedResult(
+                Issue(
+                    "verify.unsupported_result",
+                    "",
+                    "the norm `in_time` is for the states of a dynamic system, and the others "
+                    "for fields",
+                )
+            )
+        if rule["norm"] == "in_time":
+            return _error_in_time(file, field_name, exact[0], time)
         if rule["norm"] == "nodal":
             return nodal_error(file, field_name, exact, time)
         return l2_error(file, field_name, exact, time)
 
     return _per_level(index, field_name, "field", rule.get("block"), runs, issues, measure)
+
+
+def _error_in_time(
+    file: Path, state: str, exact: ExpressionNode, time: float | None
+) -> Measurement:
+    """Return the largest error of a state over the written times, or the one at ``time``."""
+    why = ""
+    try:
+        history = read_history(file)
+        pairs = list(zip(history.times, history.values[state], strict=True))
+        if time is not None:
+            found = history.at(state, time)
+            why = f"nothing was written at t = {time:g} s"
+            pairs = [] if found is None else [(time, found)]
+        error = max(abs(v - evaluate(exact, t=t)) for t, v in pairs)
+    except (OSError, ValueError, ArithmeticError) as err:
+        message = f"{file.name} cannot be compared: {why or err}"
+        raise UnsupportedResult(Issue("verify.unsupported_result", "", message)) from err
+    return Measurement(error=error, dimension=0, cells=0, nodes=0, time=pairs[-1][0])
 
 
 def _rate(

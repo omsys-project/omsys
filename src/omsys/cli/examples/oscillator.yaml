@@ -1,0 +1,16 @@
+# A mass on a spring with a damper, let go from rest: a dynamic system, without a geometry.
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+system:
+  constants:
+    m: 2 kg
+    k: 800 N/m
+    c: 4 N*s/m
+  states:
+    position: {initial: 10 mm, rate: velocity}
+    velocity:
+      initial: 0 m/s
+      scale: 0.1 m/s  # a typical size, needed because the state starts from 0
+      rate: "-(k*position + c*velocity)/m"  # an equation of second order is written as two
+solver:
+  time: {end: 2 s, every: 10 ms}

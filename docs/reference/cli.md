@@ -15,7 +15,7 @@ omsys picture DIR FIELD [--component NAME] [--time T] [--view VIEW] [--block NAM
 omsys report DIR                               write a run's report again from its run.json
 omsys query DIR KIND [FIELD] [--block NAME] [--region NAME] [--point X Y [Z]] [--time T]
                                                query a run's results: contents, stats, probe,
-                                               integral, convergence or checks
+                                               line, integral, history, convergence or checks
 omsys verify BENCHMARK [--backend NAME] [--output DIR] [--wall-time TIME]
                                                run a verification benchmark and judge its rules
 omsys compare BENCHMARK [--backend NAME]... [--output DIR] [--wall-time TIME]
@@ -31,8 +31,9 @@ omsys start COMMAND FILE [the options of COMMAND]
 omsys status [JOB] [--wait TIME]               tell a job's state, step and outcome, or list them
 omsys logs JOB [--file NAME] [--lines N]       print the end of one of a job's logs
 omsys cancel JOB                               stop a job and the engines it started
-omsys schema [NAME] [--at POINTER]             print a published schema: case, run, output,
-                                               benchmark or manifest, or one part of it
+omsys schema [NAME] [--at POINTER]             print a published schema: case, dynamic_system,
+                                               run, output, benchmark or manifest, or one part
+                                               of it
 omsys inspect FILE                             list the domains and boundaries of a geometry,
                                                with their tags, sizes and normals
 omsys examples [NAME] [--output DIR]           list the complete cases that ship with omsys,
@@ -107,7 +108,7 @@ omsys compare benchmarks/linear_elasticity/nafems_le1.yaml --backend fenicsx --b
 omsys study case.yaml --quantity "max von_mises_stress in hole" --quantity "probe displacement.x at 0.1, 20 mm"
 ```
 
-It solves the case on its own mesh, the finest, and on coarser ones: three meshes, each with elements twice as large as the next, unless `--levels` and `--ratio` say otherwise. The sizes under `mesh.refine` are scaled too. A quantity is `KIND FIELD[.COMPONENT]`, then `in REGION` or `at X, Y[, Z]`; the kinds are `max`, `min`, `mean`, `integral` and `probe`. For a [coupled case](coupling.md), end with `of BLOCK`.
+It solves the case on its own mesh, the finest, and on coarser ones: three meshes, each with elements twice as large as the next, unless `--levels` and `--ratio` say otherwise. The sizes under `mesh.refine` are scaled too. A quantity is `KIND FIELD[.COMPONENT]`, then `in REGION` or `at X, Y[, Z]`; the kinds are `max`, `min`, `mean`, `integral` and `probe`, and for a state of a [dynamic system](dynamic-systems.md) `max`, `min`, `mean` and `final`. For a [coupled case](coupling.md), end with `of BLOCK`.
 
 | Verdict | Meaning | Error estimate |
 |---|---|---|
@@ -167,6 +168,7 @@ A job takes one of the slots of the [`jobs` limit](configuration.md), 1 by defau
 | `probe FIELD --point X Y [Z]` | Each component at a point, interpolated in the cell that holds it; give `--point` once for each of several points |
 | `line FIELD --start X Y [Z] --end X Y [Z]` | The same at evenly spaced places on a line, 101 unless `--samples` says otherwise, with the minimum and maximum over them and where they are |
 | `integral FIELD` | The integral of each component, and the length, area or volume integrated over |
+| `history STATE` | A state of a [dynamic system](dynamic-systems.md) over the time, at 101 of the written times unless `--samples` says otherwise, with its first, last, smallest and largest values and its mean |
 | `convergence` | The unknowns of each system solved, one record per linear solve with its true relative residual, or per equation of a segregated solver with its nonlinear residual (`measure` says which), and the engine messages, also for a run that failed |
 | `checks` | The checks after the solve: convergence, and the energy or force balance of each physics block with its terms, each passed, failed or not checked with its reason ([ADR 0077](../adr/0077-checks-after-the-solve.md)); the assumptions; and [what is known of the result](run-record.md#what-is-known-of-a-result) |
 

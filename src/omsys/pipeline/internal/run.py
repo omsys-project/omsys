@@ -58,8 +58,8 @@ from omsys.model.generated import plain
 from omsys.model.generated.omsys_v0_1 import WeakForm
 from omsys.model.material_files import from_file
 from omsys.model.validation import ValidationResult, validate_case_text
-from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SolverChoices
-from omsys.pipeline.internal import coupling, sequence, statement
+from omsys.pipeline.interfaces import Manifest, Mesh, SICase, SISystem, SolverChoices
+from omsys.pipeline.internal import coupling, histories, sequence, statement, systems
 from omsys.pipeline.internal.assumptions import assumptions
 from omsys.pipeline.internal.checks import post_solve
 from omsys.pipeline.internal.credibility import summary
@@ -337,6 +337,8 @@ class _Record:
         self.case_directory = source.resolve() if source else case_file.resolve().parent
         self.input_files: list[dict[str, Any]] = []
         self.si: SICase | None = None
+        self.system: SISystem | None = None
+        """The case, when it is a dynamic system and not a field problem (ADR 0130)."""
         self.mesh: dict[str, Any] | None = None
         self.backend: dict[str, Any] | None = None
         self.environments: dict[str, EnvironmentRecord] = {}
@@ -390,8 +392,11 @@ class _Record:
             self.deadline = self.clock + wall_time
         if not self.validate():
             return
-        assert self.si is not None
         self.environment(Environment("omsys", python=(sys.executable,)))
+        if self.system is not None:
+            self.run_system(backend, requested_wall_time, jobs_directory, alternatives)
+            return
+        assert self.si is not None
         if self.si.case.coupling and not self.si.monolithic:
             self.run_coupled(mesher, backend, requested_wall_time, jobs_directory, alternatives)
             return
@@ -423,17 +428,94 @@ class _Record:
         """Return the job slot the run holds while it meshes and solves (ADR 0053)."""
         return nullcontext() if self.limits is None else job_slot(self.limits, jobs_directory)
 
+    # --- a dynamic system (ADR 0130) ---------------------------------------------------
+
+    def run_system(
+        self,
+        backend: Backends,
+        requested_wall_time: float | None,
+        jobs_directory: Path | None,
+        alternatives: Alternatives | None,
+    ) -> None:
+        """Integrate the system; there is nothing to mesh."""
+        assert self.system is not None
+        if isinstance(backend, PerBlock):
+            self.add([no_blocks(backend)])
+            self.status = "refused"
+            return
+        try:
+            accepted = self.accept(None, backend, requested_wall_time, alternatives)
+            if accepted is None:
+                return
+            remote, checked = accepted
+            self.problem = systems.statement(self.system, self.case_record()["values"])
+            self.status = "failed"
+            if self.counting:
+                self.diagnostics = {"dofs": {"states": len(self.system.states)}}
+                self.status = "succeeded"
+                return
+            with self.slot(jobs_directory):
+                self.integrate(remote, checked)
+        except TooManyJobs as err:
+            self.add([err.issue])
+            self.status = "refused"
+        except StepFailed as failed:
+            self.add([failed.issue])
+            self.status = "failed"
+
+    def integrate(self, remote: RemoteBackend, checked: Preflight) -> None:
+        """Run the integration, keep its result and check it."""
+        assert self.system is not None and self.backend is not None
+        resources = checked.resources
+        if self.deadline is not None:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                self.add([_out_of_time(self.limits)])
+                return
+            resources = resources.model_copy(update={"wall_time": left})
+        native = self.directory / "native"
+        outcome = remote.integrate(self.system, native, resources)
+        self.backend["settings"] = dict(outcome.settings)
+        self.backend["methods"] = []  # those of its manifest are for fields
+        self.timings = dict(outcome.timings)
+        self.add(list(outcome.issues))
+        self.diagnostics = {
+            "converged": outcome.file is not None and self.ok_so_far(),
+            "convergence": [],
+            "dofs": {"states": len(self.system.states)},
+            "reactions": [],
+            "messages": [],
+        }
+        if outcome.file is None or not self.ok_so_far():
+            return
+        self.checks.append("results")
+        try:
+            history = histories.read_history(outcome.file)
+            if list(history.values) != list(self.system.states):
+                raise ValueError("its columns are not the states of the system")
+        except (OSError, ValueError) as err:
+            message = f"the backend's result cannot be read: {err}"
+            self.add([Issue("run.missing_result", "/results/0", message)])
+            return
+        self.keep_file(outcome.file, histories.FORMAT, systems.fields(self.system))
+        self.checks.append("post_solve")
+        self.post_solve, issues = systems.checks(self.system, outcome, history)
+        self.add(issues)
+        if self.ok_so_far():
+            self.status = "succeeded"
+
     def accept(
         self,
-        mesher: Component,
+        mesher: Component | None,
         backend: Candidates,
         requested_wall_time: float | None,
         alternatives: Alternatives | None,
     ) -> tuple[RemoteBackend, Preflight] | None:
         """Make the checks before anything runs; None, with the status set, when one refuses."""
-        assert self.si is not None
-        named = [mesher] if not isinstance(backend, Component) else [mesher, backend]
-        for component in named:
+        case = self.system or self.si
+        assert case is not None
+        named = [] if mesher is None else [mesher]
+        for component in [*named, *([backend] if isinstance(backend, Component) else [])]:
             if not self.environment(component.environment):
                 self.status = "failed"
                 return None
@@ -442,7 +524,7 @@ class _Record:
             remote = RemoteBackend(backend.factory, self.runner("backend", backend.environment))
             checked = preflight(
                 remote,
-                self.si,
+                case,
                 limits=self.limits,
                 requested_wall_time=requested_wall_time,
                 alternatives=alternatives,
@@ -953,6 +1035,9 @@ class _Record:
         ]
         if not self.validation.ok:
             return False
+        if self.validation.kind == histories.PHYSICS:
+            self.system = SISystem.from_validation(self.validation)
+            return True
         self.si = SICase.from_validation(self.validation, source_directory=self.case_directory)
         return True
 
@@ -989,8 +1074,9 @@ class _Record:
         requested_wall_time: float | None,
     ) -> tuple[Component, Preflight] | None:
         """Ask every candidate about the case and rank their answers (ADR 0079)."""
-        assert self.si is not None
-        refused = over_limits(self.si, limits, requested_wall_time)
+        case = self.system or self.si
+        assert case is not None
+        refused = over_limits(case, limits, requested_wall_time)
         if refused:  # as for a named backend: no choice is made (ADR 0079)
             self.add(refused)
             return None
@@ -1006,7 +1092,7 @@ class _Record:
             try:
                 checked = preflight(
                     remote,
-                    self.si,
+                    case,
                     limits=limits,
                     requested_wall_time=requested_wall_time,
                     deadline=self.deadline,
@@ -1018,7 +1104,7 @@ class _Record:
                 answers.append(Answer(name, unavailable=f"{type(err).__name__}: {err}"))
                 continue
             answers.append(Answer(name, preflight=checked))
-        selection = choose(answers, self.si)
+        selection = choose(answers, case)
         self.selection = selection.record
         if selection.chosen is None:
             issue = selection.issue
@@ -1172,20 +1258,24 @@ class _Record:
                         "unit": DIMENSIONS[dimension].si_unit,
                     }
                 )
-            target = self.directory / "results" / result.path.name
-            target.parent.mkdir(exist_ok=True)
-            _link_or_copy(result.path, target)
-            relative = _inside(target, self.directory)
-            self.results.append({"file": relative, "format": result.format, "fields": fields})
-            content = target.read_bytes()
-            self.result_digests.append(
-                {
-                    "file": relative,
-                    "bytes": len(content),
-                    "sha256": hashlib.sha256(content).hexdigest(),
-                }
-            )
+            self.keep_file(result.path, result.format, fields)
         return ok
+
+    def keep_file(self, path: Path, format: str, fields: list[dict[str, str]]) -> None:
+        """Place a result file in ``results/`` and record it with its digest."""
+        target = self.directory / "results" / path.name
+        target.parent.mkdir(exist_ok=True)
+        _link_or_copy(path, target)
+        relative = _inside(target, self.directory)
+        self.results.append({"file": relative, "format": format, "fields": fields})
+        content = target.read_bytes()
+        self.result_digests.append(
+            {
+                "file": relative,
+                "bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
+        )
 
     # --- the record ------------------------------------------------------------------
 
@@ -1214,6 +1304,8 @@ class _Record:
 
     def record(self) -> dict[str, Any]:
         analysis = self.si.analysis if self.si is not None else None
+        if self.system is not None:
+            analysis = "transient"
         steps: list[dict[str, Any]] = []
         seconds: list[float] = []
         for role, runner in self.runners:
@@ -1305,7 +1397,7 @@ class _Record:
             "file": self.case_copy.as_posix(),
             "sha256": hashlib.sha256(self.case_bytes).hexdigest(),
             "schema": schema if isinstance(schema, str) else None,
-            "hash": self.si.case_hash if self.si is not None else None,
+            "hash": None if (case := self.system or self.si) is None else case.case_hash,
             "inputs": self.input_files,
             "values": [
                 {
@@ -1334,6 +1426,8 @@ class _Record:
         return found
 
     def formulation(self) -> dict[str, Any]:
+        if self.system is not None:
+            return systems.formulation(self.system)
         if self.si is None:
             return {}
         entries = catalog_entries()
@@ -1408,6 +1502,17 @@ def wrong_blocks(backend: PerBlock, si: SICase) -> Issue:
         expected=", ".join(f"{b}=BACKEND" for b in blocks) if coupled else "one backend",
         found=", ".join(sorted(backend.backends)),
         alternatives=tuple(blocks) if coupled else (),
+    )
+
+
+def no_blocks(backend: PerBlock) -> Issue:
+    """Return the refusal of backends named block by block for a dynamic system."""
+    return Issue(
+        "run.backend_for_each_block",
+        "/system",
+        "a dynamic system has no physics blocks to name backends for",
+        expected="one backend",
+        found=", ".join(sorted(backend.backends)),
     )
 
 
@@ -1589,6 +1694,7 @@ __all__ = [
     "RunResult",
     "claim",
     "dry_run_case",
+    "no_blocks",
     "run_case",
     "run_record_schema",
     "write_run_report",

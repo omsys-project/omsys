@@ -1,0 +1,24 @@
+benchmark: omsys-benchmark/v1
+title: Growth up to a limit
+description: >-
+  Checks a system that is not linear, a parameter in the case, and times and concentrations in
+  units other than SI.
+problem: |
+  The concentration $y$ of biomass grows at the rate $r = 2$ 1/h while there is room, up to the
+  capacity $K = 1$ g/l, from $y_0 = 0.1$ g/l:
+
+  $$\dot{y} = r\,y\left(1 - \frac{y}{K}\right), \qquad y(t) = \frac{K}{1 + (K/y_0 - 1)\,e^{-rt}}.$$
+
+  In SI, $r = 1/1800$ 1/s and $K = 1$ kg/m³.
+source: >-
+  Analytical solution of the logistic equation, by separation of variables.
+case: logistic_growth.case.yaml
+exact:
+  biomass: "1/(1 + 9*exp(-t/1800))"
+rules:
+  - rule: max_error
+    field: biomass
+    norm: in_time
+    tolerance: 1.0e-05
+    reason: in kg/m³; 1e-5 of the capacity, since the errors of the time steps, of at most 1e-6
+      each, may add up

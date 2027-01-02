@@ -329,7 +329,9 @@ def _problem(record: dict[str, Any]) -> list[Block]:
         *blocks,
         Paragraph(
             (
-                "Written from the case and the mesh. Compare it with what was meant: "
+                "Written from the case. Compare it with what was meant."
+                if _is_system(record)
+                else "Written from the case and the mesh. Compare it with what was meant: "
                 "a load on the wrong boundary shows in its total.",
             )
         ),
@@ -375,14 +377,22 @@ def _issues(record: dict[str, Any]) -> list[Block]:
     return [*blocks, Table(("Severity", "Code", "Where", "Message", "Fix"), tuple(rows))]
 
 
+def _is_system(record: dict[str, Any]) -> bool:
+    """Whether the run is of a dynamic system, which has no mesh (ADR 0130)."""
+    return any(f["physics"] == "dynamic_system" for f in record["formulation"].values())
+
+
 def _formulation(record: dict[str, Any]) -> list[Block]:
     blocks: list[Block] = [Heading(2, "Formulation")]
     formulation = record["formulation"]
     if not formulation:
         return [*blocks, Paragraph(("Not known: the case did not validate.",))]
     analysis = record["analysis"]
+    of_system = _is_system(record)
     blocks.append(
-        Paragraph(
+        Paragraph(("The equations of the case, with the values in SI.",))
+        if of_system
+        else Paragraph(
             (
                 "Each physics block as the physics catalog stated it when the run started. "
                 f"Mathematical character for a {analysis} run.",
@@ -1160,7 +1170,8 @@ def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
         _formulation,
         _inputs,
         *((_coupling,) if coupled or record["coupling"] else ()),
-        *(() if coupled else (_mesh, _backend, _convergence, _checks)),
+        *(() if coupled or _is_system(record) else (_mesh,)),
+        *(() if coupled else (_backend, _convergence, _checks)),
         _results,
         _pictures,
         _environments,

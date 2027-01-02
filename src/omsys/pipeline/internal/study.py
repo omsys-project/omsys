@@ -24,8 +24,9 @@ from omsys.model.validation import validate_case_text
 
 from .credibility import add_evidence, entry
 from .fields import ReaderUnavailable, modules
+from .histories import PHYSICS
 from .limits import Limits
-from .query import QueryError, block_of, integral, probe, stats
+from .query import QueryError, block_of, history, integral, probe, stats
 from .report import (
     Block,
     Bullets,
@@ -41,7 +42,7 @@ from .report import (
 from .run import Backends, Component, RunResult, claim, run_case, run_record_schema
 
 FILES = ("study.json", "study.md", "study.html")
-KINDS = ("max", "min", "mean", "integral", "probe")
+KINDS = ("max", "min", "mean", "integral", "probe", "final")
 LEVELS = 3
 RATIO = 2.0
 LEAST_RATIO = 1.1
@@ -136,8 +137,17 @@ def measure(run: RunResult, quantity: Quantity) -> tuple[float, str]:
     if quantity.kind == "integral":
         found = integral(directory, record, quantity.field, quantity.region, None)
         return _component(quantity, found["integrals"], "value"), found["integral_unit"]
+    if quantity.kind == "final" or _of_a_system(record):
+        found = history(directory, record, quantity.field)
+        if quantity.region is not None or quantity.component is not None:
+            raise InvalidQuantity(quantity.text, "a state has no region and no component")
+        return found["last" if quantity.kind == "final" else quantity.kind], found["unit"]
     found = stats(directory, record, quantity.field, quantity.region, None)
     return _component(quantity, found["statistics"], quantity.kind), found["unit"]
+
+
+def _of_a_system(record: dict[str, Any]) -> bool:
+    return any(f["physics"] == PHYSICS for r in record["results"] for f in r["fields"])
 
 
 def _component(quantity: Quantity, rows: list[dict[str, Any]], key: str) -> float:
@@ -266,6 +276,16 @@ def scaled(text: str, factors: Sequence[float], directory: Path) -> tuple[list[A
     if errors or checked.data is None:
         return [], errors
     data = checked.data
+    if checked.kind != "field":
+        return [], [
+            Issue(
+                "study.no_mesh",
+                "/problem/kind",
+                "a dynamic system has no mesh to refine; every run of one checks how much its "
+                "result depends on the tolerance",
+                fix="use `omsys run`, and read the check `tolerance`",
+            )
+        ]
     mesh = data["mesh"]
     if "size" not in mesh:
         return [], [
@@ -557,13 +577,20 @@ register(
         "error",
         "A quantity of a mesh study or a sweep cannot be read or measured.",
         "Write it as `max von_mises_stress in hole`, `integral heat_flux.x in wall` or "
-        "`probe temperature at 0.1, 20 mm`; for a coupled case end with `of BLOCK`.",
+        "`probe temperature at 0.1, 20 mm`; for a coupled case end with `of BLOCK`. Of a state "
+        "of a dynamic system: `max`, `min`, `mean` or `final`, such as `final position`.",
     ),
     ErrorCode(
         "study.invalid_request",
         "error",
         "A mesh study needs a quantity, three meshes or more, and a ratio between them.",
         "Name a quantity; leave the levels and the ratio out for three meshes, each twice as fine.",
+    ),
+    ErrorCode(
+        "study.no_mesh",
+        "error",
+        "A dynamic system has no mesh, so there is nothing to refine.",
+        "Use `omsys run`, which checks how much the result depends on the tolerance.",
     ),
     ErrorCode(
         "study.mesh_fixed",

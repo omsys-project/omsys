@@ -44,16 +44,21 @@ MIXED = {
     "coupled/one_way_temperature": {"flow": "openfoam", "plate": "fenicsx"},
     "coupled/sheared_layers": {"flow": "openfoam", "layer": "fenicsx"},
 }
+SYSTEMS = [name for name in NAMES if name.startswith("dynamic_system/")]
+NO_SYSTEMS = "backend.unsupported_kind"  # only FEniCSx, whose PETSc integrates in time
 FLOWS = [name for name in NAMES if name.startswith(("incompressible_flow/", "thermal_flow/"))]
 REFUSED = {
     # engine: benchmarks it refuses, with the code its manifest refuses them with.
     # Every other pair must pass.
     "fenicsx": {name: NO_FLOW for name in [*FLOWS, *MIXED]},
-    "openfoam": {name: NO_SOLIDS for name in NAMES if name not in FLOWS},
+    "openfoam": {
+        name: NO_SYSTEMS if name in SYSTEMS else NO_SOLIDS for name in NAMES if name not in FLOWS
+    },
     "mfem": {
         **{name: NO_FLOW for name in FLOWS},
         **{name: NO_COUPLING for name in COUPLED},
         **{name: NO_FORMS for name in NAMES if name.startswith("weak_form/")},
+        **{name: NO_SYSTEMS for name in SYSTEMS},
         "heat_transfer/adaptive_steps": STEADY_ONLY,
         "heat_transfer/conductivity_of_temperature": NOT_OF_TEMPERATURE,
         "heat_transfer/conductivity_table": NOT_OF_TEMPERATURE,
@@ -98,14 +103,18 @@ def coverage() -> dict[str, dict[str, dict[str, list[str]]]]:
         path = BENCHMARKS / f"{name}.case.yaml"
         case = validate_case_text(path.read_text("utf-8"), directory=path.parent).data
         assert case is not None, name
-        physics = {block: entry["type"] for block, entry in case["physics"].items()}
+        if "system" in case:  # a dynamic system, which has no physics (ADR 0130)
+            physics, analysis = {"system": "dynamic_system"}, "transient"
+        else:
+            physics = {block: entry["type"] for block, entry in case["physics"].items()}
+            analysis = analysis_of(case)
         engines = [dict.fromkeys(physics, e) for e in sorted(ENGINES) if name not in REFUSED[e]]
         for by_block in [*engines, *([MIXED[name]] if name in MIXED else [])]:
             pairs = [(physics[block], engine) for block, engine in by_block.items()]
             kind, key = (
                 ("coupled", coupled_key(pairs, is_monolithic(case))) if len(pairs) > 1 else pairs[0]
             )
-            analyses = made.setdefault(kind, {}).setdefault(analysis_of(case), {})
+            analyses = made.setdefault(kind, {}).setdefault(analysis, {})
             analyses.setdefault(key, []).append(name)
     return made
 

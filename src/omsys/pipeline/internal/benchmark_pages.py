@@ -28,7 +28,7 @@ RULE_NAMES = {
     "profile": "Published profile",
     "mesh_study": "Mesh study",
 }
-NORMS = {"l2": "L2", "nodal": "nodal"}
+NORMS = {"l2": "L2", "nodal": "nodal", "in_time": "in time"}
 
 
 class BenchmarkPageError(Exception):

@@ -37,6 +37,10 @@ omsys/v0.1). Every tool returns an omsys-output/v1 document: `ok`, the command's
 where possible, alternatives and a fix. Paths are files on the machine running omsys;
 give absolute paths.
 
+Most cases are fields on a geometry. A case whose `problem.kind` is `dynamic_system`
+states ordinary differential equations instead and has no mesh: start from the example
+`oscillator`, read `schema` with the name `dynamic_system`, and `query` a state's `history`.
+
 The loop: `inspect` a geometry file to see what it holds; start from one of the
 `examples`; read the `catalog` entry of its physics, and `schema` with `at` for the part
 of the case you write; `check` it and fix each issue at its pointer; `dry_run` it to see
@@ -113,7 +117,8 @@ QUANTITIES = Annotated[
     list[str],
     _shown(
         "What to measure, each as `KIND FIELD[.COMPONENT]`, then `in REGION` or `at X, Y[, Z]`; "
-        "KIND is max, min, mean, integral or probe. Such as `max von_mises_stress in hole`, "
+        "KIND is max, min, mean, integral or probe; for a state of a dynamic system max, min, "
+        "mean or final. Such as `max von_mises_stress in hole`, "
         "`integral temperature` or `probe displacement.x at 0.1, 20 mm`. For a coupled case, "
         "end with `of BLOCK`."
     ),
@@ -497,7 +502,9 @@ def build_server() -> MCPServer:
             "are, and the mean), `probe` (the field interpolated at `point`, or at each of "
             "`points`), `line` (the field at evenly spaced `samples` from `start` to `end`, "
             "with the minimum and maximum over them; null outside the mesh), "
-            "`integral` (of each component, over a region, a boundary or the whole mesh) "
+            "`integral` (of each component, over a region, a boundary or the whole mesh), "
+            "`history` (a state of a dynamic system over the time, with its first, last, "
+            "smallest and largest values and its mean), "
             "`convergence` (the solver's history and messages, also for a failed run) or "
             "`checks` (the checks after the solve: convergence, and the energy or force "
             "balance, each passed, failed or not checked, with its terms). "
@@ -541,7 +548,7 @@ def build_server() -> MCPServer:
             list[float | str] | None, _shown("For `line`: its other end, as `point`.")
         ] = None,
         samples: Annotated[
-            int | None, _shown(f"For `line`: how many places to read; default {SAMPLES}.")
+            int | None, _shown(f"For `line` and `history`: how many to read; default {SAMPLES}.")
         ] = None,
         time: Annotated[float | None, _shown("A step's time in seconds; default the last.")] = None,
     ) -> dict[str, Any]:

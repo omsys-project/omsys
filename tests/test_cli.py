@@ -226,7 +226,7 @@ def test_a_backend_without_flow_refuses_it(fakes: Path, capsys: pytest.CaptureFi
 
 
 def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
-    for name in ("case", "run", "output", "benchmark", "manifest"):
+    for name in ("case", "dynamic_system", "run", "output", "benchmark", "manifest"):
         code, document = call(capsys, "schema", name)
         assert code == 0
         assert document["result"]["schema"] == commands.SCHEMAS[name]()
@@ -237,6 +237,7 @@ def test_schema_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert codes(document) == ["cli.unknown_schema"]
     assert document["issues"][0]["alternatives"] == [
         "case",
+        "dynamic_system",
         "run",
         "output",
         "benchmark",
@@ -270,7 +271,7 @@ def test_examples_command(capsys: pytest.CaptureFixture[str], tmp_path: Path) ->
     code, document = call(capsys, "examples")
     assert code == 0
     names = [e["name"] for e in document["result"]["examples"]]
-    assert names == ["shape", "parts", "template", "geo_file", "step_file"]
+    assert names == ["shape", "parts", "template", "geo_file", "step_file", "oscillator"]
     for name in names:
         code, document = call(capsys, "examples", name)
         assert code == 0

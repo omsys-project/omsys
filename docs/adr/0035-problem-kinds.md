@@ -1,6 +1,6 @@
 # 0035. Every problem type as the long-term goal; field problems first
 
-- Status: Accepted
+- Status: Accepted, amended by [0130](0130-dynamic-systems.md)
 - Date: 2026-12-13
 - Amends: [0002](0002-north-star-scope-narrow-first-release.md), [0005](0005-yaml-and-json-schema.md)
 

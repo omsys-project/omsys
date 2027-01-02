@@ -640,6 +640,7 @@
         "name": {
           "enum": [
             "case",
+            "dynamic_system",
             "run",
             "output",
             "benchmark",
@@ -1228,11 +1229,12 @@
                   "check": {
                     "enum": [
                       "convergence",
-                      "balance"
+                      "balance",
+                      "tolerance"
                     ]
                   },
                   "physics": {
-                    "description": "The physics block a balance is of; null for convergence.",
+                    "description": "The physics block a balance is of; null for the others.",
                     "type": [
                       "string",
                       "null"
@@ -1358,11 +1360,12 @@
                             "check": {
                               "enum": [
                                 "convergence",
-                                "balance"
+                                "balance",
+                                "tolerance"
                               ]
                             },
                             "physics": {
-                              "description": "The physics block a balance is of; null for convergence.",
+                              "description": "The physics block a balance is of; null for the others.",
                               "type": [
                                 "string",
                                 "null"
@@ -1682,7 +1685,8 @@
                   "norm": {
                     "enum": [
                       "nodal",
-                      "l2"
+                      "l2",
+                      "in_time"
                     ]
                   },
                   "tolerance": {
@@ -3032,7 +3036,8 @@
                   "check": {
                     "enum": [
                       "convergence",
-                      "balance"
+                      "balance",
+                      "tolerance"
                     ]
                   },
                   "physics": {
@@ -3081,6 +3086,95 @@
                   }
                 }
               ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "query",
+            "directory",
+            "field",
+            "physics",
+            "unit",
+            "dimension",
+            "written",
+            "times",
+            "values",
+            "first",
+            "last",
+            "min",
+            "min_at",
+            "max",
+            "max_at",
+            "mean"
+          ],
+          "properties": {
+            "query": {
+              "const": "history"
+            },
+            "directory": {
+              "description": "The run directory, as an absolute path.",
+              "type": "string"
+            },
+            "field": {
+              "description": "The state of the dynamic system (ADR 0130).",
+              "type": "string"
+            },
+            "physics": {
+              "type": "string"
+            },
+            "unit": {
+              "description": "The state's SI unit.",
+              "type": "string"
+            },
+            "dimension": {
+              "type": "string"
+            },
+            "written": {
+              "description": "How many times were written. The numbers below are over all of them.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "times": {
+              "description": "The times of `values`, in seconds: all that were written, or `samples` of them evenly spread, with the first and the last; or the one asked for.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 1
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 1
+            },
+            "first": {
+              "type": "number"
+            },
+            "last": {
+              "type": "number"
+            },
+            "min": {
+              "type": "number"
+            },
+            "min_at": {
+              "description": "The time of the smallest value, in seconds.",
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "max_at": {
+              "description": "The time of the largest value, in seconds.",
+              "type": "number"
+            },
+            "mean": {
+              "description": "The mean over the time, by the trapezoidal rule on the written values.",
+              "type": "number"
             }
           }
         }

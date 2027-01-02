@@ -1,0 +1,17 @@
+# Two tanks, one draining into the other, with a pump that is turned up slowly.
+schema: omsys/v0.1
+problem: {kind: dynamic_system}
+parameters: {pump: 2 l/s}
+system:
+  constants:
+    Q: "${pump}"
+    ramp: 1 min
+    A: 0.5 m^2
+    hole: 5 cm^2
+    g: 9.81 m/s^2
+  states:
+    upper: {initial: 50 cm, rate: "Q/A*(1 - exp(-t/ramp)) - hole/A*sqrt(2*g*upper)"}
+    lower: {initial: 10 cm, scale: 1 m, rate: "hole/A*(sqrt(2*g*upper) - sqrt(2*g*lower))"}
+solver:
+  time: {end: 10 min, every: 5 s}
+  tolerance: 1.0e-7

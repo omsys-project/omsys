@@ -54,7 +54,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `choices` | the solver settings omsys chose for what the case leaves out, from the mathematical character or as a retry's alternative, with the reason ([ADR 0080](../adr/0080-solver-choices-and-retries.md)); the backend's `settings` say which it applied, with `chosen_by`; null when the backend takes none |
 | `attempts` | with `--retry-alternatives`, every attempt to solve: its backend, the choices given to it, its native directory, `solved` or `failed`, and what it reported; null without the flag |
 | `environments` | for each environment: Python version, platform, number of packages and the SHA-256 of its package list in `environments/` |
-| `results` | result files, each field with its physics, location, dimension and unit |
+| `results` | result files, each field with its physics, location, dimension and unit; for a [dynamic system](dynamic-systems.md) a CSV file, whose fields have the location `time` |
 | `diagnostics` | whether the solver converged; the unknowns of each system solved (`dofs`); one record per linear solve with its system, iterations and true relative residual ‖b − A x‖ / ‖b‖ ([ADR 0076](../adr/0076-diagnostics-measured-alike.md)), or, from a segregated solver, one per equation with its nonlinear residual, as `measure` says ([ADR 0084](../adr/0084-openfoam-backend.md)); what each fixed boundary condition supplies to the body (`reactions`); the time steps of a run that adapts them (`steps`), and where the last ones are when the results leave some out (`last_steps`); and engine messages |
 | `checks` | the checks omsys made, in order: `case`, `before_run`, `mesh`, `results`, `post_solve` |
 | `post_solve` | the checks after the solve, each `passed`, `failed` or `not_checked` with its reason: convergence, and the balance of each physics block with every term: energy, force, or for a flow mass, momentum and energy ([ADR 0077](../adr/0077-checks-after-the-solve.md), [ADR 0114](../adr/0114-balance-of-flows.md)); null when the run did not get that far |
@@ -76,6 +76,7 @@ The same case file and environments give the same `run.json`, apart from `volati
 | Check | Says |
 |---|---|
 | `convergence`, `balance` | whether the equations were solved, and what the physics conserves adds up |
+| `tolerance` | for a [dynamic system](dynamic-systems.md), how much its states change when it is solved with a looser tolerance |
 | `small_strain` and other assumptions | whether the results stay where the model is valid |
 | `mesh_quality` | whether a domain has badly shaped elements |
 | `mesh_study` | how far a quantity is from that of an ever finer mesh, once [`omsys study`](cli.md#mesh-studies) made the run |

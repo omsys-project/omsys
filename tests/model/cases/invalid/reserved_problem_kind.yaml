@@ -2,7 +2,7 @@
 # issue: schema.invalid_value "/problem/kind"
 schema: omsys/v0.1
 problem:
-  kind: dynamic_system
+  kind: algebraic
 geometry:
   shape: rectangle
   min: [0, 0]

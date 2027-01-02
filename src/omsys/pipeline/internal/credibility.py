@@ -15,6 +15,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from .histories import PHYSICS as DYNAMIC_SYSTEM
 from .report import read_record, write_report
 
 Entry = dict[str, Any]
@@ -81,9 +82,10 @@ def summary(
             return None
         made = _of_the_solve(record)
         pairs = [(n, (record.get("backend") or {}).get("name")) for n in record["formulation"]]
+    of_system = [f["physics"] for f in record["formulation"].values()] == [DYNAMIC_SYSTEM]
     return [
         *made,
-        _no_study(),
+        *([] if of_system else [_no_study()]),
         _no_engine(),
         _benchmarks(record, pairs),
         entry(
@@ -103,7 +105,9 @@ def _of_the_solve(record: dict[str, Any]) -> list[Entry]:
         entry(a["assumption"], a["status"], a["reason"], a["physics"])
         for a in record.get("assumptions") or []
     ]
-    return [*made, *_mesh_quality(record.get("mesh") or {})]
+    if record.get("mesh") is None:  # a dynamic system (ADR 0130)
+        return made
+    return [*made, *_mesh_quality(record["mesh"])]
 
 
 def _mesh_quality(mesh: dict[str, Any]) -> list[Entry]:

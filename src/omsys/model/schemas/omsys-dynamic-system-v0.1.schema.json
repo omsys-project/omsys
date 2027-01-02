@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omsys-project.github.io/omsys/schemas/omsys-dynamic-system-v0.1.schema.json",
+  "title": "DynamicSystemCase",
+  "description": "An omsys case file, schema omsys/v0.1, whose `problem.kind` is `dynamic_system`: quantities that change in time by ordinary differential equations the case states (ADR 0130). Cases of the kind `field` have a schema of their own, omsys-v0.1.schema.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "problem",
+    "system",
+    "solver"
+  ],
+  "properties": {
+    "schema": {
+      "description": "Schema version this file is written against.",
+      "const": "omsys/v0.1"
+    },
+    "problem": {
+      "$ref": "#/$defs/problem"
+    },
+    "parameters": {
+      "title": "Parameters",
+      "description": "Named values for placeholders (ADR 0063). A placeholder is a string that is exactly `${name}`, quoted inside `{ }` or `[ ]`; it may stand wherever a quantity goes, and is replaced by the parameter's value after the file passes this schema and before anything else is checked. A parameter is a number or a string, such as a quantity with its unit; it holds no placeholder. Placeholders elsewhere, or inside a longer string, are errors, and so is a placeholder naming no parameter.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "string"
+        ],
+        "minLength": 1,
+        "not": {
+          "type": "string",
+          "pattern": "\\$\\{"
+        }
+      }
+    },
+    "system": {
+      "$ref": "#/$defs/system"
+    },
+    "solver": {
+      "$ref": "#/$defs/solver"
+    }
+  },
+  "$defs": {
+    "name": {
+      "description": "A name for a region or material.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "placeholder": {
+      "title": "Placeholder",
+      "description": "`${name}`: the value of parameter `name`, which replaces it before the case is checked (ADR 0063).",
+      "type": "string",
+      "pattern": "^\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}$"
+    },
+    "quantity": {
+      "title": "Quantity",
+      "description": "A physical quantity: a number in SI units, a string of a number followed by a unit (e.g. \"2 mm\", \"20 degC\"; the unit must not start with a digit, sign or point), or an object with a value and a unit.",
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/quantity_string"
+        },
+        {
+          "$ref": "#/$defs/quantity_object"
+        },
+        {
+          "$ref": "#/$defs/placeholder"
+        }
+      ]
+    },
+    "quantity_string": {
+      "title": "QuantityString",
+      "description": "A number followed by a unit, e.g. \"2 mm\".",
+      "type": "string",
+      "pattern": "^\\s*[-+]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?(\\s*(?![eE][-+]?\\d)[^\\d\\s.+\\-].*|\\s+1\\s*/.*)$"
+    },
+    "quantity_object": {
+      "title": "QuantityObject",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "problem": {
+      "title": "Problem",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "description": "Kind of problem (ADR 0035).",
+          "const": "dynamic_system"
+        }
+      }
+    },
+    "system": {
+      "title": "System",
+      "description": "The states of the system, each with its value at the start and the rate it changes at. The equations are explicit and of first order: an equation of second order is written as two, such as a position whose rate is the velocity and a velocity whose rate is the acceleration.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "states"
+      ],
+      "properties": {
+        "constants": {
+          "description": "Constants the rates use, by name, each with its own unit. A number without a unit has no dimension. Temperatures are given in K.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/quantity",
+            "x-omsys-dimension": "any"
+          }
+        },
+        "states": {
+          "description": "The states, by name. Each is a result of the run.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 200,
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/state"
+          }
+        }
+      }
+    },
+    "state": {
+      "title": "State",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "initial",
+        "rate"
+      ],
+      "properties": {
+        "initial": {
+          "description": "Its value at the start. Its unit is the state's dimension.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "any"
+        },
+        "rate": {
+          "description": "How fast it changes: an expression of the states, the constants and the time `t`, all in SI, with the functions and operators of expressions. Its dimension is that of the state over time.",
+          "type": "string",
+          "minLength": 1
+        },
+        "scale": {
+          "description": "A typical size of the state, in its dimension: an error smaller than `solver.tolerance` times this does not matter. Default: the size of `initial`. Required when `initial` is 0.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "any"
+        }
+      }
+    },
+    "solver": {
+      "title": "Solver",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "time"
+      ],
+      "properties": {
+        "time": {
+          "$ref": "#/$defs/time"
+        },
+        "tolerance": {
+          "description": "The largest error of one time step, relative to the size of each state. The steps are chosen for it. The errors of the steps may add up.",
+          "type": "number",
+          "minimum": 1e-12,
+          "maximum": 0.01,
+          "default": 1e-06
+        }
+      }
+    },
+    "time": {
+      "title": "TimeRange",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "description": "Start time. Default: 0.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "end": {
+          "description": "End time.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        },
+        "every": {
+          "description": "The time between two written results; the start and the end are always written. Default: a hundredth of the run.",
+          "$ref": "#/$defs/quantity",
+          "x-omsys-dimension": "time"
+        }
+      }
+    }
+  }
+}
