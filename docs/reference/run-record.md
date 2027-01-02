@@ -44,6 +44,7 @@ The record follows the JSON Schema `src/omsys/pipeline/schemas/run-v1.schema.jso
 | `omsys` | omsys version |
 | `case` | the case file and its SHA-256, the schema version, `hash` (the case in SI with its expressions), digests of the geometry, mesh or [material files](materials.md) it names, and every value as written, a [placeholder](parameters.md) shown as its parameter's value, with its SI value or conversion |
 | `analysis`, `formulation`, `character` | steady or transient; each physics block's summary, equation and assumptions as the catalog stated them at the run; and its mathematical character |
+| `problem` | the problem in plain words (`statement`) and each load with its `resultant`, the force or heat it adds up to on the mesh ([ADR 0104](../adr/0104-the-problem-in-words.md)); null before there is a mesh |
 | `mesh` | mesher and version, the mesh file, its size and named regions |
 | `backend` | backend, adapter and engine versions, methods, the settings it applied (defaults it chose included) and the native case files |
 | `selection` | how `--backend auto` chose: the rules in order, the backend chosen, the rule that decided, the choice in a sentence, and every installed backend with its status, the rule that ruled it out and what it answered ([ADR 0079](../adr/0079-backend-auto.md)); null when the backend was named |
@@ -66,6 +67,7 @@ The same case file and environments give the same `run.json`, apart from `volati
 
 Every run, whatever its status, also has a report, `report.md` and `report.html`, generated from `run.json` alone ([ADR 0059](../adr/0059-run-report.md)). It shows:
 
+- the problem solved, in plain words, with the total of each load;
 - the status and versions;
 - the issues;
 - the formulation and mathematical character;

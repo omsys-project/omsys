@@ -22,7 +22,7 @@ From a source checkout, use `pixi run omsys mcp` as the command and set its work
 |---|---|---|
 | `check` | `case`, `backend`, `strict`, `wall_time` | Validates a case file without meshing or solving; with `backend`, also checks it against that backend and the limits, or, with `"auto"`, returns the backend a run would choose and why |
 | `run` | `case`, `output`, `backend`, `wall_time`, `retry_alternatives` | Runs a case into a new run directory, with `run.json` and the report, and returns the backend, how [`"auto"`](cli.md#examples) chose it, and the verdict of each check after the solve |
-| `dry_run` | `case`, `backend`, `wall_time` | [Counts a case's unknowns](cli.md#examples) without solving: the mesh's dimension, nodes and cells and the unknowns of each system, as the run would record them; leaves no run directory |
+| `dry_run` | `case`, `backend`, `wall_time` | [Counts a case's unknowns](cli.md#examples) without solving: the mesh's dimension, nodes and cells and the unknowns of each system, as the run would record them; also gives the `problem` in plain words with the total of each load, to compare with what was asked; leaves no run directory |
 | `report` | `directory` | Writes a run's report again from its `run.json` |
 | `query` | `run`, `kind`, `block`, `field`, `region`, `point`, `points`, `start`, `end`, `samples`, `time` | [Queries a run's results](cli.md#querying-results): contents, statistics, values at points and along a line, integrals, the convergence history and the checks after the solve |
 | `verify` | `benchmark`, `output`, `backend`, `wall_time` | Runs a [verification benchmark](verification.md) and reports each rule as passed or failed, with the errors and rates measured |

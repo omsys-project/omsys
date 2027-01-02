@@ -80,6 +80,15 @@ def test_report_covers_the_run(succeeded: dict[str, Any]) -> None:
     assert "| convergence | — | not checked | the backend reported no solves |" in markdown
 
 
+def test_the_report_opens_with_the_problem(succeeded: dict[str, Any]) -> None:
+    lines = render_report(succeeded).markdown.splitlines()
+    first = next(line for line in lines if line.startswith("## "))
+    assert first == "## The problem solved"
+    assert any("`xmin`" in line for line in lines[: lines.index("## Issues")])
+    old = {k: v for k, v in succeeded.items() if k != "problem"}
+    assert "Not known" in render_report(old).markdown
+
+
 def test_same_record_gives_the_same_bytes(succeeded: dict[str, Any]) -> None:
     assert render_report(succeeded) == render_report(copy.deepcopy(succeeded))
 

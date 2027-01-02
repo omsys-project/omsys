@@ -287,6 +287,31 @@ def _summary(record: dict[str, Any]) -> list[Block]:
     ]
 
 
+def _problem(record: dict[str, Any]) -> list[Block]:
+    """Say what was solved, for a person to compare with what was meant (ADR 0104)."""
+    blocks: list[Block] = [Heading(2, "The problem solved")]
+    problem = record.get("problem")
+    if not problem:
+        return [*blocks, Paragraph(("Not known: the run did not get as far as a mesh.",))]
+    return [
+        *blocks,
+        Paragraph(
+            (
+                "Written from the case and the mesh. Compare it with what was meant: "
+                "a load on the wrong boundary shows in its total.",
+            )
+        ),
+        Bullets(tuple(_marked(line) for line in problem["statement"])),
+    ]
+
+
+def _marked(line: str) -> Text:
+    """Return a sentence with its parts between backticks as code."""
+    return tuple(
+        Code(part) if n % 2 else part for n, part in enumerate(line.split("`")) if part or n % 2
+    )
+
+
 def _issues(record: dict[str, Any]) -> list[Block]:
     blocks: list[Block] = [Heading(2, "Issues")]
     issues = record["issues"]
@@ -965,6 +990,7 @@ def report_blocks(record: dict[str, Any]) -> tuple[str, list[Block]]:
     coupled = bool(record.get("blocks"))
     blocks: list[Block] = [Heading(1, title)]
     for section in (
+        _problem,
         _summary,
         _issues,
         _formulation,
